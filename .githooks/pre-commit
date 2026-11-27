@@ -1,0 +1,42 @@
+#!/bin/sh
+# Pre-commit hook para bloquear archivos sensibles o secretos reales antes de confirmar el commit.
+
+set -e
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACM)
+
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+for file in $staged_files; do
+  # 1. Bloquear archivos .env y .env.* excepto .env.example
+  case "$file" in
+    *.env.example) ;;
+    .env|.env.*|*/.env|*/.env.*)
+      echo "ERROR [pre-commit]: No se permite commitear archivos .env ($file). Usa .env.example."
+      exit 1
+      ;;
+  esac
+
+  # 2. Bloquear llaves privadas y certificados sensibles
+  case "$file" in
+    *.pem|*.key|*.p12|*.pfx|id_rsa*|*/id_rsa*)
+      echo "ERROR [pre-commit]: No se permite commitear llaves privadas ($file)."
+      exit 1
+      ;;
+  esac
+
+  # 3. Bloquear patrones SECRET_KEY=, DATABASE_URL=, API_KEY=, PRIVATE_KEY= con valor real en líneas añadidas
+  case "$file" in
+    *.env.example|*.md) ;;
+    *)
+      if git diff --cached --unified=0 -- "$file" | grep -E '^\+[^+]' | grep -Eq '(SECRET_KEY|DATABASE_URL|API_KEY|PRIVATE_KEY)[[:space:]]*=[[:space:]]*[^[:space:]#"\x27]+'; then
+        echo "ERROR [pre-commit]: Posible secreto o credencial real detectada en $file."
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+exit 0

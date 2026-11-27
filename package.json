@@ -1,0 +1,12 @@
+{
+  "name": "sistema-bus-terminal",
+  "private": true,
+  "scripts": {
+    "dev:front": "npm --prefix frontend run dev",
+    "dev:back": "uvicorn app.main:app --app-dir backend --reload --port 8000",
+    "dev": "concurrently -n front,back -c cyan,green \"npm run dev:front\" \"npm run dev:back\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}
