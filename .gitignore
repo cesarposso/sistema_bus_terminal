@@ -1,8 +1,7 @@
 # =========================
 # Información sensible
 # =========================
-.env
-.env.*
+.env*
 !.env.example
 !**/.env.example
 
@@ -48,6 +47,10 @@ GEMINI.md
 .antigravity/
 .agent/
 .agents/
+.codex/
+.impeccable/cache/
+.impeccable/tmp/
+.impeccable/config.local.json
 brain/
 artifacts/
 .cursor/
@@ -118,6 +121,8 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+skills-lock.json
+
 
 *.swp
 *.swo

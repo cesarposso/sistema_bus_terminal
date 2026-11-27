@@ -1,14 +1,29 @@
+import { lazy, type ComponentType } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 
 import { Layout } from '@/components/shared/Layout';
-import { Asientos } from '@/pages/Asientos';
-import { Buscar } from '@/pages/Buscar';
-import { Compra } from '@/pages/Compra';
-import { Confirmacion } from '@/pages/Confirmacion';
 import { Home } from '@/pages/Home';
-import { Login } from '@/pages/Login';
-import { Pago } from '@/pages/Pago';
-import { Panel } from '@/pages/Panel';
+
+function lazyNamed<T extends Record<string, ComponentType>>(
+  loader: () => Promise<T>,
+  exportName: keyof T,
+) {
+  return lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] as ComponentType };
+  });
+}
+
+const BuscarPage = lazyNamed(() => import('@/pages/Buscar'), 'Buscar');
+const AsientosPage = lazyNamed(() => import('@/pages/Asientos'), 'Asientos');
+const CompraPage = lazyNamed(() => import('@/pages/Compra'), 'Compra');
+const PagoPage = lazyNamed(() => import('@/pages/Pago'), 'Pago');
+const ConfirmacionPage = lazyNamed(
+  () => import('@/pages/Confirmacion'),
+  'Confirmacion',
+);
+const LoginPage = lazyNamed(() => import('@/pages/Login'), 'Login');
+const PanelPage = lazyNamed(() => import('@/pages/Panel'), 'Panel');
 
 export const router = createBrowserRouter([
   {
@@ -16,13 +31,13 @@ export const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { index: true, element: <Home /> },
-      { path: 'buscar', element: <Buscar /> },
-      { path: 'asientos', element: <Asientos /> },
-      { path: 'compra', element: <Compra /> },
-      { path: 'pago', element: <Pago /> },
-      { path: 'confirmacion', element: <Confirmacion /> },
-      { path: 'login', element: <Login /> },
-      { path: 'panel', element: <Panel /> },
+      { path: 'buscar', element: <BuscarPage /> },
+      { path: 'asientos', element: <AsientosPage /> },
+      { path: 'compra', element: <CompraPage /> },
+      { path: 'pago', element: <PagoPage /> },
+      { path: 'confirmacion', element: <ConfirmacionPage /> },
+      { path: 'login', element: <LoginPage /> },
+      { path: 'panel', element: <PanelPage /> },
     ],
   },
 ]);

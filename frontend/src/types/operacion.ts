@@ -1,5 +1,7 @@
 // TODO: completar/alinear campos con docs/mer_unificado.html y schema.d.ts.
 
+export type ClaseServicio = 'Clásico' | 'Preferencial' | 'VIP Diamante';
+
 export interface Ciudad {
   idCiudad: number;
   nombre: string;
@@ -38,4 +40,10 @@ export interface Viaje {
   fechaSalida: string;
   precio: number;
   estado: string;
+  claseServicio?: ClaseServicio;
+  cuposDisponibles?: number;
+  capacidadTotal?: number;
+  duracionMin?: number;
+  placaBus?: string;
+  amenidades?: string[];
 }
