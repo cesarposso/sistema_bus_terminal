@@ -1,0 +1,59 @@
+# Subsistema Operación: rutas, flota y viajes
+
+Dominio `operacion` del MER unificado: **Ciudad, Ruta, Bus, Silla, Conductor y Viaje**.
+Prefijo de todos los endpoints: `/api/v1/operacion`. JSON en `camelCase`, fechas en ISO 8601
+(las respuestas siempre salen en UTC, con `Z`). Errores: `404` si no existe, `409` si rompe una
+regla de negocio, `422` si el JSON no cumple el formato.
+
+## Endpoints
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| POST / GET | `/ciudades` | Crear / listar ciudades |
+| POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` para ver todas) |
+| GET / PUT | `/rutas/{idRuta}` | Ver / modificar distancia, duración y precio base |
+| POST | `/rutas/{idRuta}/desactivar` | Desactivar (no se puede con viajes pendientes) |
+| POST / GET | `/buses` | Registrar (crea sus sillas) / listar |
+| GET | `/buses/{idBus}` y `/buses/{idBus}/sillas` | Ver bus / sus sillas |
+| PATCH | `/buses/{idBus}/estado` | `ACTIVO`, `EN_MANTENIMIENTO`, `INACTIVO` |
+| POST / GET | `/conductores` | Registrar / listar |
+| GET / PATCH | `/conductores/{id}` | Ver / actualizar teléfono o vencimiento de licencia |
+| PATCH | `/conductores/{id}/estado` | `ACTIVO`, `SUSPENDIDO`, `RETIRADO` |
+| POST / GET | `/viajes` | Programar / listar (`?estado=` y `?idRuta=` opcionales) |
+| GET | `/viajes/buscar?idOrigen=&idDestino=&fecha=AAAA-MM-DD` | Búsqueda del cliente (día en hora Colombia) |
+| GET | `/viajes/{idViaje}` | Detalle |
+| GET | `/viajes/{idViaje}/sillas` | Sillas del bus asignado (para la Central de tiquetes) |
+| PUT | `/viajes/{idViaje}/bus` y `/viajes/{idViaje}/conductor` | Asignar bus / conductor |
+| POST | `/viajes/{idViaje}/iniciar`, `/finalizar`, `/cancelar` | Cambiar el estado del viaje |
+
+## Reglas de negocio
+
+1. Ciudad única por nombre y departamento. Ruta entre ciudades distintas y sin repetir el par origen-destino.
+2. Solo se programan viajes en rutas activas y con salida futura. Llegada estimada = salida + duración de la ruta. Sin precio, se usa el precio base.
+3. Bus asignado: `ACTIVO` y sin otro viaje que se cruce en horario. Conductor: `ACTIVO`, licencia vigente el día de llegada, categoría C2 o C3, sin cruces.
+4. Estados: `PROGRAMADO -> EN_CURSO -> FINALIZADO`, o `PROGRAMADO -> CANCELADO`. Para iniciar se necesita bus y conductor.
+5. No se desactiva una ruta ni se saca de servicio un bus o conductor con viajes pendientes.
+
+## Lo que usa la Central de tiquetes (Ventas)
+
+Ventas no lee las tablas de Operación directamente. Usa estas funciones de `app/services/operacion.py`
+(o sus endpoints), así se puede separar en microservicio sin romper nada:
+
+| Necesidad de Ventas | Función | Endpoint |
+|---|---|---|
+| Datos del viaje (precio, salida, estado) | `obtener_viaje(db, id_viaje)` | `GET /viajes/{id}` |
+| Crear las `SillaViaje` del viaje | `obtener_sillas_de_viaje(db, id_viaje)` -> `idSilla`, `numero`, `ubicacion` | `GET /viajes/{id}/sillas` |
+| ¿Se puede vender? | `viaje_se_puede_vender(viaje)` (PROGRAMADO, con bus y sin salir) | — |
+| Política de cancelación | `viaje.horas_para_salida(ahora)` -> `Decimal` con 2 decimales | — |
+| Búsqueda del cliente | `buscar_viajes_disponibles(db, origen, destino, fecha)` | `GET /viajes/buscar` |
+
+Pendientes marcados con `TODO(central de tiquetes)` en el servicio:
+- Al **cancelar un viaje**, avisar a Ventas para cancelar los tiquetes y que Pagos reembolse.
+- **No cambiar el bus** de un viaje que ya tiene sillas vendidas.
+- `idAdminCreador` hoy llega en el JSON; cuando exista el login (Identidad) se saca del token.
+
+## Aviso para el frontend
+
+`GET /viajes` ahora devuelve datos reales. Los campos cambiaron respecto al ejemplo: `fechaSalida`
+pasa a ser **`fechaHoraSalida`** y se agregan `fechaHoraLlegadaEstimada`, `idConductor` e
+`idAdminCreador`. Regenerar tipos con `npm run gen:api`.
