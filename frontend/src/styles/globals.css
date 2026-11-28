@@ -144,6 +144,26 @@
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
+.route-card .route-frame {
+  transition: transform 240ms var(--ease-out);
+}
+
+.route-card .route-image {
+  transition: transform 260ms var(--ease-out);
+}
+
+.route-card .route-arrow {
+  opacity: 0;
+  transform: translateX(-14px);
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+.route-card .route-title-text {
+  transition: transform 220ms var(--ease-out);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .interactive-hover {
     transition:
@@ -153,6 +173,31 @@
   }
 
   .interactive-hover:hover {
+    transform: translateY(-2px);
+  }
+
+  .route-card:hover .route-frame,
+  .route-card:focus-visible .route-frame {
+    transform: perspective(1000px) rotateX(1.2deg) rotateY(-1deg) translateY(-3px);
+  }
+
+  .route-card:hover .route-image,
+  .route-card:focus-visible .route-image {
+    transform: scale(1.03);
+  }
+
+  .route-card:hover .route-arrow,
+  .route-card:focus-visible .route-arrow {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .route-card:hover .route-title-text,
+  .route-card:focus-visible .route-title-text {
+    transform: translateX(1.85rem);
+  }
+
+  .back-to-top-btn:hover {
     transform: translateY(-2px);
   }
 }
@@ -193,5 +238,13 @@
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  .route-card:hover .route-frame,
+  .route-card:focus-visible .route-frame,
+  .route-card:hover .route-image,
+  .route-card:focus-visible .route-image,
+  .back-to-top-btn:hover {
+    transform: none !important;
   }
 }
