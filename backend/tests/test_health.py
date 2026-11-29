@@ -11,12 +11,5 @@ def test_health() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_viajes_ejemplo_camelcase() -> None:
-    response = client.get("/api/v1/operacion/viajes")
-    assert response.status_code == 200
-    data = response.json()
-    assert isinstance(data, list)
-    assert len(data) > 0
-    primer_viaje = data[0]
-    assert "idViaje" in primer_viaje
-    assert "id_viaje" not in primer_viaje
+# La prueba del viaje de ejemplo (camelCase) se movió a tests/test_operacion.py,
+# porque /operacion/viajes ahora lee de la base de datos.
