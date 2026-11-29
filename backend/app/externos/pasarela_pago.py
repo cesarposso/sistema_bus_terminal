@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.models.pagos import MetodoPago
+from app.enums import MetodoPago
 
 
 @dataclass(frozen=True)

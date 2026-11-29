@@ -3,7 +3,8 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.pagos import EstadoPago, Pago, Reembolso
+from app.enums import EstadoPago
+from app.models.pagos import Pago, Reembolso
 
 
 def guardar(db: Session, entidad: Pago | Reembolso) -> None:

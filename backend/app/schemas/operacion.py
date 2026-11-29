@@ -15,15 +15,15 @@ from typing import Annotated
 
 from pydantic import AfterValidator, AwareDatetime, BeforeValidator, Field, PlainSerializer
 
-from app.models.operacion import (
+from app.enums import (
     CategoriaLicencia,
     EstadoBus,
     EstadoConductor,
     EstadoViaje,
     TipoDocumento,
     UbicacionSilla,
-    a_utc,
 )
+from app.models.operacion import a_utc
 from app.schemas.base import BaseSchema
 
 # Dinero: Decimal en Python (exacto) y número en el JSON. Igual que en Pagos.

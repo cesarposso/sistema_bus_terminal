@@ -9,12 +9,12 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.enums import EstadoViaje
 from app.models.operacion import (
     ESTADOS_QUE_OCUPAN,
     Bus,
     Ciudad,
     Conductor,
-    EstadoViaje,
     Ruta,
     Viaje,
     a_utc,

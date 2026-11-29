@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field, PlainSerializer
 
-from app.models.pagos import EstadoPago, EstadoReembolso, MetodoPago
+from app.enums import EstadoPago, EstadoReembolso, MetodoPago
 from app.schemas.base import BaseSchema
 
 # Dinero: Decimal en Python (exacto)
