@@ -32,14 +32,11 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
+from app.enums import CategoriaLicencia, EstadoBus, EstadoConductor, EstadoViaje
 from app.models.operacion import (
     Bus,
-    CategoriaLicencia,
     Ciudad,
     Conductor,
-    EstadoBus,
-    EstadoConductor,
-    EstadoViaje,
     Ruta,
     Silla,
     Viaje,

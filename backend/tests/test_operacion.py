@@ -17,7 +17,8 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401 - registra los modelos
 from app.core.database import Base, get_db
 from app.main import app
-from app.models.operacion import EstadoViaje, Viaje
+from app.enums import EstadoViaje
+from app.models.operacion import Viaje
 from app.services.operacion import ZONA_COLOMBIA, viaje_se_puede_vender
 
 URL = "/api/v1/operacion"

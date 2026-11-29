@@ -16,7 +16,8 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.externos.pasarela_pago import PasarelaPago
-from app.models.pagos import EstadoReembolso, Pago, Reembolso
+from app.enums import EstadoReembolso
+from app.models.pagos import Pago, Reembolso
 from app.repositories import pagos as repo
 from app.schemas.pagos import PagoCrear, ReembolsoCrear
 

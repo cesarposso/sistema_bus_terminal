@@ -18,7 +18,7 @@ from app.core.database import Base, get_db
 from app.externos.notificaciones import NotificacionesConsola
 from app.externos.pasarela_pago import PasarelaPago, PasarelaSimulada, RespuestaPasarela, get_pasarela
 from app.main import app
-from app.models.pagos import MetodoPago
+from app.enums import MetodoPago
 
 URL = "/api/v1/pagos"
 

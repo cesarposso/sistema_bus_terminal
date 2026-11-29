@@ -17,29 +17,11 @@ from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.enums import EstadoPago, EstadoReembolso, MetodoPago
 
 
 def ahora_utc() -> datetime:
     return datetime.now(timezone.utc)
-
-
-class MetodoPago(str, enum.Enum):
-    TARJETA_CREDITO = "TARJETA_CREDITO"
-    TARJETA_DEBITO = "TARJETA_DEBITO"
-    PSE = "PSE"
-    BILLETERA_DIGITAL = "BILLETERA_DIGITAL"
-
-
-class EstadoPago(str, enum.Enum):
-    PENDIENTE = "PENDIENTE"
-    APROBADO = "APROBADO"
-    RECHAZADO = "RECHAZADO"
-
-
-class EstadoReembolso(str, enum.Enum):
-    PENDIENTE = "PENDIENTE"
-    PROCESADO = "PROCESADO"
-    FALLIDO = "FALLIDO"
 
 
 def _enum(tipo: type[enum.Enum]) -> Enum:

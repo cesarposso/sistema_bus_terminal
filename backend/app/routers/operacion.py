@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.operacion import EstadoViaje
+from app.enums import EstadoViaje
 from app.schemas.operacion import (
     AsignarBus,
     AsignarConductor,

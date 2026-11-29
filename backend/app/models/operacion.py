@@ -32,6 +32,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.enums import (
+    CategoriaLicencia,
+    EstadoBus,
+    EstadoConductor,
+    EstadoViaje,
+    TipoDocumento,
+    UbicacionSilla,
+)
 
 
 def ahora_utc() -> datetime:
@@ -47,47 +55,6 @@ def a_utc(momento: datetime) -> datetime:
     if momento.tzinfo is None:
         return momento.replace(tzinfo=timezone.utc)
     return momento.astimezone(timezone.utc)
-
-
-# ----------------------------------------------------------------- enumeraciones
-class EstadoBus(str, enum.Enum):
-    ACTIVO = "ACTIVO"
-    EN_MANTENIMIENTO = "EN_MANTENIMIENTO"
-    INACTIVO = "INACTIVO"
-
-
-class UbicacionSilla(str, enum.Enum):
-    VENTANA = "VENTANA"
-    PASILLO = "PASILLO"
-
-
-class EstadoConductor(str, enum.Enum):
-    ACTIVO = "ACTIVO"
-    SUSPENDIDO = "SUSPENDIDO"
-    RETIRADO = "RETIRADO"
-
-
-class CategoriaLicencia(str, enum.Enum):
-    C1 = "C1"
-    C2 = "C2"
-    C3 = "C3"
-
-
-class EstadoViaje(str, enum.Enum):
-    PROGRAMADO = "PROGRAMADO"
-    EN_CURSO = "EN_CURSO"
-    FINALIZADO = "FINALIZADO"
-    CANCELADO = "CANCELADO"
-
-
-class TipoDocumento(str, enum.Enum):
-    # TODO(equipo): cuando cree Identidad, importar este enum desde allá
-    # para no tenerlo repetido (es el mismo del MER).
-    CC = "CC"
-    CE = "CE"
-    TI = "TI"
-    PASAPORTE = "PASAPORTE"
-    PPT = "PPT"
 
 
 # Estados en los que un viaje "ocupa" al bus y al conductor.
