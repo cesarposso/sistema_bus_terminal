@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BentoCard } from '@/components/ui/bento-card';
@@ -28,6 +28,79 @@ const OCCUPIED_MOCK: OccupiedSeats = {
 };
 
 const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
+
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+function DigitTicker({
+  digit,
+  reduceMotion,
+}: {
+  digit: number;
+  reduceMotion: boolean;
+}) {
+  return (
+    <span className="relative inline-block h-8 overflow-hidden leading-8">
+      <motion.div
+        className="flex flex-col"
+        initial={false}
+        animate={{ y: `-${digit * 10}%` }}
+        transition={
+          reduceMotion
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 120, damping: 14, mass: 1 }
+        }
+      >
+        {DIGITS.map((num) => (
+          <div
+            key={num}
+            className="flex h-8 shrink-0 items-center justify-center leading-8"
+          >
+            {num}
+          </div>
+        ))}
+      </motion.div>
+    </span>
+  );
+}
+
+function RollingPrice({ value }: { value: number }) {
+  const shouldReduceMotion = useReducedMotion();
+  const reduceMotion = Boolean(shouldReduceMotion);
+  const formatted = formatCop(value);
+  const chars = formatted.split('');
+
+  return (
+    <>
+      <span className="sr-only">{formatted}</span>
+      <span
+        aria-hidden="true"
+        className="flex h-8 items-center overflow-hidden leading-8 tabular-nums"
+      >
+        {chars.map((char, index) => {
+          const posKey = chars.length - 1 - index;
+          if (/^\d$/.test(char)) {
+            return (
+              <DigitTicker
+                key={`digit-${posKey}`}
+                digit={Number.parseInt(char, 10)}
+                reduceMotion={reduceMotion}
+              />
+            );
+          }
+
+          return (
+            <span
+              key={`sep-${posKey}-${char}`}
+              className="flex h-8 items-center whitespace-pre leading-8"
+            >
+              {char}
+            </span>
+          );
+        })}
+      </span>
+    </>
+  );
+}
 
 const pageVariants = {
   hidden: {},
@@ -84,7 +157,7 @@ export function SeatSelectionPage() {
     <motion.div
       className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start"
       variants={pageVariants}
-      initial="hidden"
+      initial={shouldReduceMotion ? false : 'hidden'}
       animate="visible"
     >
       <motion.div variants={cardVariants}>
@@ -161,19 +234,8 @@ export function SeatSelectionPage() {
           </div>
           <div className="flex items-baseline justify-between">
             <dt className="font-medium">Total a pagar</dt>
-            <dd className="relative tabular-nums font-display text-2xl font-semibold">
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span
-                  key={total}
-                  className="inline-block"
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  {formatCop(total)}
-                </motion.span>
-              </AnimatePresence>
+            <dd className="font-display text-2xl font-semibold">
+              <RollingPrice value={total} />
             </dd>
           </div>
         </dl>
