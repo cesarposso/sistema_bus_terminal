@@ -1,10 +1,8 @@
-# TODO: modelos SQLAlchemy del dominio identidad (usuarios, roles, tokens).
-
 import enum
 from datetime import datetime, timezone
-from decimal import Decimal
+from app.enums.comunes import TipoDocumento
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -23,38 +21,37 @@ class EstadoUsuario(str,enum.Enum):
     BLOQUEADO = "BLOQUEADO"
 
 
-class TipoDeDocumento():
-    CC = "CC"
-    CE = "CE"
-    TI = "TI"
-    PASAPORTE = "PASAPORTE"
-    PPT = "PPT"
-
-
 def _enum(tipo: type[enum.Enum]) -> Enum:
- # native_enum=False -> se guarda como VARCHAR + CHECK; funciona igual en SQLite y PostgreSQL.
     return Enum(tipo, native_enum=False, length=20, validate_strings=True)
 
-class usuario(Base):
+class Usuario(Base):
     __tablename__ = "usuarios"
-    id_usuario = Mapped[int] = mapped_column(Integer,primary_key=True)
-    tipoDeDocumento = Mapped[TipoDeDocumento] = mapped_column(_enum(TipoDeDocumento))
-    numeroDocumento = Mapped[String] = mapped_column(String(30), nullable=False, unique=True)
-    nombres = Mapped[String] = mapped_column(String(30), nullable=False)
-    apellidos = Mapped[String] = mapped_column(String(30), nullable=False)
-    correo = Mapped[String] = mapped_column(String(50), nullable=False, unique=True)
-    telefono = Mapped[String] = mapped_column(String(15), nullable=False)
-    rol = Mapped[Rol]= mapped_column(_enum(Rol))
-    estadoUsuario = Mapped[EstadoUsuario] = mapped_column(_enum(EstadoUsuario))
-    fechaRegistro = Mapped[datetime] = mapped_column(DateTime(timezone=True), default= ahora_utc)
-    contrasenaHash = Mapped[String] = mapped_column(String(255),nullable=False)
+
+    id_usuario: Mapped[int] = mapped_column("idUsuario", Integer, primary_key=True)
+    tipo_documento: Mapped[TipoDocumento] = mapped_column("tipoDocumento", _enum(TipoDocumento), nullable=False)
+    numero_documento: Mapped[str] = mapped_column("numeroDocumento", String(30), nullable=False, unique=True)
+    nombres: Mapped[str] = mapped_column(String(30), nullable=False)
+    apellidos: Mapped[str] = mapped_column(String(30), nullable=False)
+    correo: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    telefono: Mapped[str] = mapped_column(String(15), nullable=False)
+    rol: Mapped[Rol] = mapped_column(_enum(Rol), nullable=False, default=Rol.CLIENTE)
+    estado: Mapped[EstadoUsuario] = mapped_column("estadoUsuario", _enum(EstadoUsuario), nullable=False, default=EstadoUsuario.ACTIVO)
+    fecha_registro: Mapped[datetime] = mapped_column("fechaRegistro", DateTime(timezone=True), default=ahora_utc)
+    contrasena_hash: Mapped[str] = mapped_column("contrasenaHash", String(255), nullable=False)
+
+    tokens_recuperacion = relationship("TokenRecuperacion", back_populates="usuario")
+
+    def es_administrador(self) -> bool:
+        return self.rol == Rol.ADMINISTRADOR
 
 
-    def actualizar_perfil(self, nombres:String, apellidos:String, telefono:String)->None:
-        self.nombres = nombres
-        self.apellidos = apellidos
-        self.telefono = telefono
+class TokenRecuperacion(Base):
+    __tablename__ = "tokens_recuperacion"
 
+    id_token: Mapped[int] = mapped_column("idToken", Integer, primary_key=True)
+    id_usuario: Mapped[int] = mapped_column("idUsuario", ForeignKey("usuarios.idUsuario"), index=True)
+    token_hash: Mapped[str] = mapped_column("tokenHash", String(128), unique=True)
+    fecha_expiracion: Mapped[datetime] = mapped_column("fechaExpiracion", DateTime(timezone=True))
+    usado: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    def cambiar_estado(self, estadoUs:EstadoUsuario)->None:
-        self.estadoUsuario = estadoUs
+    usuario = relationship("Usuario", back_populates="tokens_recuperacion")

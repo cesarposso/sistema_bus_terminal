@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     database_url: str = DEFAULT_SQLITE_URL
     secret_key: str = ""
     cors_origins: str = DEFAULT_CORS_ORIGINS
+    algoritmo_jwt: str = "HS256"
+    minutos_token_acceso: int = 30
 
     @field_validator("database_url", mode="before")
     @classmethod
