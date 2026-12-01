@@ -1,18 +1,43 @@
-from passlib.context import CryptContext
+"""Hash de contraseñas (Argon2) y tokens de acceso (JWT).
+
+Se usan ``argon2-cffi`` y ``PyJWT`` directamente: ``passlib`` y ``python-jose``
+ya casi no se mantienen y fallan con versiones nuevas de Python.
+"""
+
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from jose import JWTError, jwt
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import settings
 
-pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+# Se re-exporta para que quien decodifique tokens capture un solo tipo de error.
+TokenInvalidoError = jwt.InvalidTokenError
+
+_hasher = PasswordHasher()
+
 
 def contrasena_hash(contrasena: str) -> str:
-    return pwd_context.hash(contrasena)
+    return _hasher.hash(contrasena)
+
 
 def verificar_contrasena(contrasena_normal: str, contrasena_hash: str) -> bool:
-    return pwd_context.verify(contrasena_normal, contrasena_hash)
+    try:
+        return _hasher.verify(contrasena_hash, contrasena_normal)
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+def _clave_secreta() -> str:
+    if not settings.secret_key:
+        raise RuntimeError(
+            "Falta SECRET_KEY en backend/.env. Genera una con: "
+            'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )
+    return settings.secret_key
+
 
 def crear_token_acceso(id_usuario: int, rol: str) -> str:
     ahora = datetime.now(timezone.utc)
@@ -23,9 +48,9 @@ def crear_token_acceso(id_usuario: int, rol: str) -> str:
         "iat": ahora,
         "exp": ahora + timedelta(minutes=settings.minutos_token_acceso),
     }
-    return jwt.encode(payload, settings.secret_key, algorithm=settings.algoritmo_jwt)
+    return jwt.encode(payload, _clave_secreta(), algorithm=settings.algoritmo_jwt)
 
 
 def decodificar_token_acceso(token: str) -> dict:
-    # Lanza JWTError si la firma es inválida o el token expiró
-    return jwt.decode(token, settings.secret_key, algorithms=[settings.algoritmo_jwt])
+    """Lanza ``TokenInvalidoError`` si la firma es inválida o el token expiró."""
+    return jwt.decode(token, _clave_secreta(), algorithms=[settings.algoritmo_jwt])

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import identidad, operacion, pagos, ventas, auth
+from app.routers import identidad, operacion, pagos, ventas
 
 app = FastAPI(title=settings.app_name)
 
@@ -15,7 +15,7 @@ app.add_middleware(
 )
 
 app.include_router(identidad.router, prefix=settings.api_v1_prefix)
-app.include_router(auth.router,prefix=settings.api_v1_prefix)
+app.include_router(identidad.usuarios_router, prefix=settings.api_v1_prefix)
 app.include_router(operacion.router, prefix=settings.api_v1_prefix)
 app.include_router(ventas.router, prefix=settings.api_v1_prefix)
 app.include_router(pagos.router, prefix=settings.api_v1_prefix)

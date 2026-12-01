@@ -3,9 +3,23 @@ from datetime import datetime
 
 from pydantic import EmailStr, Field, field_validator
 
-from app.enums.comunes import TipoDocumento
-from app.models.identidad import EstadoUsuario, Rol 
+from app.enums import EstadoUsuario, Rol, TipoDocumento
 from app.schemas.base import BaseSchema
+
+
+def _validar_contrasena(v: str) -> str:
+    """Regla única de contraseña: se usa al registrarse y al restablecerla."""
+    if not v.strip():
+        raise ValueError("La contraseña no puede estar formada solo por espacios")
+    if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
+        raise ValueError("La contraseña debe contener al menos una letra y un número")
+    return v
+
+
+def _validar_telefono(v: str) -> str:
+    if not re.fullmatch(r"\+?[0-9 ]+", v):
+        raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
+    return v
 
 
 class UsuarioRegistrar(BaseSchema):
@@ -24,21 +38,14 @@ class UsuarioRegistrar(BaseSchema):
             raise ValueError("El número de documento solo puede contener letras y números")
         return v
 
-    @field_validator("telefono")
+    @field_validator("correo")
     @classmethod
-    def telefono_valido(cls, v: str) -> str:
-        if not re.fullmatch(r"\+?[0-9 ]+", v):
-            raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
-        return v
+    def correo_minusculas(cls, v: str) -> str:
+        # Evita que "Ana@x.com" y "ana@x.com" sean dos cuentas distintas
+        return v.lower()
 
-    @field_validator("contrasena")
-    @classmethod
-    def contrasena_segura(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("La contraseña no puede estar formada solo por espacios")
-        if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
-            raise ValueError("La contraseña debe contener al menos una letra y un número")
-        return v
+    _telefono = field_validator("telefono")(_validar_telefono)
+    _contrasena = field_validator("contrasena")(_validar_contrasena)
 
 
 class UsuarioIniciarSesion(BaseSchema):
@@ -50,6 +57,8 @@ class UsuarioActualizarPerfil(BaseSchema):
     nombres: str = Field(min_length=2, max_length=30)
     apellidos: str = Field(min_length=2, max_length=30)
     telefono: str = Field(min_length=7, max_length=15)
+
+    _telefono = field_validator("telefono")(_validar_telefono)
 
 
 class UsuarioCambiarEstado(BaseSchema):
@@ -72,22 +81,18 @@ class UsuarioRespuesta(BaseSchema):
 class TokenAcceso(BaseSchema):
     access_token: str
     token_type: str = "bearer"
-    
+
 
 class SolicitarRecuperacion(BaseSchema):
     correo: EmailStr
 
 
 class RestablecerContrasena(BaseSchema):
-    # La contraseña no debe recortarse: los espacios forman parte de ella
-    model_config = {"str_strip_whitespace": False}
-
     token: str = Field(min_length=20)
     nueva_contrasena: str = Field(min_length=8, max_length=128)
 
-    @field_validator("nueva_contrasena")
-    @classmethod
-    def no_solo_espacios(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("La contraseña no puede estar formada solo por espacios")
-        return v
+    _contrasena = field_validator("nueva_contrasena")(_validar_contrasena)
+
+
+class Mensaje(BaseSchema):
+    mensaje: str

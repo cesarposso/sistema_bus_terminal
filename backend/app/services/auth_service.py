@@ -1,5 +1,4 @@
 from app.core.security import crear_token_acceso
-from app.models.identidad import Usuario
 from app.services.identidad import UsuarioService
 
 

@@ -269,6 +269,78 @@ ALTER SEQUENCE public.sillas_id_silla_seq OWNED BY public.sillas.id_silla;
 
 
 --
+-- Name: tokens_recuperacion; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tokens_recuperacion (
+    id_token integer NOT NULL,
+    id_usuario integer NOT NULL,
+    token_hash character varying(128) NOT NULL,
+    fecha_expiracion timestamp with time zone NOT NULL,
+    usado boolean NOT NULL
+);
+
+
+--
+-- Name: tokens_recuperacion_id_token_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.tokens_recuperacion_id_token_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: tokens_recuperacion_id_token_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.tokens_recuperacion_id_token_seq OWNED BY public.tokens_recuperacion.id_token;
+
+
+--
+-- Name: usuarios; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usuarios (
+    id_usuario integer NOT NULL,
+    tipo_documento character varying(20) NOT NULL,
+    numero_documento character varying(30) NOT NULL,
+    nombres character varying(30) NOT NULL,
+    apellidos character varying(30) NOT NULL,
+    correo character varying(50) NOT NULL,
+    telefono character varying(15) NOT NULL,
+    rol character varying(20) NOT NULL,
+    estado character varying(20) NOT NULL,
+    fecha_registro timestamp with time zone NOT NULL,
+    contrasena_hash character varying(255) NOT NULL
+);
+
+
+--
+-- Name: usuarios_id_usuario_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.usuarios_id_usuario_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: usuarios_id_usuario_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.usuarios_id_usuario_seq OWNED BY public.usuarios.id_usuario;
+
+
+--
 -- Name: viajes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -352,6 +424,20 @@ ALTER TABLE ONLY public.rutas ALTER COLUMN id_ruta SET DEFAULT nextval('public.r
 --
 
 ALTER TABLE ONLY public.sillas ALTER COLUMN id_silla SET DEFAULT nextval('public.sillas_id_silla_seq'::regclass);
+
+
+--
+-- Name: tokens_recuperacion id_token; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tokens_recuperacion ALTER COLUMN id_token SET DEFAULT nextval('public.tokens_recuperacion_id_token_seq'::regclass);
+
+
+--
+-- Name: usuarios id_usuario; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios ALTER COLUMN id_usuario SET DEFAULT nextval('public.usuarios_id_usuario_seq'::regclass);
 
 
 --
@@ -474,6 +560,22 @@ ALTER TABLE ONLY public.sillas
 
 
 --
+-- Name: tokens_recuperacion tokens_recuperacion_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tokens_recuperacion
+    ADD CONSTRAINT tokens_recuperacion_pkey PRIMARY KEY (id_token);
+
+
+--
+-- Name: tokens_recuperacion tokens_recuperacion_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tokens_recuperacion
+    ADD CONSTRAINT tokens_recuperacion_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: ciudades uq_ciudad_nombre_departamento; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -495,6 +597,30 @@ ALTER TABLE ONLY public.rutas
 
 ALTER TABLE ONLY public.sillas
     ADD CONSTRAINT uq_silla_bus_numero UNIQUE (id_bus, numero);
+
+
+--
+-- Name: usuarios usuarios_correo_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_correo_key UNIQUE (correo);
+
+
+--
+-- Name: usuarios usuarios_numero_documento_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_numero_documento_key UNIQUE (numero_documento);
+
+
+--
+-- Name: usuarios usuarios_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_pkey PRIMARY KEY (id_usuario);
 
 
 --
@@ -538,6 +664,13 @@ CREATE INDEX ix_rutas_id_ciudad_origen ON public.rutas USING btree (id_ciudad_or
 --
 
 CREATE INDEX ix_sillas_id_bus ON public.sillas USING btree (id_bus);
+
+
+--
+-- Name: ix_tokens_recuperacion_id_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_tokens_recuperacion_id_usuario ON public.tokens_recuperacion USING btree (id_usuario);
 
 
 --
@@ -598,6 +731,14 @@ ALTER TABLE ONLY public.rutas
 
 ALTER TABLE ONLY public.sillas
     ADD CONSTRAINT sillas_id_bus_fkey FOREIGN KEY (id_bus) REFERENCES public.buses(id_bus);
+
+
+--
+-- Name: tokens_recuperacion tokens_recuperacion_id_usuario_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tokens_recuperacion
+    ADD CONSTRAINT tokens_recuperacion_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES public.usuarios(id_usuario);
 
 
 --

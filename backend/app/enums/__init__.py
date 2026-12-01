@@ -8,6 +8,7 @@ Uso:  from app.enums import EstadoViaje, TipoDocumento
 """
 
 from app.enums.comunes import TipoDocumento
+from app.enums.identidad import EstadoUsuario, Rol
 from app.enums.operacion import (
     CategoriaLicencia,
     EstadoBus,
@@ -23,8 +24,10 @@ __all__ = [
     "EstadoConductor",
     "EstadoPago",
     "EstadoReembolso",
+    "EstadoUsuario",
     "EstadoViaje",
     "MetodoPago",
+    "Rol",
     "TipoDocumento",
     "UbicacionSilla",
 ]
