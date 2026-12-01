@@ -211,7 +211,7 @@ function ViajeCard({
             </div>
 
             <Link to={seatsUrl}>
-              <Button>
+              <Button className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
                 <span>Seleccionar silla</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
