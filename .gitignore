@@ -69,7 +69,10 @@ artifacts/
 .trae/
 .zed/
 AGENTS.md
+CONTEXT_AI.md
 PROMPT*.md
+\[RUTA_IMG_1\].png
+\[RUTA_IMG_2\].png
 prompts/
 ai-notes/
 scratch/
