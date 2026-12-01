@@ -8,6 +8,14 @@ import logging
 from abc import ABC, abstractmethod
 
 logger = logging.getLogger("notificaciones")
+# Sin esto el nivel por defecto es WARNING y los "correos" simulados no se ven
+# en la terminal de uvicorn (por ejemplo, el enlace para restablecer la contraseña).
+if not logger.handlers:
+    _consola = logging.StreamHandler()
+    _consola.setFormatter(logging.Formatter("CORREO SIMULADO: %(message)s"))
+    logger.addHandler(_consola)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 
 
 class ServicioNotificaciones(ABC):
