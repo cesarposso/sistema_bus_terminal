@@ -242,7 +242,12 @@ export function SeatSelectionPage() {
 
         <Button
           size="lg"
-          className="w-full"
+          variant={selected.length === 0 ? 'outline' : 'default'}
+          className={
+            selected.length > 0
+              ? 'w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]'
+              : 'w-full'
+          }
           disabled={selected.length === 0}
           onClick={handleContinue}
         >

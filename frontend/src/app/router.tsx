@@ -24,6 +24,10 @@ const ConfirmacionPage = lazyNamed(
 );
 const LoginPage = lazyNamed(() => import('@/pages/Login'), 'Login');
 const PanelPage = lazyNamed(() => import('@/pages/Panel'), 'Panel');
+const ThemeTesterPage = lazyNamed(
+  () => import('@/pages/ThemeTester'),
+  'ThemeTester',
+);
 
 export const router = createBrowserRouter([
   {
@@ -38,6 +42,7 @@ export const router = createBrowserRouter([
       { path: 'confirmacion', element: <ConfirmacionPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'panel', element: <PanelPage /> },
+      { path: 'theme-test', element: <ThemeTesterPage /> },
     ],
   },
 ]);

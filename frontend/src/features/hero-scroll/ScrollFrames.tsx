@@ -481,7 +481,10 @@ export function ScrollFrames() {
                     </div>
 
                     <MagneticSurface>
-                      <Button type="submit" className="h-11 w-full">
+                      <Button
+                        type="submit"
+                        className="h-11 w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                      >
                         <Search className="h-4 w-4" aria-hidden="true" />
                         <span>Buscar horarios disponibles</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
