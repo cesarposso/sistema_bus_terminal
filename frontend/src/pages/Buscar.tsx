@@ -439,13 +439,12 @@ export function Buscar() {
     <div className="isolate space-y-6">
       {/* Capas fijas de la intro: `contents` evita el margen de space-y */}
       <div className="contents">
-        <div aria-hidden="true" className="fixed inset-0 -z-10">
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
           <img
             src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
             alt=""
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover opacity-10"
           />
-          <div className="absolute inset-0 bg-background/90" />
         </div>
 
         {typeof document !== 'undefined' &&

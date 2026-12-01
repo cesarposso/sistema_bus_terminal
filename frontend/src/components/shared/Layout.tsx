@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
+import { Bus } from 'lucide-react';
 import {
   AnimatePresence,
   LayoutGroup,
@@ -10,11 +11,27 @@ import { useLocation, useOutlet } from 'react-router-dom';
 import { BrandLogo } from '@/components/shared/BrandLogo';
 import { LeftDock } from '@/components/shared/LeftDock';
 import { PreloaderIntro } from '@/components/shared/PreloaderIntro';
+import {
+  type BackdropAccent,
+  RoamingBusBackdrop,
+} from '@/components/shared/RoamingBusBackdrop';
 import { TopPillNav } from '@/components/shared/TopPillNav';
 import { cn } from '@/lib/utils';
 import { applyThemeClass, useUiStore } from '@/store/ui.store';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_IN_OUT = [0.77, 0, 0.175, 1] as const;
+
+const ROUTE_LABELS: Record<string, string> = {
+  '/': 'Inicio',
+  '/buscar': 'Horarios y rutas',
+  '/asientos': 'Selección de asientos',
+  '/compra': 'Datos de compra',
+  '/pago': 'Pasarela de pago',
+  '/confirmacion': 'Mis tiquetes',
+  '/login': 'Acceso',
+  '/panel': 'Panel operativo',
+};
 
 function RouteFallback() {
   return (
@@ -41,21 +58,76 @@ export function Layout() {
   const preloaderDone = useUiStore((state) => state.preloaderDone);
   const introComplete = useUiStore((state) => state.introComplete);
 
+  const [prevPath, setPrevPath] = useState(location.pathname);
+  const [transitionId, setTransitionId] = useState(0);
+  if (location.pathname !== prevPath) {
+    setPrevPath(location.pathname);
+    setTransitionId((id) => id + 1);
+  }
+
   useEffect(() => {
     applyThemeClass(theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!location.hash) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [location.pathname, location.hash]);
+
   const isHome = location.pathname === '/';
   const showIslands =
     preloaderDone && (!isHome || introComplete || Boolean(shouldReduceMotion));
+  const routeLabel = ROUTE_LABELS[location.pathname] ?? 'TRANS-P';
+  const backdropAccent: BackdropAccent =
+    location.pathname === '/pago'
+      ? 'pago'
+      : location.pathname === '/confirmacion'
+        ? 'tickets'
+        : 'default';
 
   return (
     <LayoutGroup id="brand-intro">
-      <div className="min-h-screen bg-background text-foreground">
+      <div className="relative isolate min-h-screen bg-background text-foreground">
+        {!isHome && <RoamingBusBackdrop accent={backdropAccent} />}
         <PreloaderIntro />
         {preloaderDone && <BrandLogo />}
         <TopPillNav visible={showIslands} />
         <LeftDock visible={showIslands} />
+
+        {/* Cortina intermedia breve al cambiar entre rutas (bajo el z-[60] de la intro de /buscar) */}
+        {transitionId > 0 && !shouldReduceMotion && (
+          <motion.div
+            key={`route-veil-${transitionId}`}
+            aria-hidden="true"
+            initial={{ y: '100%' }}
+            animate={{ y: ['100%', '0%', '0%', '-100%'] }}
+            transition={{
+              duration: 0.54,
+              times: [0, 0.42, 0.56, 1],
+              ease: EASE_IN_OUT,
+            }}
+            className="pointer-events-none fixed inset-0 z-[55] flex items-center justify-center bg-[#2F3E46]/92 backdrop-blur-md will-change-transform dark:bg-[#1E2A30]/95"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: [0, 1, 1, 0], scale: [0.95, 1, 1, 0.96] }}
+              transition={{
+                duration: 0.54,
+                times: [0, 0.36, 0.62, 1],
+                ease: EASE_OUT,
+              }}
+              className="flex items-center gap-2.5 rounded-full border border-[#CAD2C5]/25 bg-[#354F52]/85 px-5 py-2.5 text-xs font-medium tracking-[0.12em] text-[#CAD2C5] uppercase shadow-xl"
+            >
+              <Bus className="h-3.5 w-3.5 text-[#84A98C]" aria-hidden="true" />
+              <span>TRANS-P</span>
+              <span className="text-[#84A98C]/70" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-white">{routeLabel}</span>
+            </motion.div>
+          </motion.div>
+        )}
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
@@ -63,10 +135,12 @@ export function Layout() {
             initial={{
               opacity: 0,
               scale: shouldReduceMotion ? 1 : 0.98,
+              y: shouldReduceMotion ? 0 : 8,
             }}
             animate={{
               opacity: 1,
               scale: 1,
+              y: 0,
               transition: { duration: 0.24, ease: EASE_OUT },
             }}
             exit={{
@@ -75,7 +149,7 @@ export function Layout() {
               transition: { duration: 0.18, ease: EASE_OUT },
             }}
             className={cn(
-              'min-h-screen',
+              'relative z-10 min-h-screen',
               !isHome &&
                 'mx-auto max-w-6xl px-4 pt-24 pb-24 sm:px-6 md:pb-12 md:pl-24',
             )}
