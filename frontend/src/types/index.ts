@@ -1,6 +1,21 @@
-export type { Bus, Ciudad, ClaseServicio, Ruta, Silla, Viaje } from './operacion';
+export type {
+  Bus,
+  Ciudad,
+  ClaseServicio,
+  EstadoViaje,
+  Ruta,
+  Silla,
+  UbicacionSilla,
+  Viaje,
+} from './operacion';
 export type { Compra, Pasajero, SillaViaje, Tiquete } from './ventas';
-export type { Pago } from './pagos';
+export type {
+  EstadoPago,
+  MetodoPagoApi,
+  Pago,
+  PagoCrear,
+  Reembolso,
+} from './pagos';
 
 export interface PaginatedResponse<T> {
   items: T[];

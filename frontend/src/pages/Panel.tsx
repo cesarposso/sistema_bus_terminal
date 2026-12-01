@@ -3,7 +3,7 @@ import { AlertTriangle, Bus, Lock, Radio } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 
 import { BentoCard } from '@/components/ui/bento-card';
-import { useViajes } from '@/hooks/useViajes';
+import { useViajesAdmin } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import { cn } from '@/lib/utils';
 
@@ -129,7 +129,7 @@ function SpeedometerGauge({
 
 export function Panel() {
   const reduceMotion = Boolean(useReducedMotion());
-  const { data: viajes = [], isLoading } = useViajes();
+  const { data: viajes = [], isLoading } = useViajesAdmin();
   const [filtro, setFiltro] = useState<FiltroFlota>('TODOS');
 
   const metricas = useMemo(() => {
@@ -277,7 +277,7 @@ export function Panel() {
                         {viaje.origen} → {viaje.destino}
                       </p>
                       <p className="tabular-nums text-xs text-muted-foreground">
-                        {formatTimeShort(viaje.fechaSalida)} · Bus{' '}
+                        {formatTimeShort(viaje.fechaHoraSalida)} · Bus{' '}
                         {viaje.placaBus ?? '—'}
                       </p>
                     </div>

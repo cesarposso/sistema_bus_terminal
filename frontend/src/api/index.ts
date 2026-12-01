@@ -1,7 +1,11 @@
-import { apiClient } from './client';
-import { httpViajesApi, mockViajesApi, type ViajesApi } from './viajes.api';
-
-const useMock = import.meta.env.VITE_USE_MOCK === 'true';
-
-export const viajesApi: ViajesApi = useMock ? mockViajesApi : httpViajesApi;
-export { apiClient };
+export {
+  API_BASE_URL,
+  apiClient,
+  getAccessToken,
+  setAccessToken,
+} from './client';
+export {
+  viajesApi,
+  type BuscarViajesParams,
+  type ListarViajesAdminParams,
+} from './viajes.api';

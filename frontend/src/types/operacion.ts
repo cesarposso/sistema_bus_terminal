@@ -1,49 +1,20 @@
-// TODO: completar/alinear campos con docs/mer_unificado.html y schema.d.ts.
+import type { components } from '@/api/schema';
 
 export type ClaseServicio = 'Clásico' | 'Preferencial' | 'VIP Diamante';
 
-export interface Ciudad {
-  idCiudad: number;
-  nombre: string;
-  departamento: string;
-}
+export type Ciudad = components['schemas']['CiudadRespuesta'];
+export type Ruta = components['schemas']['RutaRespuesta'];
+export type Bus = components['schemas']['BusRespuesta'];
+export type Silla = components['schemas']['SillaRespuesta'];
+export type EstadoViaje = components['schemas']['EstadoViaje'];
+export type UbicacionSilla = components['schemas']['UbicacionSilla'];
 
-export interface Ruta {
-  idRuta: number;
-  idCiudadOrigen: number;
-  idCiudadDestino: number;
-  duracionEstimadaMin: number;
-  distanciaKm: number;
-}
-
-export interface Bus {
-  idBus: number;
-  placa: string;
-  modelo: string;
-  capacidad: number;
-}
-
-export interface Silla {
-  idSilla: number;
-  idBus: number;
-  numero: string;
-  piso: number;
-  tipo: string;
-}
-
-export interface Viaje {
-  idViaje: number;
-  idRuta: number;
-  idBus?: number;
-  origen: string;
-  destino: string;
-  fechaSalida: string;
-  precio: number;
-  estado: string;
+// Campos opcionales de UI mientras el endpoint de viajes incorpora metadatos de flota/cupos.
+export type Viaje = components['schemas']['ViajeRespuesta'] & {
   claseServicio?: ClaseServicio;
   cuposDisponibles?: number;
   capacidadTotal?: number;
   duracionMin?: number;
   placaBus?: string;
   amenidades?: string[];
-}
+};

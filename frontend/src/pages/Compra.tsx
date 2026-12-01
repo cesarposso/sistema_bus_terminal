@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { useViajes } from '@/hooks/useViajes';
+import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import {
   EMAIL_DOMAIN_PATTERN,
@@ -38,9 +38,12 @@ const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
 export function Compra() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { data: viajes = [] } = useViajes();
 
   const idViaje = searchParams.get('viaje');
+  const parsedId = idViaje ? Number(idViaje) : NaN;
+  const idViajeNum =
+    Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+  const { data: viaje } = useViaje(idViajeNum);
   const rawSillas = searchParams.get('sillas') ?? '';
 
   const sillasSeleccionadas = useMemo(() => {
@@ -52,15 +55,16 @@ export function Compra() {
   }, [rawSillas]);
 
   const esDemo = rawSillas.trim().length === 0;
-  const viaje = viajes.find((v) => String(v.idViaje) === idViaje);
   const price = viaje?.precio ?? FALLBACK_PRICE;
   const total = sillasSeleccionadas.length * price;
 
-  const arrival =
-    viaje?.duracionMin !== undefined
+  const arrival = viaje?.fechaHoraLlegadaEstimada
+    ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
+    : viaje?.duracionMin !== undefined
       ? formatTimeShort(
           new Date(
-            new Date(viaje.fechaSalida).getTime() + viaje.duracionMin * 60_000,
+            new Date(viaje.fechaHoraSalida).getTime() +
+              viaje.duracionMin * 60_000,
           ).toISOString(),
         )
       : null;
@@ -387,7 +391,7 @@ export function Compra() {
               {viaje ? (
                 <>
                   <p className="tabular-nums font-display text-lg font-semibold">
-                    {formatTimeShort(viaje.fechaSalida)}
+                    {formatTimeShort(viaje.fechaHoraSalida)}
                     {arrival && ` → ${arrival}`}
                   </p>
                   <p className="text-sm text-muted-foreground">

@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { SeatMap, type OccupiedSeats } from '@/features/asientos/SeatMap';
-import { useViajes } from '@/hooks/useViajes';
+import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 
 const MAX_SEATS = 5; // RN-01
@@ -120,20 +120,24 @@ export function SeatSelectionPage() {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
   const [searchParams] = useSearchParams();
-  const { data: viajes = [] } = useViajes();
   const [selected, setSelected] = useState<number[]>([]);
 
   const idViaje = searchParams.get('viaje');
-  const viaje = viajes.find((v) => String(v.idViaje) === idViaje);
+  const parsedId = idViaje ? Number(idViaje) : NaN;
+  const idViajeNum =
+    Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+  const { data: viaje } = useViaje(idViajeNum);
   const price = viaje?.precio ?? FALLBACK_PRICE;
   const total = selected.length * price;
   const isFull = selected.length >= MAX_SEATS;
 
-  const arrival =
-    viaje?.duracionMin !== undefined
+  const arrival = viaje?.fechaHoraLlegadaEstimada
+    ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
+    : viaje?.duracionMin !== undefined
       ? formatTimeShort(
           new Date(
-            new Date(viaje.fechaSalida).getTime() + viaje.duracionMin * 60_000,
+            new Date(viaje.fechaHoraSalida).getTime() +
+              viaje.duracionMin * 60_000,
           ).toISOString(),
         )
       : null;
@@ -183,7 +187,7 @@ export function SeatSelectionPage() {
           {viaje ? (
             <>
               <p className="tabular-nums font-display text-lg font-semibold">
-                {formatTimeShort(viaje.fechaSalida)}
+                {formatTimeShort(viaje.fechaHoraSalida)}
                 {arrival && ` → ${arrival}`}
               </p>
               <p className="text-sm text-muted-foreground">

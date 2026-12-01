@@ -20,7 +20,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { useViajes } from '@/hooks/useViajes';
+import { useBuscarViajes, useCiudades } from '@/hooks/useViajes';
 import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
@@ -89,6 +89,12 @@ function getArrivalTimeShort(isoDate: string, durationMin?: number): string {
   const start = new Date(isoDate).getTime();
   if (Number.isNaN(start)) return '--:--';
   return formatTimeShort(new Date(start + durationMin * 60_000).toISOString());
+}
+
+function toBogotaDateIso(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate.slice(0, 10);
+  return parsed.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 }
 
 interface ViajeCardProps {
@@ -178,7 +184,7 @@ function ViajeCard({
           <div className="flex items-center gap-4 border-y border-border py-3 md:border-y-0 md:border-x md:px-6 md:py-0">
             <div>
               <p className="tabular-nums text-xl font-semibold">
-                {formatTimeShort(viaje.fechaSalida)}
+                {formatTimeShort(viaje.fechaHoraSalida)}
               </p>
               <p className="text-xs text-muted-foreground">{viaje.origen}</p>
             </div>
@@ -193,7 +199,9 @@ function ViajeCard({
 
             <div className="text-right">
               <p className="tabular-nums text-xl font-semibold">
-                {getArrivalTimeShort(viaje.fechaSalida, viaje.duracionMin)}
+                {viaje.fechaHoraLlegadaEstimada
+                  ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
+                  : getArrivalTimeShort(viaje.fechaHoraSalida, viaje.duracionMin)}
               </p>
               <p className="text-xs text-muted-foreground">{viaje.destino}</p>
             </div>
@@ -227,7 +235,7 @@ function ViajeCard({
 export function Buscar() {
   const [searchParams, setSearchParams] = useSearchParams();
   const forceIntro = searchParams.get('intro') === '1';
-  const { data: viajes = [], isLoading, isError } = useViajes();
+  const { data: ciudades = ciudadesMock } = useCiudades();
   const reduceMotion = Boolean(useReducedMotion());
   const shouldPlayInitially =
     !reduceMotion && (forceIntro || !hasSeenBuscarIntro());
@@ -355,6 +363,26 @@ export function Buscar() {
   );
   const [orden, setOrden] = useState<OrdenViaje>('salida-asc');
 
+  const idOrigen = useMemo(() => {
+    const q = origen.trim().toLowerCase();
+    return q
+      ? ciudades.find((c) => c.nombre.toLowerCase() === q)?.idCiudad
+      : undefined;
+  }, [ciudades, origen]);
+
+  const idDestino = useMemo(() => {
+    const q = destino.trim().toLowerCase();
+    return q
+      ? ciudades.find((c) => c.nombre.toLowerCase() === q)?.idCiudad
+      : undefined;
+  }, [ciudades, destino]);
+
+  const { data: viajes = [], isLoading, isError } = useBuscarViajes({
+    idOrigen,
+    idDestino,
+    fecha: fecha || undefined,
+  });
+
   const syncQuery = (next: {
     origen?: string;
     destino?: string;
@@ -410,10 +438,10 @@ export function Buscar() {
       if (qDestino && !viaje.destino.toLowerCase().includes(qDestino)) {
         return false;
       }
-      if (fecha && !viaje.fechaSalida.startsWith(fecha)) {
+      if (fecha && toBogotaDateIso(viaje.fechaHoraSalida) !== fecha) {
         return false;
       }
-      if (!matchesFranja(viaje.fechaSalida, franja)) {
+      if (!matchesFranja(viaje.fechaHoraSalida, franja)) {
         return false;
       }
       if (clase !== 'Todas' && viaje.claseServicio !== clase) {
@@ -432,7 +460,8 @@ export function Buscar() {
       if (orden === 'precio-asc') return a.precio - b.precio;
       if (orden === 'precio-desc') return b.precio - a.precio;
       return (
-        new Date(a.fechaSalida).getTime() - new Date(b.fechaSalida).getTime()
+        new Date(a.fechaHoraSalida).getTime() -
+        new Date(b.fechaHoraSalida).getTime()
       );
     });
   }, [clase, destino, fecha, franja, orden, origen, pasajeros, viajes]);
@@ -620,7 +649,7 @@ export function Buscar() {
       >
         <BentoCard className="p-5 sm:p-6">
           <datalist id="ciudades-buscar">
-            {ciudadesMock.map((ciudad) => (
+            {ciudades.map((ciudad) => (
               <option key={ciudad.idCiudad} value={ciudad.nombre} />
             ))}
           </datalist>

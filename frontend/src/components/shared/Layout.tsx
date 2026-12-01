@@ -29,6 +29,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/pago': 'Pasarela de pago',
   '/confirmacion': 'Mis tiquetes',
   '/login': 'Acceso',
+  '/restablecer': 'Restablecer contraseña',
   '/panel': 'Panel operativo',
 };
 

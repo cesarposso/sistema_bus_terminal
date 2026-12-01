@@ -4,14 +4,34 @@ import type { Viaje } from '@/types';
 const HOY = getLocalDateIso(0);
 const MANANA = getLocalDateIso(1);
 
+function arrivalIso(fechaHoraSalida: string, duracionMin: number): string {
+  return new Date(
+    new Date(fechaHoraSalida).getTime() + duracionMin * 60_000,
+  ).toISOString();
+}
+
+type ViajeMockSeed = Omit<
+  Viaje,
+  'idConductor' | 'idAdminCreador' | 'fechaHoraLlegadaEstimada'
+> & { duracionMin: number };
+
+function toViajeMock(seed: ViajeMockSeed): Viaje {
+  return {
+    ...seed,
+    idConductor: null,
+    idAdminCreador: 1,
+    fechaHoraLlegadaEstimada: arrivalIso(seed.fechaHoraSalida, seed.duracionMin),
+  };
+}
+
 export const viajesMock: Viaje[] = [
-  {
+  toViajeMock({
     idViaje: 101,
     idRuta: 12,
     idBus: 201,
     origen: 'Barranquilla',
     destino: 'Cartagena',
-    fechaSalida: `${HOY}T06:30:00`,
+    fechaHoraSalida: `${HOY}T06:30:00-05:00`,
     precio: 38000,
     estado: 'PROGRAMADO',
     claseServicio: 'Clásico',
@@ -20,14 +40,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 135,
     placaBus: 'WEX-412',
     amenidades: ['Aire acondicionado', 'Puerto USB'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 102,
     idRuta: 12,
     idBus: 202,
     origen: 'Barranquilla',
     destino: 'Cartagena',
-    fechaSalida: `${HOY}T15:15:00`,
+    fechaHoraSalida: `${HOY}T15:15:00-05:00`,
     precio: 54000,
     estado: 'PROGRAMADO',
     claseServicio: 'Preferencial',
@@ -36,14 +56,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 125,
     placaBus: 'WEX-518',
     amenidades: ['Wi-Fi', 'Aire acondicionado', 'Puerto USB'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 103,
     idRuta: 13,
     idBus: 203,
     origen: 'Bucaramanga',
     destino: 'Bogotá',
-    fechaSalida: `${HOY}T07:45:00`,
+    fechaHoraSalida: `${HOY}T07:45:00-05:00`,
     precio: 92000,
     estado: 'PROGRAMADO',
     claseServicio: 'Preferencial',
@@ -52,14 +72,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 480,
     placaBus: 'TRN-804',
     amenidades: ['Wi-Fi', 'Pantalla individual', 'Baño'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 104,
     idRuta: 13,
     idBus: 204,
     origen: 'Bucaramanga',
     destino: 'Bogotá',
-    fechaSalida: `${HOY}T21:30:00`,
+    fechaHoraSalida: `${HOY}T21:30:00-05:00`,
     precio: 128000,
     estado: 'PROGRAMADO',
     claseServicio: 'VIP Diamante',
@@ -68,14 +88,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 465,
     placaBus: 'TRN-901',
     amenidades: ['Asiento cama 160°', 'Wi-Fi', 'Entretenimiento', 'Snack'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 105,
     idRuta: 14,
     idBus: 205,
     origen: 'Montería',
     destino: 'Medellín',
-    fechaSalida: `${HOY}T13:20:00`,
+    fechaHoraSalida: `${HOY}T13:20:00-05:00`,
     precio: 108000,
     estado: 'PROGRAMADO',
     claseServicio: 'Preferencial',
@@ -84,14 +104,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 510,
     placaBus: 'EXP-314',
     amenidades: ['Wi-Fi', 'Puerto USB', 'Baño'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 106,
     idRuta: 14,
     idBus: 206,
     origen: 'Montería',
     destino: 'Medellín',
-    fechaSalida: `${MANANA}T20:00:00`,
+    fechaHoraSalida: `${MANANA}T20:00:00-05:00`,
     precio: 136000,
     estado: 'PROGRAMADO',
     claseServicio: 'VIP Diamante',
@@ -100,14 +120,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 495,
     placaBus: 'EXP-320',
     amenidades: ['Asiento cama 160°', 'Wi-Fi', 'Pantalla individual'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 107,
     idRuta: 15,
     idBus: 207,
     origen: 'Valledupar',
     destino: 'Barranquilla',
-    fechaSalida: `${HOY}T08:15:00`,
+    fechaHoraSalida: `${HOY}T08:15:00-05:00`,
     precio: 68000,
     estado: 'PROGRAMADO',
     claseServicio: 'Clásico',
@@ -116,14 +136,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 270,
     placaBus: 'VDP-112',
     amenidades: ['Aire acondicionado', 'Equipaje 25kg'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 108,
     idRuta: 15,
     idBus: 208,
     origen: 'Valledupar',
     destino: 'Barranquilla',
-    fechaSalida: `${MANANA}T16:40:00`,
+    fechaHoraSalida: `${MANANA}T16:40:00-05:00`,
     precio: 84000,
     estado: 'PROGRAMADO',
     claseServicio: 'Preferencial',
@@ -132,14 +152,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 255,
     placaBus: 'VDP-119',
     amenidades: ['Wi-Fi', 'Aire acondicionado', 'Puerto USB'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 109,
     idRuta: 10,
     idBus: 209,
     origen: 'Bogotá',
     destino: 'Medellín',
-    fechaSalida: `${HOY}T09:00:00`,
+    fechaHoraSalida: `${HOY}T09:00:00-05:00`,
     precio: 98000,
     estado: 'PROGRAMADO',
     claseServicio: 'Clásico',
@@ -148,14 +168,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 540,
     placaBus: 'BGT-402',
     amenidades: ['Aire acondicionado', 'Puerto USB'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 110,
     idRuta: 10,
     idBus: 210,
     origen: 'Bogotá',
     destino: 'Medellín',
-    fechaSalida: `${HOY}T22:15:00`,
+    fechaHoraSalida: `${HOY}T22:15:00-05:00`,
     precio: 142000,
     estado: 'PROGRAMADO',
     claseServicio: 'VIP Diamante',
@@ -164,14 +184,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 510,
     placaBus: 'BGT-990',
     amenidades: ['Asiento cama 160°', 'Wi-Fi', 'Entretenimiento', 'Manta'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 111,
     idRuta: 11,
     idBus: 211,
     origen: 'Bogotá',
     destino: 'Cali',
-    fechaSalida: `${MANANA}T10:30:00`,
+    fechaHoraSalida: `${MANANA}T10:30:00-05:00`,
     precio: 112000,
     estado: 'PROGRAMADO',
     claseServicio: 'Preferencial',
@@ -180,14 +200,14 @@ export const viajesMock: Viaje[] = [
     duracionMin: 600,
     placaBus: 'CLO-210',
     amenidades: ['Wi-Fi', 'Pantalla individual', 'Baño'],
-  },
-  {
+  }),
+  toViajeMock({
     idViaje: 112,
     idRuta: 11,
     idBus: 212,
     origen: 'Bogotá',
     destino: 'Cali',
-    fechaSalida: `${MANANA}T21:00:00`,
+    fechaHoraSalida: `${MANANA}T21:00:00-05:00`,
     precio: 148000,
     estado: 'PROGRAMADO',
     claseServicio: 'VIP Diamante',
@@ -196,5 +216,5 @@ export const viajesMock: Viaje[] = [
     duracionMin: 575,
     placaBus: 'CLO-775',
     amenidades: ['Asiento cama 160°', 'Wi-Fi', 'Entretenimiento', 'Snack'],
-  },
+  }),
 ];

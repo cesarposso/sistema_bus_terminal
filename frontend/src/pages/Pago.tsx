@@ -13,7 +13,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { useViajes } from '@/hooks/useViajes';
+import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import {
   sanitizeCardExpiry,
@@ -75,9 +75,12 @@ function getCardNetwork(digits: string): string {
 export function Pago() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { data: viajes = [] } = useViajes();
 
   const idViaje = searchParams.get('viaje');
+  const parsedId = idViaje ? Number(idViaje) : NaN;
+  const idViajeNum =
+    Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+  const { data: viaje } = useViaje(idViajeNum);
   const rawSillas = searchParams.get('sillas') ?? '';
   const sillas = useMemo(() => {
     const parsed = rawSillas
@@ -87,7 +90,6 @@ export function Pago() {
     return parsed.length > 0 ? parsed : ['12'];
   }, [rawSillas]);
 
-  const viaje = viajes.find((v) => String(v.idViaje) === idViaje);
   const price = viaje?.precio ?? FALLBACK_PRICE;
   const total = sillas.length * price;
 
@@ -696,7 +698,7 @@ export function Pago() {
                     {viaje.origen} → {viaje.destino}
                   </p>
                   <p className="tabular-nums text-xs text-muted-foreground">
-                    Salida {formatTimeShort(viaje.fechaSalida)}
+                    Salida {formatTimeShort(viaje.fechaHoraSalida)}
                     {viaje.placaBus && ` · Bus ${viaje.placaBus}`}
                   </p>
                 </>
