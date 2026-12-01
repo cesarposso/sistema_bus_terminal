@@ -224,7 +224,7 @@ def cambiar_estado_conductor(db: Session, id_conductor: int, estado: EstadoCondu
 
 
 # ======================================================================== Viaje
-def programar_viaje(db: Session, datos: ViajeCrear) -> Viaje:
+def programar_viaje(db: Session, datos: ViajeCrear, id_admin_creador: int) -> Viaje:
     ruta = obtener_ruta(db, datos.id_ruta)
     if not ruta.activa:
         raise ReglaNegocioError("No se pueden programar viajes en una ruta inactiva")
@@ -235,7 +235,7 @@ def programar_viaje(db: Session, datos: ViajeCrear) -> Viaje:
     viaje = Viaje(
         ruta=ruta,
         id_ruta=ruta.id_ruta,
-        id_admin_creador=datos.id_admin_creador,
+        id_admin_creador=id_admin_creador,
         fecha_hora_salida=salida,
         precio=datos.precio if datos.precio is not None else ruta.precio_base,
         estado=EstadoViaje.PROGRAMADO,

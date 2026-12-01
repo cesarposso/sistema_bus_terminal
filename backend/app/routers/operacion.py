@@ -11,7 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.dependencies import requiere_admin
 from app.enums import EstadoViaje
+from app.models.identidad import Usuario
 from app.schemas.operacion import (
     AsignarBus,
     AsignarConductor,
@@ -38,6 +40,10 @@ router = APIRouter(prefix="/operacion", tags=["operacion"])
 
 ERRORES = (NoEncontradoError, ReglaNegocioError)
 
+# Endpoints de escritura y del panel interno: solo ADMINISTRADOR (token Bearer).
+# Quedan públicos: consultar ciudades, rutas y buscar viajes con sus sillas.
+SOLO_ADMIN = Depends(requiere_admin)
+
 
 def _a_http(error: Exception) -> HTTPException:
     if isinstance(error, NoEncontradoError):
@@ -46,7 +52,7 @@ def _a_http(error: Exception) -> HTTPException:
 
 
 # ===================================================================== Ciudades
-@router.post("/ciudades", response_model=CiudadRespuesta, status_code=status.HTTP_201_CREATED)
+@router.post("/ciudades", response_model=CiudadRespuesta, status_code=status.HTTP_201_CREATED, dependencies=[SOLO_ADMIN])
 def crear_ciudad(datos: CiudadCrear, db: Session = Depends(get_db)):
     try:
         return servicio.crear_ciudad(db, datos)
@@ -60,7 +66,7 @@ def listar_ciudades(db: Session = Depends(get_db)):
 
 
 # ======================================================================== Rutas
-@router.post("/rutas", response_model=RutaRespuesta, status_code=status.HTTP_201_CREATED)
+@router.post("/rutas", response_model=RutaRespuesta, status_code=status.HTTP_201_CREATED, dependencies=[SOLO_ADMIN])
 def crear_ruta(datos: RutaCrear, db: Session = Depends(get_db)):
     try:
         return servicio.crear_ruta(db, datos)
@@ -84,7 +90,7 @@ def obtener_ruta(id_ruta: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.put("/rutas/{id_ruta}", response_model=RutaRespuesta)
+@router.put("/rutas/{id_ruta}", response_model=RutaRespuesta, dependencies=[SOLO_ADMIN])
 def modificar_ruta(id_ruta: int, datos: RutaModificar, db: Session = Depends(get_db)):
     try:
         return servicio.modificar_ruta(db, id_ruta, datos)
@@ -92,7 +98,7 @@ def modificar_ruta(id_ruta: int, datos: RutaModificar, db: Session = Depends(get
         raise _a_http(error) from error
 
 
-@router.post("/rutas/{id_ruta}/desactivar", response_model=RutaRespuesta)
+@router.post("/rutas/{id_ruta}/desactivar", response_model=RutaRespuesta, dependencies=[SOLO_ADMIN])
 def desactivar_ruta(id_ruta: int, db: Session = Depends(get_db)):
     try:
         return servicio.desactivar_ruta(db, id_ruta)
@@ -101,7 +107,7 @@ def desactivar_ruta(id_ruta: int, db: Session = Depends(get_db)):
 
 
 # ======================================================================= Buses
-@router.post("/buses", response_model=BusRespuesta, status_code=status.HTTP_201_CREATED)
+@router.post("/buses", response_model=BusRespuesta, status_code=status.HTTP_201_CREATED, dependencies=[SOLO_ADMIN])
 def registrar_bus(datos: BusCrear, db: Session = Depends(get_db)):
     """Registra el bus y crea automáticamente sus sillas (1..capacidad)."""
     try:
@@ -110,12 +116,12 @@ def registrar_bus(datos: BusCrear, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.get("/buses", response_model=list[BusRespuesta])
+@router.get("/buses", response_model=list[BusRespuesta], dependencies=[SOLO_ADMIN])
 def listar_buses(db: Session = Depends(get_db)):
     return servicio.listar_buses(db)
 
 
-@router.get("/buses/{id_bus}", response_model=BusRespuesta)
+@router.get("/buses/{id_bus}", response_model=BusRespuesta, dependencies=[SOLO_ADMIN])
 def obtener_bus(id_bus: int, db: Session = Depends(get_db)):
     try:
         return servicio.obtener_bus(db, id_bus)
@@ -123,7 +129,7 @@ def obtener_bus(id_bus: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.get("/buses/{id_bus}/sillas", response_model=list[SillaRespuesta])
+@router.get("/buses/{id_bus}/sillas", response_model=list[SillaRespuesta], dependencies=[SOLO_ADMIN])
 def listar_sillas_bus(id_bus: int, db: Session = Depends(get_db)):
     try:
         return servicio.obtener_bus(db, id_bus).sillas
@@ -131,7 +137,7 @@ def listar_sillas_bus(id_bus: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.patch("/buses/{id_bus}/estado", response_model=BusRespuesta)
+@router.patch("/buses/{id_bus}/estado", response_model=BusRespuesta, dependencies=[SOLO_ADMIN])
 def cambiar_estado_bus(id_bus: int, datos: CambiarEstadoBus, db: Session = Depends(get_db)):
     try:
         return servicio.cambiar_estado_bus(db, id_bus, datos.estado)
@@ -140,7 +146,7 @@ def cambiar_estado_bus(id_bus: int, datos: CambiarEstadoBus, db: Session = Depen
 
 
 # ================================================================= Conductores
-@router.post("/conductores", response_model=ConductorRespuesta, status_code=status.HTTP_201_CREATED)
+@router.post("/conductores", response_model=ConductorRespuesta, status_code=status.HTTP_201_CREATED, dependencies=[SOLO_ADMIN])
 def registrar_conductor(datos: ConductorCrear, db: Session = Depends(get_db)):
     try:
         return servicio.registrar_conductor(db, datos)
@@ -148,12 +154,12 @@ def registrar_conductor(datos: ConductorCrear, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.get("/conductores", response_model=list[ConductorRespuesta])
+@router.get("/conductores", response_model=list[ConductorRespuesta], dependencies=[SOLO_ADMIN])
 def listar_conductores(db: Session = Depends(get_db)):
     return servicio.listar_conductores(db)
 
 
-@router.get("/conductores/{id_conductor}", response_model=ConductorRespuesta)
+@router.get("/conductores/{id_conductor}", response_model=ConductorRespuesta, dependencies=[SOLO_ADMIN])
 def obtener_conductor(id_conductor: int, db: Session = Depends(get_db)):
     try:
         return servicio.obtener_conductor(db, id_conductor)
@@ -161,7 +167,7 @@ def obtener_conductor(id_conductor: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.patch("/conductores/{id_conductor}", response_model=ConductorRespuesta)
+@router.patch("/conductores/{id_conductor}", response_model=ConductorRespuesta, dependencies=[SOLO_ADMIN])
 def actualizar_conductor(id_conductor: int, datos: ConductorActualizar, db: Session = Depends(get_db)):
     try:
         return servicio.actualizar_conductor(db, id_conductor, datos)
@@ -169,7 +175,7 @@ def actualizar_conductor(id_conductor: int, datos: ConductorActualizar, db: Sess
         raise _a_http(error) from error
 
 
-@router.patch("/conductores/{id_conductor}/estado", response_model=ConductorRespuesta)
+@router.patch("/conductores/{id_conductor}/estado", response_model=ConductorRespuesta, dependencies=[SOLO_ADMIN])
 def cambiar_estado_conductor(id_conductor: int, datos: CambiarEstadoConductor, db: Session = Depends(get_db)):
     try:
         return servicio.cambiar_estado_conductor(db, id_conductor, datos.estado)
@@ -179,15 +185,22 @@ def cambiar_estado_conductor(id_conductor: int, datos: CambiarEstadoConductor, d
 
 # ======================================================================= Viajes
 @router.post("/viajes", response_model=ViajeRespuesta, status_code=status.HTTP_201_CREATED)
-def programar_viaje(datos: ViajeCrear, db: Session = Depends(get_db)):
-    """Programa un viaje. Bus y conductor son opcionales aquí (se pueden asignar después)."""
+def programar_viaje(
+    datos: ViajeCrear,
+    admin: Usuario = Depends(requiere_admin),
+    db: Session = Depends(get_db),
+):
+    """Programa un viaje. Bus y conductor son opcionales aquí (se pueden asignar después).
+
+    El administrador creador se toma del token, no del JSON.
+    """
     try:
-        return servicio.programar_viaje(db, datos)
+        return servicio.programar_viaje(db, datos, admin.id_usuario)
     except ERRORES as error:
         raise _a_http(error) from error
 
 
-@router.get("/viajes", response_model=list[ViajeRespuesta])
+@router.get("/viajes", response_model=list[ViajeRespuesta], dependencies=[SOLO_ADMIN])
 def listar_viajes(
     estado: EstadoViaje | None = None,
     id_ruta: int | None = Query(default=None, alias="idRuta", gt=0),
@@ -227,7 +240,7 @@ def listar_sillas_viaje(id_viaje: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.put("/viajes/{id_viaje}/bus", response_model=ViajeRespuesta)
+@router.put("/viajes/{id_viaje}/bus", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def asignar_bus(id_viaje: int, datos: AsignarBus, db: Session = Depends(get_db)):
     try:
         return servicio.asignar_bus(db, id_viaje, datos.id_bus)
@@ -235,7 +248,7 @@ def asignar_bus(id_viaje: int, datos: AsignarBus, db: Session = Depends(get_db))
         raise _a_http(error) from error
 
 
-@router.put("/viajes/{id_viaje}/conductor", response_model=ViajeRespuesta)
+@router.put("/viajes/{id_viaje}/conductor", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def asignar_conductor(id_viaje: int, datos: AsignarConductor, db: Session = Depends(get_db)):
     try:
         return servicio.asignar_conductor(db, id_viaje, datos.id_conductor)
@@ -243,7 +256,7 @@ def asignar_conductor(id_viaje: int, datos: AsignarConductor, db: Session = Depe
         raise _a_http(error) from error
 
 
-@router.post("/viajes/{id_viaje}/iniciar", response_model=ViajeRespuesta)
+@router.post("/viajes/{id_viaje}/iniciar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def iniciar_viaje(id_viaje: int, db: Session = Depends(get_db)):
     try:
         return servicio.iniciar_viaje(db, id_viaje)
@@ -251,7 +264,7 @@ def iniciar_viaje(id_viaje: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.post("/viajes/{id_viaje}/finalizar", response_model=ViajeRespuesta)
+@router.post("/viajes/{id_viaje}/finalizar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def finalizar_viaje(id_viaje: int, db: Session = Depends(get_db)):
     try:
         return servicio.finalizar_viaje(db, id_viaje)
@@ -259,7 +272,7 @@ def finalizar_viaje(id_viaje: int, db: Session = Depends(get_db)):
         raise _a_http(error) from error
 
 
-@router.post("/viajes/{id_viaje}/cancelar", response_model=ViajeRespuesta)
+@router.post("/viajes/{id_viaje}/cancelar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def cancelar_viaje(id_viaje: int, db: Session = Depends(get_db)):
     try:
         return servicio.cancelar_viaje(db, id_viaje)

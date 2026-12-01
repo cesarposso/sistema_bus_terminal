@@ -50,10 +50,18 @@ Ventas no lee las tablas de Operación directamente. Usa estas funciones de `app
 Pendientes marcados con `TODO(central de tiquetes)` en el servicio:
 - Al **cancelar un viaje**, avisar a Ventas para cancelar los tiquetes y que Pagos reembolse.
 - **No cambiar el bus** de un viaje que ya tiene sillas vendidas.
-- `idAdminCreador` hoy llega en el JSON; cuando exista el login (Identidad) se saca del token.
 
 ## Aviso para el frontend
 
 `GET /viajes` ahora devuelve datos reales. Los campos cambiaron respecto al ejemplo: `fechaSalida`
 pasa a ser **`fechaHoraSalida`** y se agregan `fechaHoraLlegadaEstimada`, `idConductor` e
 `idAdminCreador`. Regenerar tipos con `npm run gen:api`.
+
+## Permisos (desde la rama feature/usuarios)
+
+- **Públicos (sin token):** `GET /ciudades`, `GET /rutas`, `GET /rutas/{id}`, `GET /viajes/buscar`,
+  `GET /viajes/{id}`, `GET /viajes/{id}/sillas`.
+- **Solo ADMINISTRADOR (header `Authorization: Bearer <token>`):** todo lo demás (crear o modificar
+  ciudades, rutas, buses, conductores y viajes, y los listados de buses, conductores y `GET /viajes`).
+  Sin token responde 401; con token de un CLIENTE responde 403.
+- `POST /viajes` ya **no recibe `idAdminCreador`**: se toma del token del administrador.

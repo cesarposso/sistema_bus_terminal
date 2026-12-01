@@ -16,13 +16,16 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core.database import Base, get_db
+from app.core.dependencies import requiere_admin
 from app.main import app
-from app.enums import EstadoViaje
+from app.enums import EstadoViaje, Rol
+from app.models.identidad import Usuario
 from app.models.operacion import Viaje
 from app.services.operacion import ZONA_COLOMBIA, viaje_se_puede_vender
 
 URL = "/api/v1/operacion"
 COL = ZONA_COLOMBIA
+ID_ADMIN = 7  # administrador simulado que "inicia sesión" en estas pruebas
 
 
 @pytest.fixture
@@ -39,6 +42,9 @@ def client() -> Generator[TestClient, None, None]:
             db.close()
 
     app.dependency_overrides[get_db] = db_prueba
+    # Estas pruebas son de reglas de negocio, no de permisos: se simula un admin.
+    # Los permisos reales (401/403) se prueban al final y en test_identidad.py.
+    app.dependency_overrides[requiere_admin] = lambda: Usuario(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
     yield TestClient(app)
     app.dependency_overrides.clear()
     engine.dispose()
@@ -106,7 +112,7 @@ def crear_conductor(client, documento="1012345678", licencia="LIC-0001", categor
 
 
 def programar(client, id_ruta: int, fecha_salida: str | None = None, **extra):
-    cuerpo = {"idRuta": id_ruta, "fechaHoraSalida": fecha_salida or salida(), "idAdminCreador": 1, **extra}
+    cuerpo = {"idRuta": id_ruta, "fechaHoraSalida": fecha_salida or salida(), **extra}
     return client.post(f"{URL}/viajes", json=cuerpo)
 
 
@@ -397,3 +403,39 @@ def test_horas_para_salida_y_si_se_puede_vender():
 
     viaje.id_bus = None
     assert viaje_se_puede_vender(viaje, sale - timedelta(hours=1)) is False  # sin bus no hay sillas
+
+
+# ================================================================ permisos
+def test_viaje_guarda_el_admin_del_token(client, ruta):
+    r = programar(client, ruta, idAdminCreador=999)  # el valor del JSON se ignora
+    assert r.status_code == 201, r.text
+    assert r.json()["idAdminCreador"] == ID_ADMIN
+
+
+def test_sin_token_no_se_puede_administrar_pero_si_consultar(client, ruta):
+    del app.dependency_overrides[requiere_admin]  # ahora se exige token de verdad
+    assert client.post(f"{URL}/ciudades", json={"nombre": "Cali", "departamento": "Valle"}).status_code == 401
+    assert client.post(f"{URL}/rutas/{ruta}/desactivar").status_code == 401
+    assert client.get(f"{URL}/conductores").status_code == 401
+    assert client.get(f"{URL}/viajes").status_code == 401
+    assert programar(client, ruta).status_code == 401
+    # Consultas públicas para el cliente que compra tiquetes
+    assert client.get(f"{URL}/ciudades").status_code == 200
+    assert client.get(f"{URL}/rutas").status_code == 200
+    assert client.get(f"{URL}/rutas/{ruta}").status_code == 200
+
+
+def test_cliente_con_sesion_recibe_403(client, ruta, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "secret_key", "clave-solo-para-pruebas-1234567890")
+    del app.dependency_overrides[requiere_admin]
+    registro = {
+        "tipoDocumento": "CC", "numeroDocumento": "1094000111", "nombres": "Ana", "apellidos": "Pérez",
+        "correo": "ana@correo.com", "telefono": "3001234567", "contrasena": "Clave1234",
+    }
+    assert client.post("/api/v1/usuarios", json=registro).status_code == 201
+    token = client.post("/api/v1/auth/login", json={"correo": "ana@correo.com", "contrasena": "Clave1234"})
+    headers = {"Authorization": f"Bearer {token.json()['accessToken']}"}
+    r = client.post(f"{URL}/ciudades", json={"nombre": "Cali", "departamento": "Valle"}, headers=headers)
+    assert r.status_code == 403

@@ -150,8 +150,6 @@ class ViajeCrear(BaseSchema):
     # AwareDatetime obliga a mandar la zona horaria: "2026-12-01T08:30:00-05:00" o "...Z".
     fecha_hora_salida: AwareDatetime
     precio: Dinero | None = Field(default=None, description="Si no se envía se usa el precio base de la ruta")
-    # TODO(equipo): cuando exista el login, sacar este id del token del administrador.
-    id_admin_creador: int = Field(gt=0)
     id_bus: int | None = Field(default=None, gt=0)
     id_conductor: int | None = Field(default=None, gt=0)
 
