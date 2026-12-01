@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
+import { printTicketPdf } from '@/lib/printTicket';
 import { cn } from '@/lib/utils';
 import type { ClaseServicio, Tiquete } from '@/types';
 
@@ -269,10 +270,10 @@ function PaseAbordajeCard({
         <Button
           type="button"
           className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
-          onClick={() => window.print()}
+          onClick={() => printTicketPdf(tiquete)}
         >
           <Printer className="h-4 w-4" aria-hidden="true" />
-          <span>Imprimir pase</span>
+          <span>Descargar / Imprimir PDF</span>
         </Button>
         <Link to="/buscar" onClick={onClose} className="w-full">
           <Button variant="outline" className="w-full">

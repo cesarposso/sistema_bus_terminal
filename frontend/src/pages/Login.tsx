@@ -1,7 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import {
   ArrowRight,
-  Bus,
   Eye,
   EyeOff,
   Lock,
@@ -14,6 +13,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
+import {
+  EMAIL_DOMAIN_PATTERN,
+  isValidEmail,
+  sanitizeEmail,
+  validateEmailOnBlur,
+} from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 
 type RolAcceso = 'pasajero' | 'operador';
@@ -22,19 +27,25 @@ export function Login() {
   const navigate = useNavigate();
   const [rol, setRol] = useState<RolAcceso>('pasajero');
   const [correo, setCorreo] = useState('');
+  const [correoWarning, setCorreoWarning] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!isValidEmail(correo)) {
+      setCorreoWarning(
+        'Ingresa un correo completo con dominio (ej. nombre@gmail.com).',
+      );
+      return;
+    }
     navigate(rol === 'operador' ? '/panel' : '/confirmacion');
   };
 
   return (
     <div className="mx-auto max-w-4xl py-2 sm:py-6">
-
       <div className="grid items-stretch gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-        {/* Panel visual de bienvenida TRANS-P */}
+        {/* Panel visual de bienvenida Viajando ya */}
         <BentoCard className="relative flex min-h-[280px] flex-col justify-between overflow-hidden border-[#CAD2C5]/20 bg-[#2F3E46] p-6 text-[#CAD2C5] sm:p-8">
           <img
             src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
@@ -48,8 +59,13 @@ export function Login() {
           />
 
           <div className="relative z-10 inline-flex w-fit items-center gap-2 rounded-full border border-[#CAD2C5]/25 bg-[#354F52]/75 px-3 py-1 text-xs font-medium tracking-[0.12em] uppercase backdrop-blur-md">
-            <Bus className="h-3.5 w-3.5 text-[#84A98C]" aria-hidden="true" />
-            <span>TRANS-P</span>
+            <img
+              src="/logo-viajando-ya.png"
+              alt=""
+              aria-hidden="true"
+              className="h-4 w-4 object-contain brightness-0 invert"
+            />
+            <span>Viajando ya</span>
           </div>
 
           <div className="relative z-10 space-y-4">
@@ -137,16 +153,34 @@ export function Login() {
                   id="login-correo"
                   name="correo"
                   type="email"
+                  pattern={EMAIL_DOMAIN_PATTERN}
+                  title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
                   required
+                  aria-invalid={Boolean(correoWarning)}
                   value={correo}
-                  onChange={(e) => setCorreo(e.target.value)}
+                  onChange={(e) => {
+                    const res = sanitizeEmail(e.target.value);
+                    setCorreo(res.value);
+                    setCorreoWarning(res.warning);
+                  }}
+                  onBlur={(e) =>
+                    setCorreoWarning(validateEmailOnBlur(e.currentTarget.value))
+                  }
                   placeholder={
                     rol === 'operador'
-                      ? 'operador@trans-p.co'
+                      ? 'operador@viajandoya.co'
                       : 'pasajero@correo.com'
                   }
                   className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
+                {correoWarning && (
+                  <p
+                    role="alert"
+                    className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    {correoWarning}
+                  </p>
+                )}
               </label>
 
               <label

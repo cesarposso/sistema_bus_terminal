@@ -15,6 +15,12 @@ import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViajes } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
+import {
+  sanitizeCardExpiry,
+  sanitizeCardNumber,
+  sanitizeDigits,
+  sanitizeLetters,
+} from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 
 type MetodoPago = 'tarjeta' | 'pse' | 'billetera';
@@ -63,7 +69,7 @@ function getCardNetwork(digits: string): string {
   if (digits.startsWith('4')) return 'VISA';
   if (digits.startsWith('5') || digits.startsWith('2')) return 'MASTERCARD';
   if (digits.startsWith('3')) return 'AMEX';
-  return 'TRANS-P';
+  return 'VIAJANDO YA';
 }
 
 export function Pago() {
@@ -98,8 +104,16 @@ export function Pago() {
   const [tipoPersona, setTipoPersona] = useState<'natural' | 'juridica'>(
     'natural',
   );
+  const [pseDoc, setPseDoc] = useState('');
   const [billetera, setBilletera] = useState<'nequi' | 'daviplata'>('nequi');
   const [celular, setCelular] = useState('');
+  const [warnings, setWarnings] = useState<Record<string, string | null>>({});
+
+  const setFieldWarning = (key: string, warning: string | null) => {
+    setWarnings((prev) =>
+      prev[key] === warning ? prev : { ...prev, [key]: warning },
+    );
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -110,6 +124,7 @@ export function Pago() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (metodo === 'tarjeta' && warnings.cardExpiry) return;
     const isMobile =
       typeof window !== 'undefined' &&
       !window.matchMedia('(min-width: 1024px)').matches;
@@ -317,8 +332,14 @@ export function Pago() {
                   />
 
                   <div className="relative flex items-center justify-between">
-                    <span className="text-[11px] font-semibold tracking-[0.18em] text-[#CAD2C5] uppercase">
-                      TRANS-P Pay
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-[#CAD2C5] uppercase">
+                      <img
+                        src="/logo-viajando-ya.png"
+                        alt=""
+                        aria-hidden="true"
+                        className="h-4 w-4 object-contain brightness-0 invert"
+                      />
+                      <span>Viajando ya Pay</span>
                     </span>
                     <div className="flex items-center gap-2">
                       <Wifi
@@ -378,13 +399,27 @@ export function Pago() {
                       name="cardNumber"
                       type="text"
                       inputMode="numeric"
+                      pattern="[0-9 ]{15,19}"
                       required
                       maxLength={19}
+                      aria-invalid={Boolean(warnings.cardNumber)}
                       value={cardNumber}
-                      onChange={(e) => setCardNumber(e.target.value)}
+                      onChange={(e) => {
+                        const res = sanitizeCardNumber(e.target.value);
+                        setCardNumber(res.value);
+                        setFieldWarning('cardNumber', res.warning);
+                      }}
                       placeholder="4532 8900 1234 5678"
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {warnings.cardNumber && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {warnings.cardNumber}
+                      </p>
+                    )}
                   </label>
 
                   <label
@@ -397,11 +432,24 @@ export function Pago() {
                       name="cardName"
                       type="text"
                       required
+                      aria-invalid={Boolean(warnings.cardName)}
                       value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
+                      onChange={(e) => {
+                        const res = sanitizeLetters(e.target.value);
+                        setCardName(res.value);
+                        setFieldWarning('cardName', res.warning);
+                      }}
                       placeholder="Como aparece impreso"
                       className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {warnings.cardName && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {warnings.cardName}
+                      </p>
+                    )}
                   </label>
 
                   <label
@@ -414,13 +462,27 @@ export function Pago() {
                       name="cardExpiry"
                       type="text"
                       inputMode="numeric"
+                      pattern="(0[1-9]|1[0-2])/[0-9]{2}"
                       required
                       maxLength={5}
+                      aria-invalid={Boolean(warnings.cardExpiry)}
                       value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
+                      onChange={(e) => {
+                        const res = sanitizeCardExpiry(e.target.value);
+                        setCardExpiry(res.value);
+                        setFieldWarning('cardExpiry', res.warning);
+                      }}
                       placeholder="09/28"
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {warnings.cardExpiry && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {warnings.cardExpiry}
+                      </p>
+                    )}
                   </label>
 
                   <label
@@ -433,13 +495,27 @@ export function Pago() {
                       name="cardCvv"
                       type="password"
                       inputMode="numeric"
+                      pattern="[0-9]{3,4}"
                       required
                       maxLength={4}
+                      aria-invalid={Boolean(warnings.cardCvv)}
                       value={cardCvv}
-                      onChange={(e) => setCardCvv(e.target.value)}
+                      onChange={(e) => {
+                        const res = sanitizeDigits(e.target.value, 4);
+                        setCardCvv(res.value);
+                        setFieldWarning('cardCvv', res.warning);
+                      }}
                       placeholder="•••"
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {warnings.cardCvv && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {warnings.cardCvv}
+                      </p>
+                    )}
                   </label>
                 </div>
               </>
@@ -486,7 +562,40 @@ export function Pago() {
                   </select>
                 </label>
 
-                <p className="self-end text-xs text-muted-foreground">
+                <label
+                  htmlFor="pago-pse-doc"
+                  className="block space-y-1 text-xs font-medium text-muted-foreground"
+                >
+                  <span>CC / NIT del titular</span>
+                  <input
+                    id="pago-pse-doc"
+                    name="pseDoc"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{5,12}"
+                    maxLength={12}
+                    required
+                    aria-invalid={Boolean(warnings.pseDoc)}
+                    value={pseDoc}
+                    onChange={(e) => {
+                      const res = sanitizeDigits(e.target.value, 12);
+                      setPseDoc(res.value);
+                      setFieldWarning('pseDoc', res.warning);
+                    }}
+                    placeholder="1098742310"
+                    className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  {warnings.pseDoc && (
+                    <p
+                      role="alert"
+                      className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                    >
+                      {warnings.pseDoc}
+                    </p>
+                  )}
+                </label>
+
+                <p className="text-xs text-muted-foreground sm:col-span-2">
                   Al confirmar serás redirigido a tu portal bancario (flujo
                   simulado en demo).
                 </p>
@@ -522,12 +631,28 @@ export function Pago() {
                     id="pago-billetera-celular"
                     name="celular"
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]{10}"
+                    maxLength={10}
                     required
+                    aria-invalid={Boolean(warnings.celular)}
                     value={celular}
-                    onChange={(e) => setCelular(e.target.value)}
-                    placeholder="300 123 4567"
+                    onChange={(e) => {
+                      const res = sanitizeDigits(e.target.value, 10);
+                      setCelular(res.value);
+                      setFieldWarning('celular', res.warning);
+                    }}
+                    placeholder="3001234567"
                     className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
+                  {warnings.celular && (
+                    <p
+                      role="alert"
+                      className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                    >
+                      {warnings.celular}
+                    </p>
+                  )}
                 </label>
               </div>
             )}

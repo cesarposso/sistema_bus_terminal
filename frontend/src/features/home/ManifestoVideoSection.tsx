@@ -264,7 +264,7 @@ export function ManifestoVideoSection() {
             >
               <img
                 src={EXPERIENCE_POSTER_SRC}
-                alt="Flota ejecutiva TRANS-P llegando a estación"
+                alt="Flota ejecutiva Viajando ya llegando a estación"
                 className="h-full w-full object-cover"
               />
 
@@ -276,7 +276,7 @@ export function ManifestoVideoSection() {
                   playsInline
                   poster={EXPERIENCE_POSTER_SRC}
                   onError={() => setVideoFailed(true)}
-                  aria-label="Vista previa en bucle de la experiencia a bordo TRANS-P"
+                  aria-label="Vista previa en bucle de la experiencia a bordo Viajando ya"
                   className="absolute inset-0 h-full w-full object-cover"
                 >
                   <source src={EXPERIENCE_VIDEO_SRC} type="video/mp4" />

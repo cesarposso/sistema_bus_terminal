@@ -209,7 +209,7 @@ export function ThemeTester() {
                 <div className={`p-6 sm:p-8 ${palette.darkSurface}`}>
                   <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-4">
                     <span className="font-display text-base font-bold tracking-tight">
-                      TRANS-P
+                      Viajando ya
                     </span>
                     <div className="flex items-center gap-5 text-xs opacity-85">
                       <span className="font-semibold underline underline-offset-4">

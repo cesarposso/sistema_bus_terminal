@@ -6,6 +6,15 @@ import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViajes } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
+import {
+  EMAIL_DOMAIN_PATTERN,
+  isValidEmail,
+  sanitizeDigits,
+  sanitizeEmail,
+  sanitizeLetters,
+  sanitizePassport,
+  validateEmailOnBlur,
+} from '@/lib/inputValidation';
 
 const FALLBACK_PRICE = 65_000;
 const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'Pasaporte'] as const;
@@ -59,23 +68,68 @@ export function Compra() {
   const [pasajeros, setPasajeros] = useState<Record<string, PasajeroForm>>({});
   const [correo, setCorreo] = useState('');
   const [telefono, setTelefono] = useState('');
+  const [warnings, setWarnings] = useState<Record<string, string | null>>({});
 
-  const updatePasajero = (
-    silla: string,
-    field: keyof PasajeroForm,
-    value: string,
-  ) => {
+  const setFieldWarning = (key: string, warning: string | null) => {
+    setWarnings((prev) =>
+      prev[key] === warning ? prev : { ...prev, [key]: warning },
+    );
+  };
+
+  const handleNombreChange = (silla: string, raw: string) => {
+    const res = sanitizeLetters(raw);
+    setFieldWarning(`nombre-${silla}`, res.warning);
     setPasajeros((prev) => ({
       ...prev,
       [silla]: {
         ...(prev[silla] ?? EMPTY_PASAJERO),
-        [field]: value,
+        nombreCompleto: res.value,
+      },
+    }));
+  };
+
+  const handleTipoDocChange = (silla: string, nextTipo: TipoDocumento) => {
+    const current = pasajeros[silla] ?? EMPTY_PASAJERO;
+    const res =
+      nextTipo === 'Pasaporte'
+        ? sanitizePassport(current.numeroDocumento)
+        : sanitizeDigits(current.numeroDocumento, 12);
+    setFieldWarning(`doc-${silla}`, res.warning);
+    setPasajeros((prev) => ({
+      ...prev,
+      [silla]: {
+        ...current,
+        tipoDocumento: nextTipo,
+        numeroDocumento: res.value,
+      },
+    }));
+  };
+
+  const handleDocChange = (silla: string, raw: string) => {
+    const current = pasajeros[silla] ?? EMPTY_PASAJERO;
+    const res =
+      current.tipoDocumento === 'Pasaporte'
+        ? sanitizePassport(raw)
+        : sanitizeDigits(raw, 12);
+    setFieldWarning(`doc-${silla}`, res.warning);
+    setPasajeros((prev) => ({
+      ...prev,
+      [silla]: {
+        ...current,
+        numeroDocumento: res.value,
       },
     }));
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!isValidEmail(correo)) {
+      setFieldWarning(
+        'correo',
+        'Ingresa un correo completo con dominio (ej. nombre@gmail.com).',
+      );
+      return;
+    }
     const params = new URLSearchParams({
       sillas: sillasSeleccionadas.join(','),
     });
@@ -126,6 +180,10 @@ export function Compra() {
         <form id="form-compra" onSubmit={handleSubmit} className="space-y-4">
           {sillasSeleccionadas.map((silla, index) => {
             const datos = pasajeros[silla] ?? EMPTY_PASAJERO;
+            const nombreWarn = warnings[`nombre-${silla}`];
+            const docWarn = warnings[`doc-${silla}`];
+            const esPasaporte = datos.tipoDocumento === 'Pasaporte';
+
             return (
               <BentoCard key={silla} className="space-y-4 p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-2">
@@ -152,13 +210,22 @@ export function Compra() {
                       name={`pasajero-nombre-${silla}`}
                       type="text"
                       required
+                      aria-invalid={Boolean(nombreWarn)}
                       value={datos.nombreCompleto}
                       onChange={(e) =>
-                        updatePasajero(silla, 'nombreCompleto', e.target.value)
+                        handleNombreChange(silla, e.target.value)
                       }
                       placeholder="Nombre y apellidos"
                       className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {nombreWarn && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {nombreWarn}
+                      </p>
+                    )}
                   </label>
 
                   <label
@@ -171,9 +238,8 @@ export function Compra() {
                       name={`pasajero-tipo-${silla}`}
                       value={datos.tipoDocumento}
                       onChange={(e) =>
-                        updatePasajero(
+                        handleTipoDocChange(
                           silla,
-                          'tipoDocumento',
                           e.target.value as TipoDocumento,
                         )
                       }
@@ -196,15 +262,24 @@ export function Compra() {
                       id={`pasajero-doc-${silla}`}
                       name={`pasajero-doc-${silla}`}
                       type="text"
-                      inputMode="numeric"
+                      inputMode={esPasaporte ? 'text' : 'numeric'}
+                      pattern={esPasaporte ? '[A-Za-z0-9-]{5,15}' : '[0-9]{5,12}'}
+                      maxLength={esPasaporte ? 15 : 12}
                       required
+                      aria-invalid={Boolean(docWarn)}
                       value={datos.numeroDocumento}
-                      onChange={(e) =>
-                        updatePasajero(silla, 'numeroDocumento', e.target.value)
-                      }
-                      placeholder="1098742310"
+                      onChange={(e) => handleDocChange(silla, e.target.value)}
+                      placeholder={esPasaporte ? 'AB123456' : '1098742310'}
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
+                    {docWarn && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {docWarn}
+                      </p>
+                    )}
                   </label>
                 </div>
               </BentoCard>
@@ -234,12 +309,33 @@ export function Compra() {
                   id="compra-correo"
                   name="correo"
                   type="email"
+                  pattern={EMAIL_DOMAIN_PATTERN}
+                  title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
                   required
+                  aria-invalid={Boolean(warnings.correo)}
                   value={correo}
-                  onChange={(e) => setCorreo(e.target.value)}
+                  onChange={(e) => {
+                    const res = sanitizeEmail(e.target.value);
+                    setCorreo(res.value);
+                    setFieldWarning('correo', res.warning);
+                  }}
+                  onBlur={(e) =>
+                    setFieldWarning(
+                      'correo',
+                      validateEmailOnBlur(e.currentTarget.value),
+                    )
+                  }
                   placeholder="pasajero@correo.com"
                   className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
+                {warnings.correo && (
+                  <p
+                    role="alert"
+                    className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    {warnings.correo}
+                  </p>
+                )}
               </label>
 
               <label
@@ -254,12 +350,28 @@ export function Compra() {
                   id="compra-telefono"
                   name="telefono"
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]{7,10}"
+                  maxLength={10}
                   required
+                  aria-invalid={Boolean(warnings.telefono)}
                   value={telefono}
-                  onChange={(e) => setTelefono(e.target.value)}
-                  placeholder="300 123 4567"
+                  onChange={(e) => {
+                    const res = sanitizeDigits(e.target.value, 10);
+                    setTelefono(res.value);
+                    setFieldWarning('telefono', res.warning);
+                  }}
+                  placeholder="3001234567"
                   className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
+                {warnings.telefono && (
+                  <p
+                    role="alert"
+                    className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    {warnings.telefono}
+                  </p>
+                )}
               </label>
             </div>
           </BentoCard>

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { useViajes } from '@/hooks/useViajes';
 import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
+import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 import { ciudadesMock } from '@/mocks/data/ciudades';
 import type { ClaseServicio, Viaje } from '@/types';
@@ -345,6 +346,7 @@ export function Buscar() {
 
   const [origen, setOrigen] = useState(initialOrigen);
   const [destino, setDestino] = useState(initialDestino);
+  const [cityWarning, setCityWarning] = useState<string | null>(null);
   const [fecha, setFecha] = useState(initialFecha);
   const [pasajeros, setPasajeros] = useState(initialPasajeros);
   const [franja, setFranja] = useState<FranjaHoraria>('todos');
@@ -633,10 +635,16 @@ export function Buscar() {
                 Origen
               </span>
               <input
+                id="buscar-origen"
+                name="origen"
                 list="ciudades-buscar"
                 type="text"
                 value={origen}
-                onChange={(e) => setOrigen(e.target.value)}
+                onChange={(e) => {
+                  const res = sanitizeLetters(e.target.value);
+                  setOrigen(res.value);
+                  setCityWarning(res.warning);
+                }}
                 placeholder="Cualquier ciudad"
                 className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
@@ -657,10 +665,16 @@ export function Buscar() {
                 Destino
               </span>
               <input
+                id="buscar-destino"
+                name="destino"
                 list="ciudades-buscar"
                 type="text"
                 value={destino}
-                onChange={(e) => setDestino(e.target.value)}
+                onChange={(e) => {
+                  const res = sanitizeLetters(e.target.value);
+                  setDestino(res.value);
+                  setCityWarning(res.warning);
+                }}
                 placeholder="Cualquier ciudad"
                 className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
@@ -755,6 +769,14 @@ export function Buscar() {
               <span>Filtrar</span>
             </Button>
           </form>
+          {cityWarning && (
+            <p
+              role="alert"
+              className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+            >
+              {cityWarning}
+            </p>
+          )}
         </BentoCard>
       </motion.div>
 

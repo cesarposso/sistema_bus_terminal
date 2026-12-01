@@ -10,6 +10,12 @@ import {
 import { Link } from 'react-router-dom';
 
 import { ScrambleText } from '@/components/ui/scramble-text';
+import {
+  EMAIL_DOMAIN_PATTERN,
+  isValidEmail,
+  sanitizeEmail,
+  validateEmailOnBlur,
+} from '@/lib/inputValidation';
 
 const gridVariants = {
   hidden: {},
@@ -53,13 +59,20 @@ export function EditorialFooter() {
   const visible = revealText || reduceMotion;
 
   const [email, setEmail] = useState('');
+  const [emailWarning, setEmailWarning] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(false);
 
   const handleSubscribe = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!email.trim()) return;
+    if (!isValidEmail(email)) {
+      setEmailWarning(
+        'Ingresa un correo completo con dominio (ej. nombre@gmail.com).',
+      );
+      return;
+    }
     setSubscribed(true);
     setEmail('');
+    setEmailWarning(null);
   };
 
   const handleBackToTop = () => {
@@ -126,7 +139,7 @@ export function EditorialFooter() {
                 01 8000 412 890
               </motion.p>
               <motion.p className="text-muted-foreground" variants={itemVariants}>
-                concierge@trans-p.co
+                concierge@viajandoya.co
               </motion.p>
             </div>
           </motion.div>
@@ -149,12 +162,19 @@ export function EditorialFooter() {
             >
               <input
                 type="email"
+                pattern={EMAIL_DOMAIN_PATTERN}
+                title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
                 required
                 value={email}
                 onChange={(event) => {
-                  setEmail(event.target.value);
+                  const res = sanitizeEmail(event.target.value);
+                  setEmail(res.value);
+                  setEmailWarning(res.warning);
                   if (subscribed) setSubscribed(false);
                 }}
+                onBlur={(event) =>
+                  setEmailWarning(validateEmailOnBlur(event.currentTarget.value))
+                }
                 aria-label="Correo electrónico para rutas y tarifas exclusivas"
                 placeholder="Tu correo electrónico"
                 className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
@@ -170,12 +190,14 @@ export function EditorialFooter() {
 
             <motion.p
               variants={itemVariants}
+              role={emailWarning ? 'alert' : undefined}
               aria-live="polite"
-              className="min-h-[1.25rem] text-xs text-muted-foreground"
+              className={`min-h-[1.25rem] text-xs ${emailWarning ? 'font-medium text-rose-700 dark:text-rose-300' : 'text-muted-foreground'}`}
             >
-              {subscribed
-                ? 'Registro confirmado. Recibirás nuestras aperturas de rutas VIP.'
-                : 'Sin spam. Solo nuevas frecuencias nocturnas y beneficios en Sala VIP.'}
+              {emailWarning ??
+                (subscribed
+                  ? 'Registro confirmado. Recibirás nuestras aperturas de rutas VIP.'
+                  : 'Sin spam. Solo nuevas frecuencias nocturnas y beneficios en Sala VIP.')}
             </motion.p>
           </motion.div>
         </motion.div>
@@ -189,7 +211,7 @@ export function EditorialFooter() {
 
       {/* Barra inferior */}
       <div className="flex flex-wrap items-center justify-between gap-4 pt-8 pb-24 text-xs text-muted-foreground md:pb-12">
-        <p>© 2026 TRANS-P · Transporte Boutique Intermunicipal</p>
+        <p>© 2026 Viajando ya · Transporte Boutique Intermunicipal</p>
 
         <p>Flota monitoreada por GPS · Embarque digital QR</p>
 

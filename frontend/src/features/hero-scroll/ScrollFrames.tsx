@@ -27,6 +27,7 @@ import {
   REVEAL_SCROLL_THRESHOLD,
   TOTAL_DIORAMA_FRAMES,
 } from '@/lib/frames';
+import { sanitizeLetters } from '@/lib/inputValidation';
 import { initLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
 import { ciudadesMock } from '@/mocks/data/ciudades';
@@ -56,6 +57,7 @@ export function ScrollFrames() {
 
   const [origen, setOrigen] = useState('Bogotá');
   const [destino, setDestino] = useState('Medellín');
+  const [cityWarning, setCityWarning] = useState<string | null>(null);
   const [fecha, setFecha] = useState(hoyIso);
   const [pasajeros, setPasajeros] = useState(1);
 
@@ -366,7 +368,11 @@ export function ScrollFrames() {
                           list="ciudades-mer"
                           type="text"
                           value={origen}
-                          onChange={(e) => setOrigen(e.target.value)}
+                          onChange={(e) => {
+                            const res = sanitizeLetters(e.target.value);
+                            setOrigen(res.value);
+                            setCityWarning(res.warning);
+                          }}
                           placeholder="Ciudad de origen"
                           className="h-10 w-full rounded-sm border border-border bg-card/85 px-3 text-sm text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         />
@@ -394,12 +400,24 @@ export function ScrollFrames() {
                           list="ciudades-mer"
                           type="text"
                           value={destino}
-                          onChange={(e) => setDestino(e.target.value)}
+                          onChange={(e) => {
+                            const res = sanitizeLetters(e.target.value);
+                            setDestino(res.value);
+                            setCityWarning(res.warning);
+                          }}
                           placeholder="Ciudad de destino"
                           className="h-10 w-full rounded-sm border border-border bg-card/85 px-3 text-sm text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         />
                       </label>
                     </div>
+                    {cityWarning && (
+                      <p
+                        role="alert"
+                        className="text-xs font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {cityWarning}
+                      </p>
+                    )}
 
                     <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                       <div className="space-y-1.5">

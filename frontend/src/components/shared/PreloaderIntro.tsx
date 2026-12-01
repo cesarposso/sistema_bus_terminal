@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bus } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
@@ -114,13 +113,13 @@ export function PreloaderIntro() {
           transition={{ duration: 0.42, ease: EASE_OUT }}
           role="status"
           aria-live="polite"
-          aria-label="Cargando experiencia TRANS-P"
+          aria-label="Cargando experiencia Viajando ya"
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] px-6 text-[#CAD2C5]"
         >
           {phase === 'loading' ? (
             <div className="flex w-full max-w-xs flex-col items-center gap-4">
               <div className="flex w-full items-center justify-between text-xs tracking-wider text-[#84A98C] uppercase">
-                <span>TRANS-P</span>
+                <span>Viajando ya</span>
                 <span ref={percentRef} className="tabular-nums font-medium">
                   0%
                 </span>
@@ -139,8 +138,13 @@ export function PreloaderIntro() {
               transition={{ type: 'spring', stiffness: 260, damping: 28, mass: 0.9 }}
               className="flex items-center gap-3 rounded-full border border-[#CAD2C5]/20 bg-[#354F52]/80 py-2 pr-5 pl-2 text-[#CAD2C5]"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#52796F] text-white">
-                <Bus className="h-4 w-4" aria-hidden="true" />
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#52796F]">
+                <img
+                  src="/logo-viajando-ya.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="h-5 w-5 object-contain brightness-0 invert"
+                />
               </span>
               <motion.span
                 initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
@@ -148,7 +152,7 @@ export function PreloaderIntro() {
                 transition={{ duration: 0.36, ease: EASE_OUT }}
                 className="font-display text-base font-bold tracking-tight"
               >
-                TRANS-P
+                Viajando ya
               </motion.span>
             </motion.div>
           )}

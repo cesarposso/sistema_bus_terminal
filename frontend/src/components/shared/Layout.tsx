@@ -1,5 +1,4 @@
 import { Suspense, useEffect, useState } from 'react';
-import { Bus } from 'lucide-react';
 import {
   AnimatePresence,
   LayoutGroup,
@@ -78,7 +77,7 @@ export function Layout() {
   const isHome = location.pathname === '/';
   const showIslands =
     preloaderDone && (!isHome || introComplete || Boolean(shouldReduceMotion));
-  const routeLabel = ROUTE_LABELS[location.pathname] ?? 'TRANS-P';
+  const routeLabel = ROUTE_LABELS[location.pathname] ?? 'Viajando ya';
   const backdropAccent: BackdropAccent =
     location.pathname === '/pago'
       ? 'pago'
@@ -119,8 +118,13 @@ export function Layout() {
               }}
               className="flex items-center gap-2.5 rounded-full border border-[#CAD2C5]/25 bg-[#354F52]/85 px-5 py-2.5 text-xs font-medium tracking-[0.12em] text-[#CAD2C5] uppercase shadow-xl"
             >
-              <Bus className="h-3.5 w-3.5 text-[#84A98C]" aria-hidden="true" />
-              <span>TRANS-P</span>
+              <img
+                src="/logo-viajando-ya.png"
+                alt=""
+                aria-hidden="true"
+                className="h-4 w-4 object-contain brightness-0 invert"
+              />
+              <span>Viajando ya</span>
               <span className="text-[#84A98C]/70" aria-hidden="true">
                 ·
               </span>

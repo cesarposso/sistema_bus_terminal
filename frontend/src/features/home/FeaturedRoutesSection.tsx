@@ -42,7 +42,7 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
     amenidades: 'SUITE CAMA 160° • WIFI STARLINK • SALA VIP',
     corredor: 'CORREDOR ANDINO',
     image: '/frames/ezgif-frame-180.jpg',
-    alt: 'Bus ejecutivo TRANS-P llegando a estación para la ruta Bogotá — Medellín',
+    alt: 'Bus ejecutivo Viajando ya llegando a estación para la ruta Bogotá — Medellín',
   },
   {
     origen: 'Bucaramanga',

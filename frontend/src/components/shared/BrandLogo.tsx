@@ -1,4 +1,3 @@
-import { Bus } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 
@@ -17,14 +16,19 @@ export function BrandLogo() {
     >
       <Link
         to="/"
-        aria-label="TRANS-P Inicio"
+        aria-label="Viajando ya Inicio"
         className="glass-island flex items-center gap-2.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97]"
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-          <Bus className="h-4 w-4" aria-hidden="true" />
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary shadow-sm">
+          <img
+            src="/logo-viajando-ya.png"
+            alt=""
+            aria-hidden="true"
+            className="h-5 w-5 object-contain brightness-0 invert"
+          />
         </span>
         <span className="font-display text-sm font-bold tracking-tight">
-          TRANS-P
+          Viajando ya
         </span>
       </Link>
     </motion.div>
