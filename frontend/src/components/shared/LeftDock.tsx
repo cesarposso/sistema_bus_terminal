@@ -20,6 +20,7 @@ import {
 import { matchPath, NavLink, useLocation } from 'react-router-dom';
 
 import { useThemeTransition } from '@/hooks/useThemeTransition';
+import { refract, type RefractHandle } from '@/lib/liquidGlass';
 import { cn } from '@/lib/utils';
 
 export interface DockNavItem {
@@ -51,6 +52,7 @@ const ITEM_HIT_SIZE = 44;
 
 const ORB_SPRING = { stiffness: 420, damping: 32, mass: 0.75 } as const;
 const DEPTH_SPRING = { stiffness: 420, damping: 34, mass: 0.75 } as const;
+const DOCK_REFRACT_OPTIONS = { strength: 64, bezel: 22, dispersion: 0.12 } as const;
 
 function buildVerticalNotchPath(
   w: number,
@@ -164,8 +166,10 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
 
   const desktopClipRef = useRef<SVGPathElement | null>(null);
   const desktopRimRef = useRef<SVGPathElement | null>(null);
+  const desktopGlassRef = useRef<HTMLDivElement | null>(null);
   const mobileClipRef = useRef<SVGPathElement | null>(null);
   const mobileRimRef = useRef<SVGPathElement | null>(null);
+  const mobileGlassRef = useRef<HTMLDivElement | null>(null);
 
   const syncNotchPaths = useCallback(
     (center: number, depth: number) => {
@@ -196,6 +200,20 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
     if (!visible) return;
     syncNotchPaths(springCenter.get(), springDepth.get());
   }, [visible, springCenter, springDepth, syncNotchPaths]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const handles: RefractHandle[] = [];
+    if (desktopGlassRef.current) {
+      handles.push(refract(desktopGlassRef.current, DOCK_REFRACT_OPTIONS));
+    }
+    if (mobileGlassRef.current) {
+      handles.push(refract(mobileGlassRef.current, DOCK_REFRACT_OPTIONS));
+    }
+    return () => {
+      for (const h of handles) h.destroy();
+    };
+  }, [visible]);
 
   useEffect(() => {
     const targetDepth = activeIndex >= 0 ? 1 : 0;
@@ -275,11 +293,13 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
 
             {/* Cuerpo glassy recortado con muesca cóncava */}
             <div
-              style={{ clipPath: 'url(#left-dock-clip-desktop)' }}
-              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/48 via-white/32 to-[#DCE3D8]/40 shadow-[var(--shadow-island)] backdrop-blur-xl backdrop-saturate-150 dark:from-[#26353B]/38 dark:via-[#182226]/32 dark:to-[#10181B]/44"
-            >
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(255,255,255,0.36),transparent_55%)] dark:bg-[radial-gradient(circle_at_20%_15%,rgba(166,184,175,0.12),transparent_55%)]" />
-            </div>
+              ref={desktopGlassRef}
+              style={{
+                clipPath: 'url(#left-dock-clip-desktop)',
+                borderRadius: CORNER_R,
+              }}
+              className="liquid-glass pointer-events-none absolute inset-0"
+            />
 
             {/* Borde especular SVG que acompaña exactamente la curva */}
             <svg
@@ -295,24 +315,24 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                     offset="0%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(255, 255, 255, 0.46)'
-                        : 'rgba(255, 255, 255, 0.85)'
+                        ? 'rgba(255, 255, 255, 0.34)'
+                        : 'rgba(255, 255, 255, 0.92)'
                     }
                   />
                   <stop
                     offset="55%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(166, 184, 175, 0.18)'
-                        : 'rgba(53, 79, 82, 0.18)'
+                        ? 'rgba(255, 255, 255, 0.10)'
+                        : 'rgba(255, 255, 255, 0.25)'
                     }
                   />
                   <stop
                     offset="100%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(132, 169, 140, 0.38)'
-                        : 'rgba(47, 62, 70, 0.24)'
+                        ? 'rgba(255, 255, 255, 0.20)'
+                        : 'rgba(15, 25, 45, 0.14)'
                     }
                   />
                 </linearGradient>
@@ -321,12 +341,12 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 ref={desktopRimRef}
                 fill="none"
                 stroke="url(#left-dock-rim-desktop)"
-                strokeWidth="1.25"
+                strokeWidth="1.1"
                 style={{
                   filter:
                     theme === 'dark'
-                      ? 'drop-shadow(0 0 6px rgba(202, 210, 197, 0.22))'
-                      : undefined,
+                      ? 'drop-shadow(0 14px 28px rgba(0, 0, 0, 0.42))'
+                      : 'drop-shadow(0 12px 24px rgba(10, 20, 40, 0.24))',
                 }}
               />
             </svg>
@@ -376,7 +396,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                       'pointer-events-none flex items-center justify-center transition-[transform,color] duration-200 ease-[var(--ease-out)]',
                       isActive
                         ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
-                        : 'text-foreground/75 hover:text-foreground',
+                        : 'text-foreground/85 hover:text-foreground',
                     )}
                   >
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -404,7 +424,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 width: ITEM_HIT_SIZE,
                 height: ITEM_HIT_SIZE,
               }}
-              className="absolute z-20 flex cursor-pointer touch-manipulation items-center justify-center rounded-full text-foreground/80 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute z-20 flex cursor-pointer touch-manipulation items-center justify-center rounded-full text-foreground/85 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ThemeIcon className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
@@ -444,11 +464,13 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
             </svg>
 
             <div
-              style={{ clipPath: 'url(#left-dock-clip-mobile)' }}
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/48 via-white/32 to-[#DCE3D8]/40 shadow-[var(--shadow-island)] backdrop-blur-xl backdrop-saturate-150 dark:from-[#26353B]/38 dark:via-[#182226]/32 dark:to-[#10181B]/44"
-            >
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,rgba(255,255,255,0.36),transparent_55%)] dark:bg-[radial-gradient(circle_at_15%_20%,rgba(166,184,175,0.12),transparent_55%)]" />
-            </div>
+              ref={mobileGlassRef}
+              style={{
+                clipPath: 'url(#left-dock-clip-mobile)',
+                borderRadius: CORNER_R,
+              }}
+              className="liquid-glass pointer-events-none absolute inset-0"
+            />
 
             <svg
               width={totalLength}
@@ -463,24 +485,24 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                     offset="0%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(255, 255, 255, 0.46)'
-                        : 'rgba(255, 255, 255, 0.85)'
+                        ? 'rgba(255, 255, 255, 0.34)'
+                        : 'rgba(255, 255, 255, 0.92)'
                     }
                   />
                   <stop
                     offset="55%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(166, 184, 175, 0.18)'
-                        : 'rgba(53, 79, 82, 0.18)'
+                        ? 'rgba(255, 255, 255, 0.10)'
+                        : 'rgba(255, 255, 255, 0.25)'
                     }
                   />
                   <stop
                     offset="100%"
                     stopColor={
                       theme === 'dark'
-                        ? 'rgba(132, 169, 140, 0.38)'
-                        : 'rgba(47, 62, 70, 0.24)'
+                        ? 'rgba(255, 255, 255, 0.20)'
+                        : 'rgba(15, 25, 45, 0.14)'
                     }
                   />
                 </linearGradient>
@@ -489,12 +511,12 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 ref={mobileRimRef}
                 fill="none"
                 stroke="url(#left-dock-rim-mobile)"
-                strokeWidth="1.25"
+                strokeWidth="1.1"
                 style={{
                   filter:
                     theme === 'dark'
-                      ? 'drop-shadow(0 0 6px rgba(202, 210, 197, 0.22))'
-                      : undefined,
+                      ? 'drop-shadow(0 14px 28px rgba(0, 0, 0, 0.42))'
+                      : 'drop-shadow(0 12px 24px rgba(10, 20, 40, 0.24))',
                 }}
               />
             </svg>
@@ -541,7 +563,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                       'pointer-events-none flex items-center justify-center transition-[transform,color] duration-200 ease-[var(--ease-out)]',
                       isActive
                         ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
-                        : 'text-foreground/75 hover:text-foreground',
+                        : 'text-foreground/85 hover:text-foreground',
                     )}
                   >
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -566,7 +588,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 width: ITEM_HIT_SIZE,
                 height: ITEM_HIT_SIZE,
               }}
-              className="absolute z-20 flex cursor-pointer touch-manipulation items-center justify-center rounded-full text-foreground/80 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute z-20 flex cursor-pointer touch-manipulation items-center justify-center rounded-full text-foreground/85 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ThemeIcon className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>

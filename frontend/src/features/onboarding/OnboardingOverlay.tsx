@@ -11,6 +11,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/ui/button';
+import { getLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
 
 import { useOnboardingStore } from './onboarding.store';
@@ -222,6 +223,17 @@ export function OnboardingOverlay() {
     });
     return node;
   }, [currentStep]);
+
+  // Bloquea el scroll de la página mientras el tutorial está abierto (Lenis ignora overflow, hay que detenerlo).
+  useEffect(() => {
+    if (!activeRoute) return;
+    document.body.style.overflow = 'hidden';
+    getLenis()?.stop();
+    return () => {
+      document.body.style.overflow = 'auto';
+      getLenis()?.start();
+    };
+  }, [activeRoute]);
 
   // Guardar y restaurar foco al abrir/cerrar el diálogo modal.
   useEffect(() => {

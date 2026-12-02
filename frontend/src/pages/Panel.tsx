@@ -17,6 +17,13 @@ import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViajesAdmin } from '@/hooks/useViajes';
 import { formatTimeShort, getLocalDateIso } from '@/lib/date';
+import {
+  CIUDADES_COLOMBIA,
+  COLOMBIA_BORDERS,
+  findCityCoords,
+  interpolateProjected,
+  projectCoordinates,
+} from '@/lib/geoColombia';
 import { cn } from '@/lib/utils';
 import type { EstadoViaje, Viaje } from '@/types';
 
@@ -70,27 +77,6 @@ const EVENTOS_WS_MOCK = [
   },
 ] as const;
 
-// Coordenadas esquemáticas (viewBox 0 0 800 320) para el mapa oscuro de corredores.
-const CIUDAD_COORDS: Record<string, { x: number; y: number }> = {
-  Cartagena: { x: 170, y: 58 },
-  Barranquilla: { x: 255, y: 52 },
-  Valledupar: { x: 350, y: 78 },
-  Montería: { x: 205, y: 122 },
-  Bucaramanga: { x: 465, y: 138 },
-  Medellín: { x: 300, y: 185 },
-  Bogotá: { x: 475, y: 222 },
-  Cali: { x: 235, y: 268 },
-};
-
-const CORREDORES_MAPA: readonly [string, string][] = [
-  ['Barranquilla', 'Cartagena'],
-  ['Valledupar', 'Barranquilla'],
-  ['Montería', 'Medellín'],
-  ['Bucaramanga', 'Bogotá'],
-  ['Bogotá', 'Medellín'],
-  ['Bogotá', 'Cali'],
-];
-
 interface ViajeFormState {
   origen: string;
   destino: string;
@@ -122,20 +108,20 @@ function buildIsoFromTime(hora: string): { salida: string; llegada: string } {
   return { salida, llegada };
 }
 
-function getMarkerPosition(viaje: Viaje, index: number): { x: number; y: number } {
-  const p0 = CIUDAD_COORDS[viaje.origen];
-  const p1 = CIUDAD_COORDS[viaje.destino];
-  if (p0 && p1) {
-    const t = 0.28 + ((index * 0.19) % 0.52);
-    return {
-      x: p0.x + (p1.x - p0.x) * t,
-      y: p0.y + (p1.y - p0.y) * t,
-    };
+function computeTripProgress(
+  viaje: Viaje,
+  index: number,
+  nowMs: number,
+): number {
+  const startMs = new Date(viaje.fechaHoraSalida).getTime();
+  const endMs = new Date(viaje.fechaHoraLlegadaEstimada).getTime();
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+    const real = (nowMs - startMs) / (endMs - startMs);
+    if (real > 0.05 && real < 0.95) {
+      return real;
+    }
   }
-  return {
-    x: 160 + ((index * 115) % 520),
-    y: 80 + ((index * 58) % 180),
-  };
+  return 0.2 + (((viaje.idViaje * 37 + index * 23) % 60) / 100);
 }
 
 interface SpeedometerGaugeProps {
@@ -222,20 +208,87 @@ function SpeedometerGauge({
   );
 }
 
-function MapPlaceholder({
+// Se proyecta en 0-100 y se dibuja en un svg anidado (viewBox 0 0 100 100) porque `points` no admite porcentajes.
+const COLOMBIA_SILUETA_POINTS = COLOMBIA_BORDERS.map((p) => {
+  const { x, y } = projectCoordinates(p.lat, p.lon);
+  return `${x.toFixed(2)},${y.toFixed(2)}`;
+}).join(' ');
+
+interface ProjectedRoute {
+  key: string;
+  a: { x: number; y: number };
+  b: { x: number; y: number };
+}
+
+interface ProjectedBus {
+  viaje: Viaje;
+  routeKey: string;
+  pos: { x: number; y: number };
+  progressPct: number;
+  critico: boolean;
+}
+
+function FleetGeoMap({
   viajes,
   reduceMotion,
 }: {
   viajes: Viaje[];
   reduceMotion: boolean;
 }) {
-  const activos = useMemo(
-    () => viajes.filter((v) => v.estado !== 'CANCELADO').slice(0, 6),
-    [viajes],
-  );
+  const [nowMs] = useState(() => Date.now());
+  const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const activeViaje =
-    activos.find((v) => v.idViaje === selectedId) ?? activos[0] ?? null;
+
+  const cityNodes = useMemo(
+    () =>
+      Object.entries(CIUDADES_COLOMBIA).map(([nombre, geo]) => ({
+        nombre,
+        pos: projectCoordinates(geo.lat, geo.lon),
+      })),
+    [],
+  );
+
+  const { routes, buses } = useMemo(() => {
+    const routeMap = new Map<string, ProjectedRoute>();
+    const busList: ProjectedBus[] = [];
+
+    const activos = viajes.filter(
+      (v) => v.estado !== 'CANCELADO' && v.estado !== 'FINALIZADO',
+    );
+
+    activos.forEach((viaje, idx) => {
+      const originGeo = findCityCoords(viaje.origen);
+      const destGeo = findCityCoords(viaje.destino);
+      if (!originGeo || !destGeo) return;
+
+      const a = projectCoordinates(originGeo.lat, originGeo.lon);
+      const b = projectCoordinates(destGeo.lat, destGeo.lon);
+      const routeKey = [viaje.origen.trim(), viaje.destino.trim()]
+        .sort()
+        .join('->');
+
+      if (!routeMap.has(routeKey)) {
+        routeMap.set(routeKey, { key: routeKey, a, b });
+      }
+
+      const progress = computeTripProgress(viaje, idx, nowMs);
+      busList.push({
+        viaje,
+        routeKey,
+        pos: interpolateProjected(a, b, progress),
+        progressPct: Math.round(progress * 100),
+        critico: (viaje.cuposDisponibles ?? 10) <= 4,
+      });
+    });
+
+    return {
+      routes: Array.from(routeMap.values()),
+      buses: busList,
+    };
+  }, [nowMs, viajes]);
+
+  const activeBus =
+    buses.find((b) => b.viaje.idViaje === (hoveredId ?? selectedId)) ?? null;
 
   return (
     <BentoCard className="space-y-4 p-5 sm:p-6">
@@ -249,8 +302,8 @@ function MapPlaceholder({
             <span>Mapa de Flota en Tiempo Real</span>
           </h2>
           <p className="text-xs text-muted-foreground">
-            Corredores activos y unidades en ruta. Selecciona un marcador para
-            inspeccionar telemetría.
+            Red geoespacial proyectada sobre Colombia. Pasa el cursor sobre un
+            marcador para inspeccionar su telemetría.
           </p>
         </div>
 
@@ -266,104 +319,148 @@ function MapPlaceholder({
         </div>
       </div>
 
-      <div className="relative h-[300px] w-full overflow-hidden rounded-2xl border border-[#84A98C]/20 bg-[#1B252A] sm:h-[340px]">
-        {/* Mapa SVG oscuro esquemático de corredores */}
+      <div className="relative mx-auto aspect-[4/5] w-full max-w-md overflow-hidden rounded-2xl border border-[#84A98C]/20 bg-[#2F3E46]">
+        {/* Red SVG en coordenadas porcentuales sin distorsión respecto al overlay */}
         <svg
-          viewBox="0 0 800 320"
-          preserveAspectRatio="xMidYMid slice"
+          width="100%"
+          height="100%"
+          preserveAspectRatio="xMidYMid meet"
           aria-hidden="true"
-          className="h-full w-full"
+          className="pointer-events-none absolute inset-0 h-full w-full"
         >
           <defs>
             <pattern
               id="panel-fleet-grid"
-              width="40"
-              height="40"
+              width="36"
+              height="36"
               patternUnits="userSpaceOnUse"
             >
               <path
-                d="M 40 0 L 0 0 0 40"
+                d="M 36 0 L 0 0 0 36"
                 fill="none"
-                stroke="rgba(132, 169, 140, 0.08)"
+                stroke="rgba(132, 169, 140, 0.10)"
                 strokeWidth="1"
               />
             </pattern>
-            <radialGradient id="panel-fleet-glow" cx="50%" cy="50%" r="60%">
-              <stop offset="0%" stopColor="rgba(47, 62, 70, 0.55)" />
-              <stop offset="100%" stopColor="rgba(20, 29, 34, 0.95)" />
+            <radialGradient id="panel-fleet-glow" cx="50%" cy="48%" r="65%">
+              <stop offset="0%" stopColor="rgba(47, 62, 70, 0.65)" />
+              <stop offset="100%" stopColor="rgba(22, 32, 37, 0.96)" />
             </radialGradient>
           </defs>
 
-          <rect width="800" height="320" fill="url(#panel-fleet-glow)" />
-          <rect width="800" height="320" fill="url(#panel-fleet-grid)" />
+          <rect width="100%" height="100%" fill="url(#panel-fleet-glow)" />
+          <rect width="100%" height="100%" fill="url(#panel-fleet-grid)" />
 
-          {CORREDORES_MAPA.map(([from, to]) => {
-            const a = CIUDAD_COORDS[from];
-            const b = CIUDAD_COORDS[to];
-            if (!a || !b) return null;
+          <svg
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+          >
+            <polygon
+              points={COLOMBIA_SILUETA_POINTS}
+              fill="rgba(255, 255, 255, 0.02)"
+              stroke="rgba(255, 255, 255, 0.08)"
+              strokeWidth="1"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+
+          {routes.map((route) => {
+            const highlighted = activeBus?.routeKey === route.key;
+            const strokeColor = highlighted
+              ? activeBus?.critico
+                ? 'rgba(225, 29, 72, 0.6)'
+                : 'rgba(132, 169, 140, 0.65)'
+              : 'rgba(132, 169, 140, 0.28)';
+
             return (
               <line
-                key={`${from}-${to}`}
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                stroke="rgba(132, 169, 140, 0.28)"
-                strokeWidth="1.6"
-                strokeDasharray="5 6"
+                key={route.key}
+                x1={`${route.a.x}%`}
+                y1={`${route.a.y}%`}
+                x2={`${route.b.x}%`}
+                y2={`${route.b.y}%`}
+                stroke={strokeColor}
+                strokeWidth={highlighted ? 2 : 1.5}
+                strokeDasharray="4 5"
               />
             );
           })}
-
-          {Object.entries(CIUDAD_COORDS).map(([ciudad, pos]) => (
-            <g key={ciudad} transform={`translate(${pos.x}, ${pos.y})`}>
-              <circle r="3.5" fill="#2F3E46" stroke="#84A98C" strokeWidth="1.4" />
-              <text
-                x="8"
-                y="3"
-                fill="rgba(202, 210, 197, 0.72)"
-                fontSize="11"
-                fontFamily="Inter, system-ui, sans-serif"
-              >
-                {ciudad}
-              </text>
-            </g>
-          ))}
         </svg>
 
-        {/* Marcadores interactivos de buses con pulso en salvia */}
+        {/* Nodos geográficos de ciudades */}
         <div className="pointer-events-none absolute inset-0">
-          {activos.map((viaje, idx) => {
-            const pos = getMarkerPosition(viaje, idx);
-            const critico = (viaje.cuposDisponibles ?? 10) <= 4;
-            const isSelected = activeViaje?.idViaje === viaje.idViaje;
+          {cityNodes.map((city) => {
+            const labelLeft = city.pos.x < 32;
+            return (
+              <div
+                key={city.nombre}
+                style={{ left: `${city.pos.x}%`, top: `${city.pos.y}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+              >
+                <span className="block h-2 w-2 rounded-full border border-[#84A98C]/80 bg-[#1B252A]" />
+                <span
+                  className={cn(
+                    'absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium tracking-wide text-[#CAD2C5]/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]',
+                    labelLeft ? 'right-3' : 'left-3',
+                  )}
+                >
+                  {city.nombre}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Marcadores de flota interpolados en ruta */}
+        <div className="pointer-events-none absolute inset-0">
+          {buses.map((bus) => {
+            const { viaje, pos, critico } = bus;
+            const isActive = activeBus?.viaje.idViaje === viaje.idViaje;
 
             return (
               <button
                 key={viaje.idViaje}
                 type="button"
-                onClick={() => setSelectedId(viaje.idViaje)}
+                onMouseEnter={() => setHoveredId(viaje.idViaje)}
+                onMouseLeave={() =>
+                  setHoveredId((prev) =>
+                    prev === viaje.idViaje ? null : prev,
+                  )
+                }
+                onFocus={() => setHoveredId(viaje.idViaje)}
+                onBlur={() =>
+                  setHoveredId((prev) =>
+                    prev === viaje.idViaje ? null : prev,
+                  )
+                }
+                onClick={() =>
+                  setSelectedId((prev) =>
+                    prev === viaje.idViaje ? null : viaje.idViaje,
+                  )
+                }
                 aria-label={`Bus ${viaje.placaBus ?? viaje.idViaje}: ${viaje.origen} a ${viaje.destino}`}
-                style={{
-                  left: `${(pos.x / 800) * 100}%`,
-                  top: `${(pos.y / 320) * 100}%`,
-                }}
-                className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#84A98C]"
+                style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+                className="pointer-events-auto absolute z-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#84A98C]"
               >
                 <span className="relative flex h-4 w-4 items-center justify-center">
                   {!reduceMotion && (
                     <span
                       className={cn(
-                        'motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full opacity-70',
+                        'motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full opacity-65',
                         critico ? 'bg-destructive' : 'bg-[#84A98C]',
                       )}
                     />
                   )}
                   <span
                     className={cn(
-                      'motion-safe:animate-pulse relative inline-flex h-3 w-3 rounded-full border border-white/80 transition-transform duration-150 ease-[var(--ease-out)]',
+                      'animate-pulse relative inline-flex h-3 w-3 rounded-full border border-white/85 transition-transform duration-150 ease-[var(--ease-out)]',
                       critico ? 'bg-destructive' : 'bg-[#84A98C]',
-                      isSelected && 'scale-125 ring-4 ring-[#84A98C]/35',
+                      isActive && 'scale-125 ring-4 ring-[#84A98C]/35',
                     )}
                   />
                 </span>
@@ -372,26 +469,50 @@ function MapPlaceholder({
           })}
         </div>
 
-        {/* Tarjeta flotante de telemetría de la unidad seleccionada */}
-        {activeViaje && (
-          <div className="absolute right-3 bottom-3 left-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#84A98C]/25 bg-[#1B252A]/90 px-4 py-3 text-xs text-[#CAD2C5] backdrop-blur-md sm:left-auto sm:min-w-[300px]">
-            <div className="space-y-0.5">
-              <p className="font-display text-sm font-semibold text-white">
-                {activeViaje.origen} → {activeViaje.destino}
+        {/* Tooltip interactivo estilo Bento */}
+        <AnimatePresence>
+          {activeBus && (
+            <motion.div
+              key={activeBus.viaje.idViaje}
+              role="status"
+              initial={reduceMotion ? false : { opacity: 0, y: 4, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+              transition={{ duration: reduceMotion ? 0 : 0.16, ease: EASE_OUT }}
+              style={{
+                left: `${Math.min(activeBus.pos.x + 2.5, 45)}%`,
+                top: `${Math.max(12, Math.min(activeBus.pos.y, 74))}%`,
+              }}
+              className="pointer-events-none absolute z-20 w-[220px] rounded-xl border border-[#84A98C]/25 bg-[#1B252A]/95 p-3.5 text-xs text-[#CAD2C5] shadow-[var(--shadow-bento)] backdrop-blur-md max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-3 max-sm:left-3 max-sm:w-auto"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-display text-sm font-semibold text-white">
+                  {activeBus.viaje.origen} → {activeBus.viaje.destino}
+                </p>
+                <span className="tabular-nums shrink-0 rounded-full bg-[#2F3E46] px-2 py-0.5 text-[10px] font-medium text-[#84A98C]">
+                  {activeBus.progressPct}% ruta
+                </span>
+              </div>
+              <p className="tabular-nums mt-1 text-[#A6B8AF]">
+                Bus {activeBus.viaje.placaBus ?? `ID-${activeBus.viaje.idViaje}`}{' '}
+                · Salida {formatTimeShort(activeBus.viaje.fechaHoraSalida)}
               </p>
-              <p className="tabular-nums text-[#A6B8AF]">
-                Bus {activeViaje.placaBus ?? `ID-${activeViaje.idViaje}`} ·
-                Salida {formatTimeShort(activeViaje.fechaHoraSalida)}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="tabular-nums font-semibold text-[#84A98C]">
-                {activeViaje.cuposDisponibles ?? 10} sillas libres
-              </p>
-              <p className="text-[11px] text-[#A6B8AF]">{activeViaje.estado}</p>
-            </div>
-          </div>
-        )}
+              <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2">
+                <span
+                  className={cn(
+                    'tabular-nums font-semibold',
+                    activeBus.critico ? 'text-destructive' : 'text-[#84A98C]',
+                  )}
+                >
+                  {activeBus.viaje.cuposDisponibles ?? 10} sillas libres
+                </span>
+                <span className="text-[11px] text-[#A6B8AF]">
+                  {activeBus.viaje.estado}
+                </span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </BentoCard>
   );
@@ -827,7 +948,7 @@ export function Panel() {
 
       {/* Mapa en vivo de ancho completo */}
       <div data-tour="panel-mapa">
-        <MapPlaceholder viajes={viajesLista} reduceMotion={reduceMotion} />
+        <FleetGeoMap viajes={viajesLista} reduceMotion={reduceMotion} />
       </div>
 
       {/* Modal de creación / edición de viaje */}

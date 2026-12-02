@@ -3,9 +3,11 @@ import { ChevronDown, Crown, Package, Ticket } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 
+import { refract } from '@/lib/liquidGlass';
 import { cn } from '@/lib/utils';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const TOP_PILL_REFRACT_OPTIONS = { strength: 48, bezel: 16, dispersion: 0.12 } as const;
 
 const SERVICE_ITEMS = [
   {
@@ -39,6 +41,13 @@ export function TopPillNav({ visible }: TopPillNavProps) {
   const [openRouteKey, setOpenRouteKey] = useState<string | null>(null);
   const servicesOpen = openRouteKey === routeKey;
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!visible || !navRef.current) return;
+    const handle = refract(navRef.current, TOP_PILL_REFRACT_OPTIONS);
+    return () => handle.destroy();
+  }, [visible]);
 
   useEffect(() => {
     if (!servicesOpen) return;
@@ -86,9 +95,10 @@ export function TopPillNav({ visible }: TopPillNavProps) {
           className="fixed top-5 left-1/2 z-40 w-[min(92vw,600px)] -translate-x-1/2"
         >
           <nav
+            ref={navRef}
             data-tour="nav-top"
             aria-label="Navegación principal"
-            className="glass-island flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 sm:px-3"
+            className="liquid-glass flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 sm:px-3"
           >
             <div className="flex items-center gap-0.5 sm:gap-1">
               <NavLink
