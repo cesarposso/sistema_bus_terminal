@@ -579,7 +579,7 @@ export function Panel() {
       </div>
 
       {/* Medidores tipo velocímetro */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div data-tour="panel-metricas" className="grid gap-4 md:grid-cols-3">
         <SpeedometerGauge
           label="Ocupación de flota"
           valueText={`${metricas.ocupacionPct}%`}
@@ -606,7 +606,10 @@ export function Panel() {
       </div>
 
       {/* Tabla de datos CRUD para Viajes */}
-      <BentoCard className="space-y-4 p-5 sm:p-6">
+      <BentoCard
+        data-tour="panel-salidas"
+        className="space-y-4 p-5 sm:p-6"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
             <Bus
@@ -777,7 +780,10 @@ export function Panel() {
       </BentoCard>
 
       {/* Bloqueos y alertas en vivo */}
-      <BentoCard className="space-y-4 p-5 sm:p-6">
+      <BentoCard
+        data-tour="panel-alertas"
+        className="space-y-4 p-5 sm:p-6"
+      >
         <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
           <Lock
             className="h-4 w-4 text-primary dark:text-[#84A98C]"
@@ -820,7 +826,9 @@ export function Panel() {
       </BentoCard>
 
       {/* Mapa en vivo de ancho completo */}
-      <MapPlaceholder viajes={viajesLista} reduceMotion={reduceMotion} />
+      <div data-tour="panel-mapa">
+        <MapPlaceholder viajes={viajesLista} reduceMotion={reduceMotion} />
+      </div>
 
       {/* Modal de creación / edición de viaje */}
       {typeof document !== 'undefined' &&

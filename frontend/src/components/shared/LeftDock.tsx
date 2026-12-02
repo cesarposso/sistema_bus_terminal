@@ -250,6 +250,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
           {/* Dock vertical liquid-glass a la izquierda (escritorio) */}
           <motion.aside
             key="left-dock-desktop"
+            data-tour="nav-dock"
             aria-label="Accesos rápidos"
             initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -412,6 +413,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
           {/* Barra inferior liquid-glass en móvil */}
           <motion.aside
             key="left-dock-mobile"
+            data-tour="nav-dock"
             aria-label="Accesos rápidos móvil"
             initial={{
               opacity: 0,

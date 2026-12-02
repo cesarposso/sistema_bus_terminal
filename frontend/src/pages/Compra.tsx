@@ -189,7 +189,11 @@ export function Compra() {
             const esPasaporte = datos.tipoDocumento === 'Pasaporte';
 
             return (
-              <BentoCard key={silla} className="space-y-4 p-5 sm:p-6">
+              <BentoCard
+                key={silla}
+                data-tour={index === 0 ? 'compra-pasajeros' : undefined}
+                className="space-y-4 p-5 sm:p-6"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
                     <User
@@ -290,7 +294,10 @@ export function Compra() {
             );
           })}
 
-          <BentoCard className="space-y-4 p-5 sm:p-6">
+          <BentoCard
+            data-tour="compra-contacto"
+            className="space-y-4 p-5 sm:p-6"
+          >
             <div className="space-y-0.5">
               <h2 className="font-display text-lg font-semibold">
                 Datos de contacto
@@ -383,7 +390,7 @@ export function Compra() {
 
         {/* Resumen lateral sticky */}
         <div className="lg:sticky lg:top-24">
-          <BentoCard className="space-y-5 p-6">
+          <BentoCard data-tour="compra-resumen" className="space-y-5 p-6">
             <div className="space-y-1">
               <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Resumen de compra

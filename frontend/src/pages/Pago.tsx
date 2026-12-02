@@ -174,6 +174,7 @@ export function Pago() {
 
         {/* Temporizador de bloqueo de sillas */}
         <div
+          data-tour="pago-temporizador"
           className={cn(
             'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium',
             holdCritical
@@ -207,6 +208,7 @@ export function Pago() {
 
       {/* Pasos internos del pago solo en móvil */}
       <ol
+        data-tour="pago-pasos-movil"
         aria-label="Pasos del pago móvil"
         className="grid grid-cols-3 gap-1.5 rounded-full bg-muted/65 p-1 text-center text-xs lg:hidden"
       >
@@ -249,6 +251,7 @@ export function Pago() {
         >
           {/* Paso 1 móvil / siempre visible en escritorio: Selector de método */}
           <BentoCard
+            data-tour="pago-metodos"
             className={cn(
               'space-y-4 p-5 sm:p-6',
               mobileStep !== 1 && 'hidden lg:block',
@@ -315,6 +318,7 @@ export function Pago() {
 
           {/* Paso 2 móvil / siempre visible en escritorio: Detalles del método */}
           <BentoCard
+            data-tour="pago-detalles"
             className={cn(
               'space-y-5 p-5 sm:p-6',
               mobileStep !== 2 && 'hidden lg:block',

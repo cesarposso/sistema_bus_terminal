@@ -165,7 +165,7 @@ export function SeatSelectionPage() {
       animate="visible"
     >
       <motion.div variants={cardVariants}>
-        <BentoCard className="p-5 sm:p-8">
+        <BentoCard data-tour="asientos-mapa" className="p-5 sm:p-8">
           <h1 className="mb-6 font-display text-2xl font-semibold">
             Selección de asientos
           </h1>
@@ -180,7 +180,7 @@ export function SeatSelectionPage() {
       </motion.div>
 
       <motion.div variants={cardVariants} className="lg:sticky lg:top-24">
-      <BentoCard className="space-y-5 p-6">
+      <BentoCard data-tour="asientos-resumen" className="space-y-5 p-6">
         <div className="space-y-1">
           <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
             Tu viaje
@@ -269,6 +269,7 @@ export function SeatSelectionPage() {
         </dl>
 
         <Button
+          data-tour="asientos-continuar"
           size="lg"
           variant={selected.length === 0 ? 'outline' : 'default'}
           className={

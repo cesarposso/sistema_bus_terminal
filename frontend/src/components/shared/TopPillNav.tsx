@@ -86,6 +86,7 @@ export function TopPillNav({ visible }: TopPillNavProps) {
           className="fixed top-5 left-1/2 z-40 w-[min(92vw,600px)] -translate-x-1/2"
         >
           <nav
+            data-tour="nav-top"
             aria-label="Navegación principal"
             className="glass-island flex items-center justify-between gap-1 rounded-full px-2.5 py-1.5 sm:px-3"
           >

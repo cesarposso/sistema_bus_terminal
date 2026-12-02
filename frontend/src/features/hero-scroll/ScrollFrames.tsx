@@ -350,7 +350,10 @@ export function ScrollFrames() {
                   </p>
                 </div>
 
-                <BentoCard className="glass-island p-5 sm:p-6">
+                <BentoCard
+                  data-tour="home-search"
+                  className="glass-island p-5 sm:p-6"
+                >
                   <datalist id="ciudades-mer">
                     {ciudadesMock.map((ciudad) => (
                       <option key={ciudad.idCiudad} value={ciudad.nombre} />

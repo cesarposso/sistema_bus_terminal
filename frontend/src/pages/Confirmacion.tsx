@@ -527,7 +527,10 @@ export function Confirmacion() {
       </div>
 
       {/* Barra Bento de búsqueda y filtros */}
-      <BentoCard className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6">
+      <BentoCard
+        data-tour="tiquetes-filtros"
+        className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6"
+      >
         <label
           htmlFor="buscar-tiquete"
           className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs"
@@ -621,7 +624,10 @@ export function Confirmacion() {
           )}
         >
           {/* Lista de tiquetes */}
-          <ul className="min-w-0 space-y-4 overflow-x-clip">
+          <ul
+            data-tour="tiquetes-lista"
+            className="min-w-0 space-y-4 overflow-x-clip"
+          >
             {tiquetesFiltrados.map((tiquete, index) => (
               <TiqueteCardItem
                 key={tiquete.idTiquete}
@@ -647,6 +653,7 @@ export function Confirmacion() {
                 {tiqueteActivo && (
                   <motion.div
                     key={tiqueteActivo.idTiquete}
+                    data-tour="tiquetes-detalle"
                     initial={
                       reduceMotion
                         ? { opacity: 0 }
@@ -692,6 +699,7 @@ export function Confirmacion() {
                 className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-3 backdrop-blur-sm sm:items-center sm:p-6 lg:hidden"
               >
                 <motion.div
+                  data-tour="tiquetes-detalle"
                   initial={
                     reduceMotion ? false : { opacity: 0, y: 18, scale: 0.96 }
                   }

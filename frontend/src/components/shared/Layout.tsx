@@ -15,6 +15,7 @@ import {
   RoamingBusBackdrop,
 } from '@/components/shared/RoamingBusBackdrop';
 import { TopPillNav } from '@/components/shared/TopPillNav';
+import { OnboardingController } from '@/features/onboarding/OnboardingController';
 import { cn } from '@/lib/utils';
 import { applyThemeClass, useUiStore } from '@/store/ui.store';
 
@@ -98,6 +99,7 @@ export function Layout() {
         {preloaderDone && <BrandLogo />}
         <TopPillNav visible={showIslands} />
         <LeftDock visible={showIslands} />
+        <OnboardingController showIslands={showIslands} />
 
         {/* Cortina intermedia breve al cambiar entre rutas (bajo el z-[60] de la intro de /buscar) */}
         {transitionId > 0 && !shouldReduceMotion && (

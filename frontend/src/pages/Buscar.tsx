@@ -20,6 +20,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { useOnboardingStore } from '@/features/onboarding/onboarding.store';
 import { useBuscarViajes, useCiudades } from '@/hooks/useViajes';
 import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
@@ -329,6 +330,15 @@ export function Buscar() {
   const isStatic = phase === 'static';
   const showTitle = phase === 'title' || phase === 'blocks';
   const showBlocks = phase === 'blocks' || isStatic;
+  const setBuscarIntroReady = useOnboardingStore((s) => s.setBuscarIntroReady);
+
+  useEffect(() => {
+    const ready = showBlocks && !busVisible;
+    setBuscarIntroReady(ready);
+    return () => {
+      setBuscarIntroReady(false);
+    };
+  }, [busVisible, setBuscarIntroReady, showBlocks]);
   const blocksState = showBlocks ? 'shown' : 'hidden';
   const blocksInitial = isStatic ? false : 'hidden';
   const blockTransition = isStatic
@@ -647,7 +657,7 @@ export function Buscar() {
         animate={blocksState}
         transition={blockTransition}
       >
-        <BentoCard className="p-5 sm:p-6">
+        <BentoCard data-tour="buscar-form" className="p-5 sm:p-6">
           <datalist id="ciudades-buscar">
             {ciudades.map((ciudad) => (
               <option key={ciudad.idCiudad} value={ciudad.nombre} />
@@ -816,7 +826,10 @@ export function Buscar() {
         animate={blocksState}
         transition={secondBlockTransition}
       >
-        <BentoCard className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6">
+        <BentoCard
+          data-tour="buscar-filtros"
+          className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <Filter className="h-3.5 w-3.5" aria-hidden="true" />
@@ -911,19 +924,28 @@ export function Buscar() {
       </motion.div>
 
       {isLoading && (
-        <BentoCard className="p-8 text-sm text-muted-foreground">
+        <BentoCard
+          data-tour="buscar-resultados"
+          className="p-8 text-sm text-muted-foreground"
+        >
           Consultando salidas programadas...
         </BentoCard>
       )}
 
       {isError && (
-        <BentoCard className="border-destructive/40 p-8 text-sm text-destructive">
+        <BentoCard
+          data-tour="buscar-resultados"
+          className="border-destructive/40 p-8 text-sm text-destructive"
+        >
           No pudimos consultar los viajes disponibles. Intenta nuevamente.
         </BentoCard>
       )}
 
       {!isLoading && !isError && viajesFiltrados.length === 0 && (
-        <BentoCard className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center">
+        <BentoCard
+          data-tour="buscar-resultados"
+          className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center"
+        >
           <div className="space-y-1">
             <h2 className="font-display text-lg font-semibold">
               Sin salidas con esos filtros
@@ -940,7 +962,10 @@ export function Buscar() {
       )}
 
       {!isLoading && !isError && viajesFiltrados.length > 0 && (
-        <ul className="space-y-4 overflow-x-clip">
+        <ul
+          data-tour="buscar-resultados"
+          className="space-y-4 overflow-x-clip"
+        >
           {viajesFiltrados.map((viaje, index) => (
             <ViajeCard
               key={viaje.idViaje}
