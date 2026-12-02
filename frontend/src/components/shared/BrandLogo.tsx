@@ -12,23 +12,21 @@ export function BrandLogo() {
           ? { duration: 0 }
           : { type: 'spring', stiffness: 260, damping: 28, mass: 0.9 }
       }
-      className="fixed top-6 left-6 z-50"
+      className="fixed top-5 left-6 z-50 mix-blend-difference text-white"
     >
       <Link
         to="/"
         aria-label="Viajando ya Inicio"
-        className="glass-island flex items-center gap-2.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97]"
+        className="flex items-center gap-3 rounded-sm transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary shadow-sm">
-          <img
-            src="/logo-viajando-ya.png"
-            alt=""
-            aria-hidden="true"
-            className="h-5 w-5 object-contain brightness-0 invert"
-          />
-        </span>
-        <span className="font-display text-sm font-bold tracking-tight">
-          Viajando ya
+        <img
+          src="/logo-viajando-ya.png"
+          alt=""
+          aria-hidden="true"
+          className="h-9 w-9 object-contain brightness-0 invert sm:h-10 sm:w-10"
+        />
+        <span className="font-display text-lg leading-none font-bold tracking-tight uppercase sm:text-xl">
+          VIAJANDO YA
         </span>
       </Link>
     </motion.div>

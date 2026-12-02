@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -8,7 +8,12 @@ import {
   Ticket,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  AnimatePresence,
+  motion,
+  useInView,
+  useReducedMotion,
+} from 'motion/react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
@@ -20,6 +25,9 @@ import { cn } from '@/lib/utils';
 import type { ClaseServicio, Tiquete } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const CARD_OFFSET_PX = 18;
+const STAGGER_STEP_S = 0.055;
+const MAX_STAGGER_INDEX = 6;
 
 type EstadoTiquete = 'ACTIVO' | 'ABORDADO' | 'CANCELADO';
 type FiltroEstado = 'TODOS' | EstadoTiquete;
@@ -286,14 +294,171 @@ function PaseAbordajeCard({
   );
 }
 
+function TiqueteCardItem({
+  tiquete,
+  index,
+  isSelected,
+  reduceMotion,
+  onSelect,
+}: {
+  tiquete: TiqueteVista;
+  index: number;
+  isSelected: boolean;
+  reduceMotion: boolean;
+  onSelect: (idTiquete: number) => void;
+}) {
+  const itemRef = useRef<HTMLLIElement | null>(null);
+  // Observa el <li> sin transform para que IntersectionObserver dispare una sola vez con fiabilidad.
+  const isInView = useInView(itemRef, { once: true, amount: 0.15 });
+  const estadoStyle = ESTADO_STYLE[tiquete.estado];
+  const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
+
+  return (
+    <li ref={itemRef}>
+      <motion.div
+        initial={
+          reduceMotion
+            ? { opacity: 0 }
+            : { opacity: 0, x: offsetX, scale: 0.97 }
+        }
+        animate={
+          isInView
+            ? { opacity: 1, x: 0, scale: 1 }
+            : reduceMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: offsetX, scale: 0.97 }
+        }
+        transition={
+          reduceMotion
+            ? { duration: 0.14, ease: EASE_OUT }
+            : {
+                duration: 0.26,
+                delay: Math.min(index, MAX_STAGGER_INDEX) * STAGGER_STEP_S,
+                ease: EASE_OUT,
+              }
+        }
+      >
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          onClick={() => onSelect(tiquete.idTiquete)}
+          className="block w-full cursor-pointer touch-manipulation select-none rounded-[28px] text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <BentoCard
+            className={cn(
+              'interactive-hover grid items-center gap-5 p-6 transition-[border-color,box-shadow] duration-150 ease-[var(--ease-out)] sm:grid-cols-[1.15fr_1fr_auto]',
+              isSelected && 'lg:border-primary lg:ring-1 lg:ring-primary/40',
+            )}
+          >
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                    estadoStyle.badge,
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      estadoStyle.dot,
+                    )}
+                    aria-hidden="true"
+                  />
+                  {estadoStyle.label}
+                </span>
+                <span className="rounded-full bg-secondary/25 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                  {tiquete.claseServicio}
+                </span>
+                <span className="tabular-nums text-xs text-muted-foreground">
+                  Silla {tiquete.silla}
+                </span>
+              </div>
+
+              <h2 className="font-display text-xl font-semibold">
+                {tiquete.origen} → {tiquete.destino}
+              </h2>
+
+              <p className="tabular-nums text-xs text-muted-foreground">
+                {formatDateShort(tiquete.fechaSalida)} · Código{' '}
+                {tiquete.codigoQr}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4 border-y border-border py-3 sm:border-y-0 sm:border-x sm:px-5 sm:py-0">
+              <div>
+                <p className="tabular-nums text-lg font-semibold">
+                  {formatTimeShort(tiquete.fechaSalida)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {tiquete.origen}
+                </p>
+              </div>
+
+              <div className="flex flex-1 flex-col items-center gap-1 text-xs text-muted-foreground">
+                <span className="tabular-nums inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {formatDuration(tiquete.duracionMin)}
+                </span>
+                <span className="h-px w-full bg-border" />
+              </div>
+
+              <div className="text-right">
+                <p className="tabular-nums text-lg font-semibold">
+                  {getArrivalTimeShort(
+                    tiquete.fechaSalida,
+                    tiquete.duracionMin,
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {tiquete.destino}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2 sm:flex-col sm:items-end sm:text-right">
+              <p className="tabular-nums font-display text-xl font-bold">
+                ${tiquete.precio.toLocaleString('es-CO')}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                <span className="lg:hidden">COP · Toca para ver</span>
+                <span className="hidden lg:inline">
+                  COP · {isSelected ? 'En pantalla' : 'Ver pase'}
+                </span>
+              </p>
+            </div>
+          </BentoCard>
+        </button>
+      </motion.div>
+    </li>
+  );
+}
+
 export function Confirmacion() {
   const reduceMotion = Boolean(useReducedMotion());
   const [query, setQuery] = useState('');
   const [estado, setEstado] = useState<FiltroEstado>('TODOS');
-  const [selectedId, setSelectedId] = useState<number>(
-    TIQUETES_MOCK[0]?.idTiquete ?? 0,
-  );
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const closeDetail = () => {
+    setMobileOpen(false);
+    setSelectedId(null);
+  };
+
+  useEffect(() => {
+    if (selectedId === null && !mobileOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOpen(false);
+        setSelectedId(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, selectedId]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -301,32 +466,28 @@ export function Confirmacion() {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileOpen(false);
-    };
-
     const mediaQuery = window.matchMedia('(min-width: 1024px)');
     const handleDesktopChange = (event: MediaQueryListEvent) => {
       if (event.matches) setMobileOpen(false);
     };
 
-    window.addEventListener('keydown', handleKeyDown);
     mediaQuery.addEventListener('change', handleDesktopChange);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
       mediaQuery.removeEventListener('change', handleDesktopChange);
     };
   }, [mobileOpen]);
 
   const handleSelectTicket = (idTiquete: number) => {
-    setSelectedId(idTiquete);
     if (
       typeof window !== 'undefined' &&
-      !window.matchMedia('(min-width: 1024px)').matches
+      window.matchMedia('(min-width: 1024px)').matches
     ) {
-      setMobileOpen(true);
+      setSelectedId((prev) => (prev === idTiquete ? null : idTiquete));
+      return;
     }
+    setSelectedId(idTiquete);
+    setMobileOpen(true);
   };
 
   const tiquetesFiltrados = useMemo(() => {
@@ -344,9 +505,9 @@ export function Confirmacion() {
   }, [estado, query]);
 
   const tiqueteActivo =
-    tiquetesFiltrados.find((t) => t.idTiquete === selectedId) ??
-    tiquetesFiltrados[0] ??
-    null;
+    selectedId === null
+      ? null
+      : (tiquetesFiltrados.find((t) => t.idTiquete === selectedId) ?? null);
 
   const handleClearFilters = () => {
     setQuery('');
@@ -397,7 +558,7 @@ export function Confirmacion() {
               type="button"
               onClick={() => setEstado(item.id)}
               className={cn(
-                'cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                'cursor-pointer touch-manipulation rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
                 estado === item.id
                   ? 'bg-primary text-primary-foreground'
                   : 'bg-muted/70 text-foreground/85 hover:bg-muted',
@@ -451,117 +612,66 @@ export function Confirmacion() {
           </div>
         </BentoCard>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+        <div
+          className={cn(
+            'grid lg:items-start lg:transition-[grid-template-columns,gap] lg:duration-[280ms] lg:ease-[var(--ease-out)]',
+            tiqueteActivo
+              ? 'lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6'
+              : 'lg:grid-cols-[minmax(0,1fr)_0px] lg:gap-0',
+          )}
+        >
           {/* Lista de tiquetes */}
-          <ul className="space-y-4">
-            {tiquetesFiltrados.map((tiquete) => {
-              const isSelected = tiqueteActivo?.idTiquete === tiquete.idTiquete;
-              const estadoStyle = ESTADO_STYLE[tiquete.estado];
-
-              return (
-                <li key={tiquete.idTiquete}>
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectTicket(tiquete.idTiquete)}
-                    className="block w-full cursor-pointer rounded-[28px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                  >
-                    <BentoCard
-                      className={cn(
-                        'interactive-hover grid items-center gap-5 p-6 transition-[border-color,transform] duration-150 ease-[var(--ease-out)] sm:grid-cols-[1.15fr_1fr_auto]',
-                        isSelected && 'lg:border-primary lg:ring-1 lg:ring-primary/40',
-                      )}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                              estadoStyle.badge,
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                estadoStyle.dot,
-                              )}
-                              aria-hidden="true"
-                            />
-                            {estadoStyle.label}
-                          </span>
-                          <span className="rounded-full bg-secondary/25 px-2.5 py-0.5 text-xs font-medium text-foreground">
-                            {tiquete.claseServicio}
-                          </span>
-                          <span className="tabular-nums text-xs text-muted-foreground">
-                            Silla {tiquete.silla}
-                          </span>
-                        </div>
-
-                        <h2 className="font-display text-xl font-semibold">
-                          {tiquete.origen} → {tiquete.destino}
-                        </h2>
-
-                        <p className="tabular-nums text-xs text-muted-foreground">
-                          {formatDateShort(tiquete.fechaSalida)} · Código{' '}
-                          {tiquete.codigoQr}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-4 border-y border-border py-3 sm:border-y-0 sm:border-x sm:px-5 sm:py-0">
-                        <div>
-                          <p className="tabular-nums text-lg font-semibold">
-                            {formatTimeShort(tiquete.fechaSalida)}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {tiquete.origen}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-1 flex-col items-center gap-1 text-xs text-muted-foreground">
-                          <span className="tabular-nums inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                            {formatDuration(tiquete.duracionMin)}
-                          </span>
-                          <span className="h-px w-full bg-border" />
-                        </div>
-
-                        <div className="text-right">
-                          <p className="tabular-nums text-lg font-semibold">
-                            {getArrivalTimeShort(
-                              tiquete.fechaSalida,
-                              tiquete.duracionMin,
-                            )}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {tiquete.destino}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-baseline justify-between gap-2 sm:flex-col sm:items-end sm:text-right">
-                        <p className="tabular-nums font-display text-xl font-bold">
-                          ${tiquete.precio.toLocaleString('es-CO')}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          <span className="lg:hidden">COP · Toca para ver</span>
-                          <span className="hidden lg:inline">
-                            COP · {isSelected ? 'En pantalla' : 'Ver pase'}
-                          </span>
-                        </p>
-                      </div>
-                    </BentoCard>
-                  </button>
-                </li>
-              );
-            })}
+          <ul className="min-w-0 space-y-4 overflow-x-clip">
+            {tiquetesFiltrados.map((tiquete, index) => (
+              <TiqueteCardItem
+                key={tiquete.idTiquete}
+                tiquete={tiquete}
+                index={index}
+                isSelected={tiqueteActivo?.idTiquete === tiquete.idTiquete}
+                reduceMotion={reduceMotion}
+                onSelect={handleSelectTicket}
+              />
+            ))}
           </ul>
 
           {/* Panel lateral solo en escritorio; en móvil se abre al tocar el tiquete */}
-          {tiqueteActivo && (
-            <div className="hidden lg:sticky lg:top-24 lg:block">
-              <PaseAbordajeCard tiquete={tiqueteActivo} />
+          <div
+            aria-hidden={!tiqueteActivo}
+            className={cn(
+              'hidden min-w-0 overflow-x-clip lg:sticky lg:top-24 lg:block',
+              !tiqueteActivo && 'pointer-events-none',
+            )}
+          >
+            <div className="w-[380px]">
+              <AnimatePresence mode="wait">
+                {tiqueteActivo && (
+                  <motion.div
+                    key={tiqueteActivo.idTiquete}
+                    initial={
+                      reduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, x: 24, scale: 0.97 }
+                    }
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={
+                      reduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, x: 20, scale: 0.97 }
+                    }
+                    transition={{
+                      duration: reduceMotion ? 0.12 : 0.22,
+                      ease: EASE_OUT,
+                    }}
+                  >
+                    <PaseAbordajeCard
+                      tiquete={tiqueteActivo}
+                      onClose={() => setSelectedId(null)}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -578,7 +688,7 @@ export function Confirmacion() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
-                onClick={() => setMobileOpen(false)}
+                onClick={closeDetail}
                 className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-3 backdrop-blur-sm sm:items-center sm:p-6 lg:hidden"
               >
                 <motion.div
@@ -595,7 +705,7 @@ export function Confirmacion() {
                 >
                   <PaseAbordajeCard
                     tiquete={tiqueteActivo}
-                    onClose={() => setMobileOpen(false)}
+                    onClose={closeDetail}
                   />
                 </motion.div>
               </motion.div>

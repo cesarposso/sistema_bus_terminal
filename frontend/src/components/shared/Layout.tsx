@@ -84,7 +84,11 @@ export function Layout() {
       ? 'pago'
       : location.pathname === '/confirmacion'
         ? 'tickets'
-        : 'default';
+        : location.pathname === '/asientos'
+          ? 'asientos'
+          : location.pathname === '/panel'
+            ? 'panel'
+            : 'default';
 
   return (
     <LayoutGroup id="brand-intro">

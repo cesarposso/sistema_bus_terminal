@@ -136,23 +136,21 @@ export function PreloaderIntro() {
             <motion.div
               layoutId="brand-logo"
               transition={{ type: 'spring', stiffness: 260, damping: 28, mass: 0.9 }}
-              className="flex items-center gap-3 rounded-full border border-[#CAD2C5]/20 bg-[#354F52]/80 py-2 pr-5 pl-2 text-[#CAD2C5]"
+              className="flex items-center gap-3 text-white"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#52796F]">
-                <img
-                  src="/logo-viajando-ya.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="h-5 w-5 object-contain brightness-0 invert"
-                />
-              </span>
+              <img
+                src="/logo-viajando-ya.png"
+                alt=""
+                aria-hidden="true"
+                className="h-10 w-10 object-contain brightness-0 invert"
+              />
               <motion.span
                 initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
                 animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
                 transition={{ duration: 0.36, ease: EASE_OUT }}
-                className="font-display text-base font-bold tracking-tight"
+                className="font-display text-xl leading-none font-bold tracking-tight uppercase"
               >
-                Viajando ya
+                VIAJANDO YA
               </motion.span>
             </motion.div>
           )}
