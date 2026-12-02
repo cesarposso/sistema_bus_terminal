@@ -244,10 +244,17 @@ export interface SeatProps {
   status: SeatStatus;
   /** Cupo de 5 sillas lleno: las disponibles se bloquean. */
   locked: boolean;
+  scarce?: boolean;
   onClick: () => void;
 }
 
-export function Seat({ number, status, locked, onClick }: SeatProps) {
+export function Seat({
+  number,
+  status,
+  locked,
+  scarce = false,
+  onClick,
+}: SeatProps) {
   const shouldReduceMotion = useReducedMotion();
   const reduceMotion = Boolean(shouldReduceMotion);
   const isOccupied =
@@ -271,6 +278,10 @@ export function Seat({ number, status, locked, onClick }: SeatProps) {
         status === 'disponible' &&
           !locked &&
           'cursor-pointer border-border/80 bg-muted/85 text-foreground hover:border-secondary/65 dark:bg-[#26333A]',
+        status === 'disponible' &&
+          !locked &&
+          scarce &&
+          'border-destructive/50 ring-1 ring-destructive/25',
         status === 'disponible' &&
           locked &&
           'cursor-not-allowed border-border/60 bg-muted/65 text-foreground opacity-45 dark:bg-[#26333A]',
@@ -383,22 +394,44 @@ export interface SeatMapProps {
   occupied: OccupiedSeats;
   selected: number[];
   locked: boolean;
+  availableSeats?: number;
   onToggle: (seatNumber: number) => void;
 }
 
-export function SeatMap({ occupied, selected, locked, onToggle }: SeatMapProps) {
+export function SeatMap({
+  occupied,
+  selected,
+  locked,
+  availableSeats,
+  onToggle,
+}: SeatMapProps) {
   const shouldReduceMotion = useReducedMotion();
   const reduceMotion = Boolean(shouldReduceMotion);
+  const gridFreeCount = TOTAL_SEATS - Object.keys(occupied).length;
+  const totalFree = availableSeats ?? Math.max(0, gridFreeCount);
+  const isScarce = totalFree < 5;
 
   return (
     <AnimatePresence>
       <div className="space-y-5">
-        <div className="relative mx-auto w-full max-w-md px-4 py-8">
+        <div className="relative mx-auto w-full max-w-md rounded-3xl px-4 py-8">
+          {isScarce && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-destructive/35 shadow-[0_0_28px_-4px_rgba(225,29,72,0.32)] motion-safe:animate-[pulse_2.8s_cubic-bezier(0.4,0,0.6,1)_infinite]"
+            />
+          )}
           <BusChassisSvg reduceMotion={reduceMotion} />
 
           <div className="relative z-10 mx-2 mb-4 flex items-center justify-between pt-12 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             <span>Cabina del Conductor</span>
-            <span className="tabular-nums">{TOTAL_SEATS} sillas</span>
+            {isScarce ? (
+              <span className="tabular-nums text-destructive">
+                Últimos {totalFree} {totalFree === 1 ? 'cupo' : 'cupos'}
+              </span>
+            ) : (
+              <span className="tabular-nums">{TOTAL_SEATS} sillas</span>
+            )}
           </div>
 
           <motion.div
@@ -431,6 +464,7 @@ export function SeatMap({ occupied, selected, locked, onToggle }: SeatMapProps) 
                         number={seatNumber}
                         status={status}
                         locked={locked}
+                        scarce={isScarce}
                         onClick={() => onToggle(seatNumber)}
                       />
                     );

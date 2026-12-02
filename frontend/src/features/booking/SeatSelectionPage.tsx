@@ -173,6 +173,7 @@ export function SeatSelectionPage() {
             occupied={OCCUPIED_MOCK}
             selected={selected}
             locked={isFull}
+            availableSeats={viaje?.cuposDisponibles}
             onToggle={handleToggle}
           />
         </BentoCard>
@@ -230,6 +231,29 @@ export function SeatSelectionPage() {
             </p>
           )}
         </div>
+
+        <motion.div
+          initial={
+            shouldReduceMotion
+              ? { opacity: 0 }
+              : { opacity: 0, y: 10, scale: 0.96 }
+          }
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0.14 }
+              : { type: 'spring', duration: 0.5, bounce: 0.28, delay: 0.2 }
+          }
+          className="inline-flex w-fit items-center gap-2 rounded-full border border-[#84A98C]/35 bg-[#84A98C]/10 px-3 py-1.5 text-xs font-medium text-foreground"
+        >
+          <span className="relative flex h-2 w-2 items-center justify-center">
+            {!shouldReduceMotion && (
+              <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-[#84A98C] opacity-75" />
+            )}
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#84A98C]" />
+          </span>
+          <span>3 personas están mirando este viaje</span>
+        </motion.div>
 
         <dl className="space-y-1 border-t border-border pt-4 text-sm">
           <div className="flex justify-between text-muted-foreground">

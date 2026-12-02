@@ -193,8 +193,9 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
   );
 
   useLayoutEffect(() => {
+    if (!visible) return;
     syncNotchPaths(springCenter.get(), springDepth.get());
-  }, [springCenter, springDepth, syncNotchPaths]);
+  }, [visible, springCenter, springDepth, syncNotchPaths]);
 
   useEffect(() => {
     const targetDepth = activeIndex >= 0 ? 1 : 0;
