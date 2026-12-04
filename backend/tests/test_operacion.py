@@ -366,17 +366,23 @@ def test_buscar_viajes_por_dia_en_hora_colombia(client, ruta):
     ruta_body = client.get(f"{URL}/rutas/{ruta}").json()
     origen, destino = ruta_body["idCiudadOrigen"], ruta_body["idCiudadDestino"]
 
+    def bus(n: int) -> int:
+        return crear_bus(client, placa=f"BUS{n:03d}", numero=str(500 + n))
+
     # 11:30 p. m. en Colombia = 4:30 a. m. UTC del día siguiente: debe salir en el MISMO día local.
-    nocturno = programar(client, ruta, salida(dias=10, hora=23, minuto=30)).json()
-    manana = programar(client, ruta, salida(dias=10, hora=6)).json()
-    otro_dia = programar(client, ruta, salida(dias=11, hora=6)).json()
-    cancelado = programar(client, ruta, salida(dias=10, hora=14)).json()
+    nocturno = programar(client, ruta, salida(dias=10, hora=23, minuto=30), idBus=bus(1)).json()
+    manana = programar(client, ruta, salida(dias=10, hora=6), idBus=bus(2)).json()
+    otro_dia = programar(client, ruta, salida(dias=11, hora=6), idBus=bus(3)).json()
+    cancelado = programar(client, ruta, salida(dias=10, hora=14), idBus=bus(4)).json()
     client.post(f"{URL}/viajes/{cancelado['idViaje']}/cancelar")
+    # Sin bus no hay sillas: no se puede vender, así que no aparece en la búsqueda.
+    sin_bus = programar(client, ruta, salida(dias=10, hora=9)).json()
 
     params = {"idOrigen": origen, "idDestino": destino, "fecha": dia_futuro(10).isoformat()}
     encontrados = [v["idViaje"] for v in client.get(f"{URL}/viajes/buscar", params=params).json()]
     assert encontrados == [manana["idViaje"], nocturno["idViaje"]]  # ordenados por hora
     assert otro_dia["idViaje"] not in encontrados
+    assert sin_bus["idViaje"] not in encontrados
 
     # Al revés (Medellín -> Bogotá) no hay viajes.
     params_vuelta = {**params, "idOrigen": destino, "idDestino": origen}
@@ -482,7 +488,7 @@ def test_visitante_no_ve_viajes_cancelados_ni_finalizados(client, ruta):
 
 def test_busqueda_publica_no_expone_datos_internos(client, ruta):
     ruta_body = client.get(f"{URL}/rutas/{ruta}").json()
-    programar(client, ruta, salida(dias=10, hora=6))
+    programar(client, ruta, salida(dias=10, hora=6), idBus=crear_bus(client))
     _como_visitante()
     params = {
         "idOrigen": ruta_body["idCiudadOrigen"],

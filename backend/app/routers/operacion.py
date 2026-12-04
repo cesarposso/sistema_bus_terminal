@@ -35,6 +35,7 @@ from app.schemas.operacion import (
     ViajeRespuesta,
 )
 from app.services import operacion as servicio
+from app.services.operacion import VentasDeViaje, get_ventas_de_viaje
 
 router = APIRouter(prefix="/operacion", tags=["operacion"])
 
@@ -222,8 +223,13 @@ def listar_sillas_viaje(
 
 
 @router.put("/viajes/{id_viaje}/bus", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
-def asignar_bus(id_viaje: int, datos: AsignarBus, db: Session = Depends(get_db)):
-    return servicio.asignar_bus(db, id_viaje, datos.id_bus)
+def asignar_bus(
+    id_viaje: int,
+    datos: AsignarBus,
+    db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
+):
+    return servicio.asignar_bus(db, id_viaje, datos.id_bus, ventas)
 
 
 @router.put("/viajes/{id_viaje}/conductor", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
@@ -242,5 +248,9 @@ def finalizar_viaje(id_viaje: int, db: Session = Depends(get_db)):
 
 
 @router.post("/viajes/{id_viaje}/cancelar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
-def cancelar_viaje(id_viaje: int, db: Session = Depends(get_db)):
-    return servicio.cancelar_viaje(db, id_viaje)
+def cancelar_viaje(
+    id_viaje: int,
+    db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
+):
+    return servicio.cancelar_viaje(db, id_viaje, ventas)

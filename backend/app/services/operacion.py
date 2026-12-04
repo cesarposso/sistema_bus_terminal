@@ -24,11 +24,23 @@ Viajes
 10. Ciclo de vida: PROGRAMADO -> EN_CURSO -> FINALIZADO, o PROGRAMADO -> CANCELADO.
     Para iniciar el viaje debe tener bus y conductor.
 
-Funciones para la Central de tiquetes (dominio Ventas): ver la sección
-"API interna para Ventas" al final del archivo.
+Búsqueda
+11. El buscador público solo muestra viajes que se pueden vender: PROGRAMADOS,
+    con bus asignado y que no han salido (igual que ``viaje_se_puede_vender``).
+
+Relación con Ventas (Central de tiquetes), en UNA sola dirección:
+- Ventas -> Operación: Ventas llama las funciones de "API interna para Ventas"
+  (al final del archivo). Puede importar este módulo.
+- Operación -> Ventas: PROHIBIDO importar ``app.services.ventas`` (crearía un
+  ciclo). Cuando Operación necesita algo de Ventas lo pide por el puerto
+  ``VentasDeViaje`` (un Protocol definido AQUÍ). Ventas lo implementa y se
+  conecta en ``main.py`` con ``configurar_ventas(...)``. Mientras Ventas no
+  exista se usa ``SinVentas`` (no hay sillas vendidas). Una prueba vigila
+  que este archivo no importe Ventas.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 
@@ -60,6 +72,56 @@ from app.schemas.operacion import (
 # Se usa para que "buscar viajes del 1 de diciembre" sea el día en hora colombiana.
 ZONA_COLOMBIA = timezone(timedelta(hours=-5), name="America/Bogota")
 CATEGORIAS_PARA_BUS = (CategoriaLicencia.C2, CategoriaLicencia.C3)
+
+
+# ============================================= puerto hacia Ventas (un sentido)
+class VentasDeViaje(Protocol):
+    """Lo único que Operación necesita saber de Ventas. Lo implementa Ventas."""
+
+    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
+        """¿Hay tiquetes activos (vendidos o reservados) de este viaje?"""
+        ...
+
+    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
+        """Cancela los tiquetes del viaje DENTRO de la transacción de Operación.
+
+        Solo toca la base (sin commit y sin llamar a la pasarela): así la
+        cancelación del viaje y la de sus tiquetes se guardan juntas o no se
+        guarda ninguna.
+        """
+        ...
+
+    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
+        """Se llama DESPUÉS del commit: aquí Ventas pide los reembolsos a Pagos
+        (cada uno en su propia transacción, ver docs/TRANSACCIONES.md)."""
+        ...
+
+
+class SinVentas:
+    """Implementación mientras NO exista el dominio Ventas: nada vendido."""
+
+    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
+        return False
+
+    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
+        return None
+
+    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
+        return None
+
+
+_ventas: VentasDeViaje = SinVentas()
+
+
+def configurar_ventas(ventas: VentasDeViaje) -> None:
+    """La llama ``main.py`` (que sí conoce a Ventas) al arrancar."""
+    global _ventas
+    _ventas = ventas
+
+
+def get_ventas_de_viaje() -> VentasDeViaje:
+    """Dependencia de FastAPI (las pruebas la reemplazan por una falsa)."""
+    return _ventas
 
 
 # ======================================================================= Ciudad
@@ -266,10 +328,13 @@ def obtener_viaje(db: Session, id_viaje: int) -> Viaje:
     return viaje
 
 
-def asignar_bus(db: Session, id_viaje: int, id_bus: int) -> Viaje:
+def asignar_bus(db: Session, id_viaje: int, id_bus: int, ventas: VentasDeViaje | None = None) -> Viaje:
+    ventas = ventas or _ventas
     viaje = obtener_viaje(db, id_viaje)
-    # TODO(central de tiquetes): cuando exista Ventas, impedir el cambio de bus
-    # si ya hay sillas vendidas de este viaje (las sillas son del bus anterior).
+    if viaje.id_bus is not None and viaje.id_bus != id_bus and ventas.hay_sillas_vendidas(db, id_viaje):
+        # Las sillas vendidas son del bus anterior: cambiarlo dejaría tiquetes
+        # apuntando a sillas que no existen en el bus nuevo.
+        raise ReglaNegocioError("No se puede cambiar el bus: el viaje ya tiene sillas vendidas")
     _asignar_bus(db, viaje, id_bus)
     confirmar(db)
     db.refresh(viaje)
@@ -304,13 +369,14 @@ def finalizar_viaje(db: Session, id_viaje: int) -> Viaje:
     return viaje
 
 
-def cancelar_viaje(db: Session, id_viaje: int) -> Viaje:
+def cancelar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = None) -> Viaje:
+    ventas = ventas or _ventas
     viaje = obtener_viaje(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.PROGRAMADO, "cancelar")
-    # TODO(central de tiquetes): avisar a Ventas para cancelar los tiquetes
-    # vendidos y que Pagos haga los reembolsos.
     viaje.cancelar()
+    ventas.cancelar_tiquetes_del_viaje(db, id_viaje)  # misma transacción
     confirmar(db)
+    ventas.despues_de_cancelar_viaje(db, id_viaje)  # reembolsos, ya confirmado
     db.refresh(viaje)
     return viaje
 
