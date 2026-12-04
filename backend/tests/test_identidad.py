@@ -6,19 +6,16 @@ prueba y un servicio de notificaciones falso para leer el correo de recuperació
 """
 
 import re
-from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core import security
 from app.core.config import settings
-from app.core.database import Base, get_db
 from app.enums import EstadoUsuario, Rol
 from app.externos.notificaciones import NotificacionesConsola, get_notificaciones
 from app.main import app
@@ -36,27 +33,9 @@ def notificaciones() -> NotificacionesConsola:
 
 
 @pytest.fixture
-def sesion(monkeypatch: pytest.MonkeyPatch) -> Generator[sessionmaker, None, None]:
-    monkeypatch.setattr(settings, "secret_key", "clave-solo-para-pruebas-1234567890")
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(sesion: sessionmaker, notificaciones: NotificacionesConsola) -> Generator[TestClient, None, None]:
-    def db_prueba() -> Generator[Session, None, None]:
-        db = sesion()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = db_prueba
+def client(cliente_bd: TestClient, notificaciones: NotificacionesConsola) -> TestClient:
     app.dependency_overrides[get_notificaciones] = lambda: notificaciones
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    return cliente_bd
 
 
 # ---------- Ayudas ----------

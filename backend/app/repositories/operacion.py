@@ -17,8 +17,8 @@ from app.models.operacion import (
     Conductor,
     Ruta,
     Viaje,
-    a_utc,
 )
+from app.core.tiempo import a_utc
 
 
 def guardar(db: Session, entidad: object) -> None:

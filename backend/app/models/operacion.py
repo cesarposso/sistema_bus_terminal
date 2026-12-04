@@ -13,8 +13,7 @@ Todas las llaves de este archivo son FK reales porque las tablas son del mismo
 dominio. La única REF es ``Viaje.id_admin_creador`` (el usuario vive en Identidad).
 """
 
-import enum
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -22,7 +21,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    Enum,
     ForeignKey,
     Integer,
     Numeric,
@@ -32,7 +30,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.restricciones import positivo, valor_de_enum
+from app.core.tiempo import a_utc
+from app.models.restricciones import columna_enum as _enum, positivo, valor_de_enum
 from app.enums import (
     CategoriaLicencia,
     EstadoBus,
@@ -43,28 +42,8 @@ from app.enums import (
 )
 
 
-def ahora_utc() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def a_utc(momento: datetime) -> datetime:
-    """Devuelve la fecha en UTC con zona horaria.
-
-    SQLite (la base de las pruebas) devuelve las fechas SIN zona horaria; como
-    siempre guardamos en UTC, a una fecha sin zona se le pone UTC.
-    """
-    if momento.tzinfo is None:
-        return momento.replace(tzinfo=timezone.utc)
-    return momento.astimezone(timezone.utc)
-
-
 # Estados en los que un viaje "ocupa" al bus y al conductor.
 ESTADOS_QUE_OCUPAN = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
-
-
-def _enum(tipo: type[enum.Enum]) -> Enum:
-    # Igual que en Pagos: VARCHAR; el CHECK de valores va en __table_args__.
-    return Enum(tipo, native_enum=False, length=20, validate_strings=True)
 
 
 # ----------------------------------------------------------------------- tablas

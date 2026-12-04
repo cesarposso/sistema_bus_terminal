@@ -33,7 +33,8 @@ from app.core.exceptions import (
 )
 from app.core.security import contrasena_hash, crear_token_acceso, verificar_contrasena
 from app.externos.notificaciones import ServicioNotificaciones
-from app.models.identidad import EstadoUsuario, Rol, TokenRecuperacion, Usuario, a_utc
+from app.core.tiempo import a_utc
+from app.models.identidad import EstadoUsuario, Rol, TokenRecuperacion, Usuario
 from app.repositories import identidad as repo
 from app.schemas.identidad import UsuarioActualizarPerfil, UsuarioRegistrar
 

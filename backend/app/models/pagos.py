@@ -9,25 +9,16 @@
 llave foránea física para que el dominio se pueda separar como microservicio.
 """
 
-import enum
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.enums import EstadoPago, EstadoReembolso, MetodoPago
-from app.models.restricciones import positivo, valor_de_enum
-
-
-def ahora_utc() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _enum(tipo: type[enum.Enum]) -> Enum:
-    # native_enum=False -> se guarda como VARCHAR; el CHECK va aparte en __table_args__.
-    return Enum(tipo, native_enum=False, length=20, validate_strings=True)
+from app.core.tiempo import ahora_utc
+from app.models.restricciones import columna_enum as _enum, positivo, valor_de_enum
 
 
 # Un pago "activo" es uno que está en la pasarela (PENDIENTE) o ya cobró (APROBADO).

@@ -26,7 +26,6 @@ from tests.test_pagos import (  # noqa: F401 - fixtures de Pagos
     pagar,
     pasarela,
     reembolsar,
-    sesion,
     ventas,
 )
 

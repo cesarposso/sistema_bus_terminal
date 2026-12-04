@@ -79,3 +79,42 @@ def test_usuario_autenticado_es_inmutable() -> None:
     assert usuario.es_administrador()
     with pytest.raises(AttributeError):
         usuario.rol = Rol.CLIENTE  # type: ignore[misc]
+
+
+# ------------------------------------------- primitivas en un solo lugar
+
+@pytest.mark.parametrize(
+    ("patron", "donde"),
+    [
+        (r"^def ahora_utc\(", "core/tiempo.py"),
+        (r"^def a_utc\(", "core/tiempo.py"),
+        (r"^def (_enum|columna_enum)\(", "models/restricciones.py"),
+        (r"^Dinero = ", "schemas/base.py"),
+        (r"^FechaHoraUtc = ", "schemas/base.py"),
+    ],
+)
+def test_cada_primitiva_se_define_una_sola_vez(patron: str, donde: str) -> None:
+    encontrados = [
+        archivo.relative_to(APP).as_posix()
+        for archivo in APP.rglob("*.py")
+        if "__pycache__" not in archivo.parts and re.search(patron, archivo.read_text(encoding="utf-8"), re.M)
+    ]
+    assert encontrados == [donde]
+
+
+def test_fechas_de_identidad_salen_en_utc_con_zona(cliente_bd) -> None:
+    """Antes ``fechaRegistro`` salía sin zona (SQLite) y el navegador la leía como hora local."""
+    from tests.test_identidad import cabecera, registrar
+
+    registrar(cliente_bd)
+    fecha = cliente_bd.get("/api/v1/usuarios/me", headers=cabecera(cliente_bd)).json()["fechaRegistro"]
+    assert fecha.endswith("Z")
+
+
+def test_nombres_largos_como_en_conductores(cliente_bd) -> None:
+    from tests.test_identidad import registrar
+
+    largo = "Ana " + "María " * 12  # ~76 letras: antes el límite era 30
+    r = registrar(cliente_bd, nombres=largo.strip(), apellidos="De la Torre " * 6, telefono="+57 300 123 4567")
+    assert r.status_code == 201, r.text
+    assert registrar(cliente_bd, correo="x@y.co", numeroDocumento="777777", nombres="A" * 81).status_code == 422

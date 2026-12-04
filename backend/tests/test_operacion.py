@@ -4,18 +4,14 @@ Igual que en Pagos: cada prueba usa una base SQLite en memoria nueva, así que
 no toca la base real ni dependen unas de otras.
 """
 
-from collections.abc import Generator
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401 - registra los modelos
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.core.dependencies import UsuarioAutenticado, requiere_admin, usuario_opcional
 from app.main import app
 from app.enums import EstadoViaje, Rol
@@ -28,27 +24,13 @@ ID_ADMIN = 7  # administrador simulado que "inicia sesión" en estas pruebas
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    SesionPrueba = sessionmaker(bind=engine, autoflush=False)
-
-    def db_prueba() -> Generator[Session, None, None]:
-        db = SesionPrueba()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = db_prueba
+def client(cliente_bd) -> TestClient:
     # Estas pruebas son de reglas de negocio, no de permisos: se simula un admin.
     # Los permisos reales (401/403) se prueban al final y en test_identidad.py.
     admin = UsuarioAutenticado(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
     app.dependency_overrides[requiere_admin] = lambda: admin
     app.dependency_overrides[usuario_opcional] = lambda: admin  # consultas que muestran más al admin
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-    engine.dispose()
+    return cliente_bd
 
 
 # --------------------------------------------------------------- ayudantes

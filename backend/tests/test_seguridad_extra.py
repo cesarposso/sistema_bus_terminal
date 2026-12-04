@@ -33,7 +33,6 @@ from tests.test_identidad import (  # noqa: F401 - fixtures compartidas
     login,
     notificaciones,
     registrar,
-    sesion,
     token_del_correo,
 )
 

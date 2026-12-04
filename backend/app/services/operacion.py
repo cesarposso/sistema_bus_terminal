@@ -44,6 +44,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from app.core.tiempo import a_utc, ahora_utc
 from app.enums import CategoriaLicencia, EstadoBus, EstadoConductor, EstadoViaje
 from app.models.operacion import (
     Bus,
@@ -52,8 +53,6 @@ from app.models.operacion import (
     Ruta,
     Silla,
     Viaje,
-    a_utc,
-    ahora_utc,
 )
 from app.core.database import confirmar
 from app.core.exceptions import NoEncontradoError, ReglaNegocioError

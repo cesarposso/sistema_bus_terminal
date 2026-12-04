@@ -1,4 +1,4 @@
-"""Restricciones CHECK reutilizables para los modelos.
+"""Piezas reutilizables de los modelos: columnas enum y restricciones CHECK.
 
 La API ya valida con Pydantic (``gt=0``, enums), pero la base de datos es la
 última línea de defensa: si alguien inserta desde pgAdmin, un script o un bug
@@ -10,7 +10,15 @@ Los nombres (``ck_<tabla>_<columna>...``) son fijos porque la migración
 
 import enum
 
-from sqlalchemy import CheckConstraint
+from sqlalchemy import CheckConstraint, Enum
+
+
+def columna_enum(tipo: type[enum.Enum]) -> Enum:
+    """Enum guardado como VARCHAR(20) (``native_enum=False``), igual en todos los dominios.
+
+    El CHECK de valores permitidos va aparte, con ``valor_de_enum`` en ``__table_args__``.
+    """
+    return Enum(tipo, native_enum=False, length=20, validate_strings=True)
 
 
 def valor_de_enum(tabla: str, columna: str, tipo: type[enum.Enum]) -> CheckConstraint:

@@ -36,6 +36,18 @@ Solo Identidad toca la tabla `usuarios`; los demás dominios guardan el id
 (REF sin FK, como dice el MER) y, si necesitan nombre o correo, se lo piden a
 `services.identidad.obtener_usuario(db, id)`.
 
+## Piezas compartidas (una sola definición)
+
+| Pieza | Dónde | Para qué |
+|-------|-------|----------|
+| `ahora_utc()`, `a_utc()` | `app/core/tiempo.py` | Fechas siempre en UTC con zona |
+| `columna_enum()`, `valor_de_enum()`, `positivo()` | `app/models/restricciones.py` | Enums como VARCHAR(20) + CHECK |
+| `Dinero`, `FechaHoraUtc`, `BaseSchema` | `app/schemas/base.py` | Decimal exacto en Python y número en JSON; fechas que salen con "Z" |
+| Base de prueba (`sesion`, `cliente_bd`) | `tests/conftest.py` | SQLite en memoria nueva en cada prueba |
+
+Hay una prueba que falla si alguna de estas se vuelve a copiar en un dominio.
+Todas las fechas de respuesta usan `FechaHoraUtc` (Identidad, Operación y Pagos).
+
 ## Transacciones
 
 Ver [TRANSACCIONES.md](TRANSACCIONES.md): repositorios con `flush()`, servicios

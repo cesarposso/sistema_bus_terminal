@@ -1,10 +1,9 @@
 import re
-from datetime import datetime
 
 from pydantic import EmailStr, Field, field_validator
 
 from app.enums import EstadoUsuario, Rol, TipoDocumento
-from app.schemas.base import BaseSchema
+from app.schemas.base import BaseSchema, FechaHoraUtc
 
 
 def _validar_contrasena(v: str) -> str:
@@ -42,10 +41,10 @@ def _validar_telefono(v: str) -> str:
 class UsuarioRegistrar(BaseSchema):
     tipo_documento: TipoDocumento
     numero_documento: str = Field(min_length=5, max_length=30)
-    nombres: str = Field(min_length=2, max_length=30)
-    apellidos: str = Field(min_length=2, max_length=30)
-    correo: EmailStr = Field(max_length=50)
-    telefono: str = Field(min_length=7, max_length=15)
+    nombres: str = Field(min_length=2, max_length=80)
+    apellidos: str = Field(min_length=2, max_length=80)
+    correo: EmailStr = Field(max_length=254)
+    telefono: str = Field(min_length=7, max_length=20)
     contrasena: str = Field(min_length=8, max_length=128)
 
     @field_validator("numero_documento")
@@ -72,9 +71,9 @@ class UsuarioIniciarSesion(BaseSchema):
 
 
 class UsuarioActualizarPerfil(BaseSchema):
-    nombres: str = Field(min_length=2, max_length=30)
-    apellidos: str = Field(min_length=2, max_length=30)
-    telefono: str = Field(min_length=7, max_length=15)
+    nombres: str = Field(min_length=2, max_length=80)
+    apellidos: str = Field(min_length=2, max_length=80)
+    telefono: str = Field(min_length=7, max_length=20)
 
     _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
     _telefono = field_validator("telefono")(_validar_telefono)
@@ -94,7 +93,7 @@ class UsuarioRespuesta(BaseSchema):
     telefono: str
     rol: Rol
     estado: EstadoUsuario
-    fecha_registro: datetime
+    fecha_registro: FechaHoraUtc
 
 
 class TokenAcceso(BaseSchema):

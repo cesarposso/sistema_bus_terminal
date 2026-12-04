@@ -8,19 +8,15 @@ Los usuarios y tokens son reales: así se prueba de verdad que cada cliente
 solo ve sus pagos (IDOR) y que sin sesión no se puede pagar.
 """
 
-from collections.abc import Generator
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core.config import settings
-from app.core.database import Base, get_db
 from app.core.security import crear_token_acceso
 from app.enums import EstadoPago, MetodoPago, Rol, TipoDocumento
 from app.externos.notificaciones import NotificacionesConsola
@@ -90,28 +86,10 @@ def ventas() -> ComprasFalsas:
 
 
 @pytest.fixture
-def sesion(monkeypatch: pytest.MonkeyPatch) -> Generator[sessionmaker, None, None]:
-    monkeypatch.setattr(settings, "secret_key", "clave-solo-para-pruebas-1234567890")
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(sesion, pasarela, ventas) -> Generator[TestClient, None, None]:
-    def db_prueba() -> Generator[Session, None, None]:
-        db = sesion()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = db_prueba
+def client(cliente_bd, pasarela, ventas) -> TestClient:
     app.dependency_overrides[get_pasarela] = lambda: pasarela
     app.dependency_overrides[get_consulta_compras] = lambda: ventas
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    return cliente_bd
 
 
 def _crear_usuario(sesion: sessionmaker, documento: str, rol: Rol = Rol.CLIENTE) -> dict[str, str]:
@@ -174,6 +152,7 @@ def test_pago_aprobado_responde_camelcase(client, ana, ventas):
     assert body["codigoAutorizacion"] == "AUT123"
     assert body["reembolsos"] == []
     assert "id_pago" not in body
+    assert body["fechaHora"].endswith("Z")  # UTC con zona, igual que Operación
 
 
 def test_el_valor_sale_de_la_compra_no_del_cliente(client, ana, ventas, pasarela):

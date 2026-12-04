@@ -4,33 +4,18 @@ Las columnas usan snake_case, igual que el resto de tablas del proyecto
 (``id_ciudad``, ``id_pago``...). El JSON sale en camelCase gracias a ``BaseSchema``.
 """
 
-import enum
-from datetime import datetime, timezone
+from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.enums import EstadoUsuario, Rol, TipoDocumento
-from app.models.restricciones import valor_de_enum
+from app.core.tiempo import ahora_utc
+from app.models.restricciones import columna_enum as _enum, valor_de_enum
 
 # Se re-exportan para no romper imports como ``from app.models.identidad import Rol``.
-__all__ = ["EstadoUsuario", "Rol", "TokenRecuperacion", "Usuario", "a_utc", "ahora_utc"]
-
-
-def ahora_utc() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def a_utc(momento: datetime) -> datetime:
-    """SQLite (la base de las pruebas) devuelve fechas sin zona horaria; se asume UTC."""
-    if momento.tzinfo is None:
-        return momento.replace(tzinfo=timezone.utc)
-    return momento.astimezone(timezone.utc)
-
-
-def _enum(tipo: type[enum.Enum]) -> Enum:
-    return Enum(tipo, native_enum=False, length=20, validate_strings=True)
+__all__ = ["EstadoUsuario", "Rol", "TokenRecuperacion", "Usuario"]
 
 
 class Usuario(Base):
@@ -44,10 +29,11 @@ class Usuario(Base):
     id_usuario: Mapped[int] = mapped_column(Integer, primary_key=True)
     tipo_documento: Mapped[TipoDocumento] = mapped_column(_enum(TipoDocumento), nullable=False)
     numero_documento: Mapped[str] = mapped_column(String(30), nullable=False, unique=True)
-    nombres: Mapped[str] = mapped_column(String(30), nullable=False)
-    apellidos: Mapped[str] = mapped_column(String(30), nullable=False)
-    correo: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    telefono: Mapped[str] = mapped_column(String(15), nullable=False)
+    # Mismo tamaño que en conductores (80/80/20). 254 es el máximo de un correo (RFC 5321).
+    nombres: Mapped[str] = mapped_column(String(80), nullable=False)
+    apellidos: Mapped[str] = mapped_column(String(80), nullable=False)
+    correo: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)
+    telefono: Mapped[str] = mapped_column(String(20), nullable=False)
     rol: Mapped[Rol] = mapped_column(_enum(Rol), nullable=False, default=Rol.CLIENTE)
     estado: Mapped[EstadoUsuario] = mapped_column(
         _enum(EstadoUsuario), nullable=False, default=EstadoUsuario.ACTIVO
