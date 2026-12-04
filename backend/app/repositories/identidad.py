@@ -1,19 +1,21 @@
+"""Acceso a datos del dominio Identidad.
+
+Regla de la Unidad de Trabajo (igual que Operación y Pagos): el repositorio
+NUNCA hace ``commit()``. Solo ``flush()`` (manda los cambios a la base dentro
+de la transacción abierta y asigna ids). Quien confirma o deshace es el
+servicio, porque es el único que sabe dónde termina la operación completa.
+"""
+
 from datetime import datetime
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.identidad import TokenRecuperacion, Usuario
 
 
-def _confirmar(db: Session, obj):
-    try:
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        raise
-    db.refresh(obj)
+def _enviar(db: Session, obj):
+    db.flush()
     return obj
 
 
@@ -37,10 +39,10 @@ class UsuarioRepositorio:
 
     def create(self, usuario: Usuario) -> Usuario:
         self.db.add(usuario)
-        return _confirmar(self.db, usuario)
+        return _enviar(self.db, usuario)
 
     def save(self, usuario: Usuario) -> Usuario:
-        return _confirmar(self.db, usuario)
+        return _enviar(self.db, usuario)
 
 
 class TokenRecuperacionRepositorio:
@@ -54,7 +56,7 @@ class TokenRecuperacionRepositorio:
             fecha_expiracion=fecha_expiracion,
         )
         self.db.add(registro)
-        return _confirmar(self.db, registro)
+        return _enviar(self.db, registro)
 
     def get_by_hash(self, token_hash: str) -> TokenRecuperacion | None:
         return self.db.scalar(
@@ -66,17 +68,16 @@ class TokenRecuperacionRepositorio:
 
         Devuelve el registro si esta llamada fue la que lo consumió; ``None`` si
         no existe o si ya se había usado.
+
+        No confirma: en PostgreSQL el UPDATE deja la fila bloqueada hasta que el
+        servicio haga commit (o rollback), así otra petición con el mismo token
+        espera y luego ve ``usado = true``.
         """
         resultado = self.db.execute(
             update(TokenRecuperacion)
             .where(TokenRecuperacion.token_hash == token_hash, TokenRecuperacion.usado.is_(False))
             .values(usado=True)
         )
-        try:
-            self.db.commit()
-        except SQLAlchemyError:
-            self.db.rollback()
-            raise
         if resultado.rowcount != 1:
             return None
         return self.get_by_hash(token_hash)
@@ -90,4 +91,4 @@ class TokenRecuperacionRepositorio:
         )
 
     def save(self, registro: TokenRecuperacion) -> TokenRecuperacion:
-        return _confirmar(self.db, registro)
+        return _enviar(self.db, registro)

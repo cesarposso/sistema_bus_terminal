@@ -1,8 +1,18 @@
+"""Reglas de negocio del dominio Identidad.
+
+Unidad de trabajo: los repositorios solo hacen ``flush()``; los métodos
+públicos de estos servicios terminan con ``confirmar(db)`` (commit, o rollback
+si falla). Así una operación de varios pasos (por ejemplo, gastar el token y
+cambiar la contraseña) se guarda completa o no se guarda.
+"""
+
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
+
+from app.core.database import confirmar
 
 from app.core.security import contrasena_hash, verificar_contrasena
 from app.externos.notificaciones import ServicioNotificaciones
@@ -67,11 +77,13 @@ class UsuarioService:
             estado=EstadoUsuario.ACTIVO,
         )
         try:
-            return self.repo.create(usuario)
+            self.repo.create(usuario)
+            confirmar(self.repo.db)
         except IntegrityError as error:
             # Dos registros iguales al mismo tiempo: ambos pasan las validaciones
             # de arriba, pero la base (índices únicos) solo deja guardar uno.
             raise UsuarioDuplicadoError("El correo o el documento ya está registrado") from error
+        return usuario
 
     def iniciar_sesion(self, correo: str, contrasena: str) -> Usuario:
         usuario = self.repo.get_by_correo(correo)
@@ -97,7 +109,9 @@ class UsuarioService:
         usuario.nombres = datos.nombres
         usuario.apellidos = datos.apellidos
         usuario.telefono = datos.telefono
-        return self.repo.save(usuario)
+        self.repo.save(usuario)
+        confirmar(self.repo.db)
+        return usuario
 
     def cambiar_estado(self, id_usuario: int, estado: EstadoUsuario, id_admin: int) -> Usuario:
         if id_usuario == id_admin:
@@ -111,9 +125,18 @@ class UsuarioService:
         usuario.estado = estado
         if estado != EstadoUsuario.ACTIVO:
             usuario.revocar_sesiones()
-        return self.repo.save(usuario)
+        self.repo.save(usuario)
+        confirmar(self.repo.db)
+        return usuario
 
     def cambiar_contrasena(self, id_usuario: int, nueva_contrasena: str) -> Usuario:
+        usuario = self.preparar_cambio_de_contrasena(id_usuario, nueva_contrasena)
+        confirmar(self.repo.db)
+        return usuario
+
+    def preparar_cambio_de_contrasena(self, id_usuario: int, nueva_contrasena: str) -> Usuario:
+        """Cambia la contraseña SIN confirmar: lo usa quien la hace parte de algo
+        más grande (``RecuperacionService.restablecer``)."""
         usuario = self.obtener(id_usuario)
         usuario.contrasena_hash = contrasena_hash(nueva_contrasena)
         usuario.revocar_sesiones()  # un token robado antes del cambio ya no sirve
@@ -122,6 +145,7 @@ class UsuarioService:
     def cerrar_sesion(self, usuario: Usuario) -> None:
         usuario.revocar_sesiones()
         self.repo.save(usuario)
+        confirmar(self.repo.db)
 
 
 class TokenRecuperacionService:
@@ -175,9 +199,21 @@ class RecuperacionService:
         if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
             return
         token = self.tokens.generar(usuario)
+        # Primero se confirma y DESPUÉS se envía el correo: así el envío (lento,
+        # externo) no deja abierta la transacción, y nunca sale un enlace con
+        # un token que no quedó guardado.
+        confirmar(self.usuarios.repo.db)
         # TODO: cuando exista el frontend, usar la URL real de la pantalla de restablecer
         self.notificaciones.enviar_recuperacion(usuario.correo, f"/restablecer?token={token}")
 
     def restablecer(self, token: str, nueva_contrasena: str) -> None:
-        id_usuario = self.tokens.consumir(token)
-        self.usuarios.cambiar_contrasena(id_usuario, nueva_contrasena)
+        """Gastar el token y cambiar la contraseña es UNA sola transacción: si el
+        cambio falla, el token no queda quemado y se puede volver a usar."""
+        db = self.usuarios.repo.db
+        try:
+            id_usuario = self.tokens.consumir(token)
+            self.usuarios.preparar_cambio_de_contrasena(id_usuario, nueva_contrasena)
+        except Exception:
+            db.rollback()
+            raise
+        confirmar(db)

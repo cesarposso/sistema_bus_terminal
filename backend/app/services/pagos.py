@@ -17,6 +17,19 @@ Reglas de seguridad (auditoría de diciembre):
    ``uq_pagos_compra_activa`` (un solo pago PENDIENTE/APROBADO por compra).
 10. Contra reembolsar más del 100 % con peticiones simultáneas: el pago se
     bloquea con ``SELECT ... FOR UPDATE`` mientras se revisa el saldo.
+
+Transacciones (unidad de trabajo):
+11. NUNCA se llama a la pasarela con una transacción abierta. Cada cobro o
+    reembolso se hace en tres pasos:
+    a) transacción 1: se valida y se guarda el registro PENDIENTE -> commit.
+       (El PENDIENTE ya "aparta" la compra o el saldo: nadie más puede cobrar
+       la misma compra ni reembolsar ese dinero mientras tanto.)
+    b) llamada a la pasarela, sin tocar la base.
+    c) transacción 2 (corta): se vuelve a leer el registro, se guarda el
+       resultado -> commit.
+    Si (c) falla, el registro queda PENDIENTE y en el log queda la referencia
+    de la pasarela para conciliarlo a mano (o con el webhook de la pasarela
+    real). Nunca se pierde la huella de un cobro que sí se hizo.
 """
 
 import logging
@@ -24,11 +37,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.database import confirmar
+
 from app.enums import EstadoPago, EstadoReembolso, MetodoPago
-from app.externos.pasarela_pago import PasarelaPago
+from app.externos.pasarela_pago import PasarelaPago, RespuestaPasarela
 from app.models.identidad import Usuario
 from app.models.pagos import Pago, Reembolso
 from app.repositories import pagos as repo
@@ -107,34 +122,63 @@ def procesar_pago(
         metodo=datos.metodo,
         estado=EstadoPago.PENDIENTE,
     )
-    # Se guarda PENDIENTE antes de llamar a la pasarela: si llega otro cobro de la
-    # misma compra al mismo tiempo, el índice único lo rechaza y no se cobra dos veces.
+    # (a) Se guarda y CONFIRMA el PENDIENTE antes de llamar a la pasarela: si llega
+    # otro cobro de la misma compra al mismo tiempo, el índice único lo rechaza.
     try:
         repo.guardar(db, pago)
-        db.commit()
+        id_pago, valor, metodo = pago.id_pago, Decimal(pago.valor), MetodoPago(pago.metodo)
+        confirmar(db)
     except IntegrityError as error:
-        db.rollback()
         raise ReglaNegocioError(
             f"La compra {compra.id_compra} ya tiene un pago aprobado o en proceso"
         ) from error
 
-    _cobrar_en_pasarela(pasarela, pago)
-    db.commit()
-    db.refresh(pago)
-    return pago
+    # (b) Pasarela, sin transacción abierta (solo se usan variables locales).
+    respuesta = _cobrar_en_pasarela(pasarela, id_pago, valor, metodo)
+
+    # (c) Transacción corta para guardar el resultado.
+    def aplicar() -> Pago:
+        pago_actual = repo.obtener_pago_para_actualizar(db, id_pago)
+        if respuesta.aprobada and respuesta.referencia:
+            pago_actual.confirmar(respuesta.referencia, respuesta.codigo_autorizacion)
+        else:
+            pago_actual.rechazar(respuesta.motivo_rechazo or "Rechazado por la pasarela")
+        return pago_actual
+
+    return _guardar_resultado(db, aplicar, f"pago {id_pago}", respuesta)
 
 
-def _cobrar_en_pasarela(pasarela: PasarelaPago, pago: Pago) -> None:
+def _cobrar_en_pasarela(
+    pasarela: PasarelaPago, id_pago: int, valor: Decimal, metodo: MetodoPago
+) -> RespuestaPasarela:
     try:
-        respuesta = pasarela.cobrar(pago.valor, MetodoPago(pago.metodo), referencia_interna=f"PAGO-{pago.id_pago}")
+        return pasarela.cobrar(valor, metodo, referencia_interna=f"PAGO-{id_pago}")
     except Exception:  # la pasarela es externa: cualquier error se trata como rechazo
-        logger.exception("Error comunicando con la pasarela para el pago %s", pago.id_pago)
-        pago.rechazar("Error de comunicación con la pasarela")
-        return
-    if respuesta.aprobada and respuesta.referencia:
-        pago.confirmar(respuesta.referencia, respuesta.codigo_autorizacion)
-    else:
-        pago.rechazar(respuesta.motivo_rechazo or "Rechazado por la pasarela")
+        logger.exception("Error comunicando con la pasarela para el pago %s", id_pago)
+        return RespuestaPasarela(aprobada=False, motivo_rechazo="Error de comunicación con la pasarela")
+
+
+def _guardar_resultado(db: Session, aplicar, que: str, respuesta: RespuestaPasarela):
+    """Paso (c): guarda lo que respondió la pasarela en una transacción corta.
+
+    Si la base falla aquí, la pasarela YA respondió (quizá cobró). El registro
+    queda PENDIENTE (sigue apartando la compra o el saldo) y se deja la
+    referencia en el log para conciliar; al cliente se le responde 503.
+    """
+    try:
+        resultado = aplicar()
+        confirmar(db)
+    except SQLAlchemyError as error:
+        logger.critical(
+            "CONCILIAR: la pasarela respondió para el %s (aprobada=%s, referencia=%s) "
+            "pero no se pudo guardar el resultado; quedó PENDIENTE",
+            que, respuesta.aprobada, respuesta.referencia,
+        )
+        raise ServicioNoDisponibleError(
+            "La operación quedó en verificación. Consulta su estado en unos minutos"
+        ) from error
+    db.refresh(resultado)
+    return resultado
 
 
 def _puede_ver(pago: Pago, usuario: Usuario) -> bool:
@@ -179,16 +223,16 @@ def solicitar_reembolso(
 
     reembolso = Reembolso(id_pago=pago.id_pago, id_cancelacion=id_cancelacion, valor=valor)
     pago.reembolsos.append(reembolso)
+    # (a) El reembolso PENDIENTE ya descuenta del saldo: se confirma y se suelta
+    # el bloqueo del pago antes de ir a la pasarela.
     try:
         repo.guardar(db, reembolso)
+        datos = (reembolso.id_reembolso, pago.referencia_pasarela or "", Decimal(valor))
+        confirmar(db)
     except IntegrityError as error:  # otra petición registró la misma cancelación
-        db.rollback()
         raise ReglaNegocioError(f"La cancelación {id_cancelacion} ya tiene un reembolso") from error
-    _enviar_a_pasarela(pasarela, pago, reembolso)
 
-    db.commit()
-    db.refresh(reembolso)
-    return reembolso
+    return _reembolsar_y_guardar(db, pasarela, *datos)
 
 
 def reintentar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int) -> Reembolso:
@@ -204,11 +248,10 @@ def reintentar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int)
     if reembolso.valor > saldo_sin_este:
         raise ReglaNegocioError(f"El valor supera el saldo reembolsable ({saldo_sin_este})")
 
-    reembolso.estado = EstadoReembolso.PENDIENTE
-    _enviar_a_pasarela(pasarela, pago, reembolso)
-    db.commit()
-    db.refresh(reembolso)
-    return reembolso
+    reembolso.estado = EstadoReembolso.PENDIENTE  # vuelve a apartar el saldo
+    datos = (reembolso.id_reembolso, pago.referencia_pasarela or "", Decimal(reembolso.valor))
+    confirmar(db)
+    return _reembolsar_y_guardar(db, pasarela, *datos)
 
 
 def obtener_reembolso(db: Session, id_reembolso: int, usuario: Usuario) -> Reembolso:
@@ -218,14 +261,23 @@ def obtener_reembolso(db: Session, id_reembolso: int, usuario: Usuario) -> Reemb
     return reembolso
 
 
-def _enviar_a_pasarela(pasarela: PasarelaPago, pago: Pago, reembolso: Reembolso) -> None:
+def _reembolsar_y_guardar(
+    db: Session, pasarela: PasarelaPago, id_reembolso: int, referencia_pago: str, valor: Decimal
+) -> Reembolso:
+    # (b) Pasarela, sin transacción abierta.
     try:
-        respuesta = pasarela.reembolsar(pago.referencia_pasarela or "", Decimal(reembolso.valor))
+        respuesta = pasarela.reembolsar(referencia_pago, valor)
     except Exception:
-        logger.exception("Error comunicando con la pasarela para el reembolso %s", reembolso.id_reembolso)
-        reembolso.marcar_fallido("Error de comunicación con la pasarela")
-        return
-    if respuesta.aprobada and respuesta.referencia:
-        reembolso.marcar_procesado(respuesta.referencia)
-    else:
-        reembolso.marcar_fallido(respuesta.motivo_rechazo or "Rechazado por la pasarela")
+        logger.exception("Error comunicando con la pasarela para el reembolso %s", id_reembolso)
+        respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="Error de comunicación con la pasarela")
+
+    # (c) Transacción corta para guardar el resultado.
+    def aplicar() -> Reembolso:
+        reembolso = repo.obtener_reembolso(db, id_reembolso)
+        if respuesta.aprobada and respuesta.referencia:
+            reembolso.marcar_procesado(respuesta.referencia)
+        else:
+            reembolso.marcar_fallido(respuesta.motivo_rechazo or "Rechazado por la pasarela")
+        return reembolso
+
+    return _guardar_resultado(db, aplicar, f"reembolso {id_reembolso}", respuesta)

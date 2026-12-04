@@ -31,6 +31,18 @@ engine = create_engine(settings.database_url, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
+def confirmar(db: Session) -> None:
+    """Cierra la unidad de trabajo: commit, o rollback si la base lo rechaza.
+
+    Solo los SERVICIOS la llaman; los repositorios hacen ``flush()`` y nada más.
+    """
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
