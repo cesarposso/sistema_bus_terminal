@@ -1,8 +1,14 @@
 """Configuración común de pytest."""
 
-import pytest
+import os
 
-from app.core.limitador import limitador
+# Modo de pruebas explícito: deja cargar la configuración sin SECRET_KEY real
+# (cada prueba pone su propia clave). Debe ir ANTES de importar la app.
+os.environ["ENTORNO"] = "pruebas"
+
+import pytest  # noqa: E402
+
+from app.core.limitador import limitador  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

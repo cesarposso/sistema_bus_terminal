@@ -35,6 +35,15 @@ class TokenRecuperacionInvalidoError(UsuarioError):
     pass
 
 
+class PermisoDenegadoError(UsuarioError):
+    """La acción no está permitida para quien la pide (-> HTTP 403)."""
+
+
+# Un solo mensaje para correo inexistente, contraseña mala o cuenta bloqueada:
+# así nadie puede averiguar qué cuentas existen ni cuáles están bloqueadas.
+MENSAJE_CREDENCIALES = "Credenciales inválidas"
+
+
 class UsuarioService:
     def __init__(self, repo: UsuarioRepositorio):
         self.repo = repo
@@ -68,9 +77,9 @@ class UsuarioService:
         usuario = self.repo.get_by_correo(correo)
         # Mismo mensaje para correo inexistente o contraseña incorrecta
         if usuario is None or not verificar_contrasena(contrasena, usuario.contrasena_hash):
-            raise CredencialesInvalidasError("Credenciales inválidas")
+            raise CredencialesInvalidasError(MENSAJE_CREDENCIALES)
         if usuario.estado != EstadoUsuario.ACTIVO:
-            raise UsuarioInactivoError("La cuenta no está activa")
+            raise UsuarioInactivoError(MENSAJE_CREDENCIALES)
         return usuario
 
     def obtener(self, id_usuario: int) -> Usuario:
@@ -95,13 +104,24 @@ class UsuarioService:
             # Evita que el único administrador se bloquee a sí mismo
             raise UsuarioError("No puedes cambiar el estado de tu propia cuenta")
         usuario = self.obtener(id_usuario)
+        if usuario.es_administrador():
+            # Un administrador no puede bloquear a otro (ni sacarlo del sistema).
+            # Si de verdad hay que hacerlo, se hace a mano en la base de datos.
+            raise PermisoDenegadoError("No se puede cambiar el estado de otro administrador")
         usuario.estado = estado
+        if estado != EstadoUsuario.ACTIVO:
+            usuario.revocar_sesiones()
         return self.repo.save(usuario)
 
     def cambiar_contrasena(self, id_usuario: int, nueva_contrasena: str) -> Usuario:
         usuario = self.obtener(id_usuario)
         usuario.contrasena_hash = contrasena_hash(nueva_contrasena)
+        usuario.revocar_sesiones()  # un token robado antes del cambio ya no sirve
         return self.repo.save(usuario)
+
+    def cerrar_sesion(self, usuario: Usuario) -> None:
+        usuario.revocar_sesiones()
+        self.repo.save(usuario)
 
 
 class TokenRecuperacionService:

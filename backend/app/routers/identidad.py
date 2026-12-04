@@ -29,6 +29,7 @@ from app.schemas.identidad import (
 from app.services.auth_service import AuthService
 from app.services.identidad import (
     CredencialesInvalidasError,
+    PermisoDenegadoError,
     RecuperacionService,
     TokenRecuperacionInvalidoError,
     TokenRecuperacionService,
@@ -115,8 +116,16 @@ def login_formulario(
 
 
 @router.post("/logout", response_model=Mensaje)
-def logout(usuario: Usuario = Depends(usuario_actual)):
-    # JWT sin estado: el cliente descarta el token y este expira solo.
+def logout(
+    usuario: Usuario = Depends(usuario_actual),
+    service: UsuarioService = Depends(get_usuario_service),
+):
+    """Cierra la sesión de verdad: el token deja de servir en el acto.
+
+    Se cierran TODAS las sesiones del usuario (todos sus dispositivos), porque
+    el JWT no se guarda en la base; lo que cambia es ``usuarios.token_version``.
+    """
+    service.cerrar_sesion(usuario)
     return Mensaje(mensaje="Sesión cerrada")
 
 
@@ -199,5 +208,7 @@ def cambiar_estado_usuario(
         return service.cambiar_estado(id_usuario, datos.estado, admin.id_usuario)
     except UsuarioNoEncontradoError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except PermisoDenegadoError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except UsuarioError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

@@ -56,11 +56,18 @@ class Usuario(Base):
         DateTime(timezone=True), nullable=False, default=ahora_utc
     )
     contrasena_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Va dentro de cada JWT ("ver"). Al cerrar sesión o cambiar la contraseña se
+    # suma 1 y todos los tokens emitidos antes dejan de servir (ver dependencies.py).
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     tokens_recuperacion: Mapped[list["TokenRecuperacion"]] = relationship(back_populates="usuario")
 
     def es_administrador(self) -> bool:
         return self.rol == Rol.ADMINISTRADOR
+
+    def revocar_sesiones(self) -> None:
+        """Invalida todos los JWT de este usuario (en todos sus dispositivos)."""
+        self.token_version = (self.token_version or 0) + 1
 
 
 # "Ana@x.com" y "ana@x.com" son el mismo correo: la base no deja registrar los dos

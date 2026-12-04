@@ -21,10 +21,14 @@ def _usuario_del_token(token: str, db: Session) -> Usuario | None:
     try:
         payload = decodificar_token_acceso(token)
         id_usuario = int(payload["sub"])
-    except (TokenInvalidoError, KeyError, ValueError):
+        version = int(payload["ver"])
+    except (TokenInvalidoError, KeyError, ValueError, TypeError):
         return None
     usuario = UsuarioRepositorio(db).get_by_id(id_usuario)
     if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
+        return None
+    if version != usuario.token_version:
+        # Token emitido antes de un logout o de un cambio de contraseña.
         return None
     return usuario
 

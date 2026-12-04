@@ -39,11 +39,12 @@ def _clave_secreta() -> str:
     return settings.secret_key
 
 
-def crear_token_acceso(id_usuario: int, rol: str) -> str:
+def crear_token_acceso(id_usuario: int, rol: str, version: int = 0) -> str:
     ahora = datetime.now(timezone.utc)
     payload = {
         "sub": str(id_usuario),
         "rol": rol,
+        "ver": version,  # debe coincidir con usuarios.token_version (revocación)
         "jti": str(uuid.uuid4()),
         "iat": ahora,
         "exp": ahora + timedelta(minutes=settings.minutos_token_acceso),

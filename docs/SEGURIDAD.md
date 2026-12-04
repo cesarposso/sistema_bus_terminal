@@ -40,6 +40,31 @@ en la rama `fix/seguridad-backend`. Pruebas: `cd backend && pytest` (116 pasan).
 9. Nombres y apellidos con números o símbolos (`<`, `>`, `;`...) responden 422.
 10. Regenerar tipos: `npm --prefix frontend run gen:api` con el backend encendido.
 
+## Segunda auditoría (rama `fix/seguridad-backend-2`)
+
+> Después de traer esta rama: **`alembic upgrade head`** (migración `b4d8f2a6c913`,
+> agrega `usuarios.token_version`) y revisar que `SECRET_KEY` en `backend/.env`
+> tenga al menos 32 caracteres. Pruebas: 137 pasan.
+
+| Severidad | Hallazgo | Corrección |
+|-----------|----------|------------|
+| Media | El enlace de recuperación (con token) salía en texto plano en la consola y `NotificacionesConsola.enviados` / `PasarelaSimulada._transacciones` crecían sin límite | La consola muestra `token=***`. Solo con `ENTORNO=desarrollo` **y** `MOSTRAR_ENLACES_EN_CONSOLA=true` se ve completo. `enviados` guarda los últimos 50 y la pasarela simulada las últimas 1000 transacciones. Nueva `NotificacionesSMTP`; fuera de desarrollo la API no arranca sin `SMTP_HOST` y `SMTP_REMITENTE`. |
+| Media | `POST /auth/logout` no invalidaba el JWT; restablecer la contraseña tampoco | Columna `usuarios.token_version`; cada JWT lleva `ver`. Logout, restablecer contraseña y bloquear/inactivar la cuenta suman 1, y todo token anterior responde **401**. Logout cierra la sesión en **todos** los dispositivos del usuario. |
+| Media | `SECRET_KEY` vacía o corta ("1234") se aceptaba y fallaba solo en el primer login | `Settings` valida al cargar: mínimo 32 bytes, si no, la API (y `alembic`) no arranca y explica cómo generar una. Solo `ENTORNO=pruebas` (lo pone `tests/conftest.py`) la deja vacía. El error no imprime los valores de `.env`. |
+| Baja | CORS con credenciales y `*` en métodos/cabeceras; `/docs` siempre público | `CORS_ORIGINS=*` no deja arrancar. Métodos: GET, POST, PUT, PATCH, DELETE, OPTIONS. Cabeceras: `Authorization`, `Content-Type`. `/docs`, `/redoc` y `/openapi.json` solo en desarrollo. |
+| Baja | `IntegrityError` daba 500; un admin podía bloquear a otro; login decía "La cuenta no está activa" con la clave correcta | Manejador global: `IntegrityError` → **409** sin detalles de la base. `PATCH /usuarios/{id}/estado` sobre otro administrador → **403** (eso se hace en pgAdmin). Login de cuenta bloqueada o inactiva → "Credenciales inválidas", igual que una clave mala. |
+
+### Lo que cambia para el frontend (segunda auditoría)
+
+1. **Logout real:** el botón "Cerrar sesión" debe llamar `POST /api/v1/auth/logout` con el token **y luego** borrarlo de `localStorage`. Ese token deja de servir de inmediato, también en otras pestañas o equipos del mismo usuario.
+2. Tras restablecer la contraseña, o si un admin bloquea la cuenta, cualquier petición con el token viejo responde **401**: mandar al usuario a `/login` (el manejo de 401 que ya exista sirve).
+3. **Todos los usuarios deben volver a iniciar sesión** después de desplegar esta rama (los tokens viejos no traen `ver`).
+4. Respuestas **409** nuevas: crear algo que choca con un dato existente al mismo tiempo (misma placa, mismo correo...). Mostrar el `detail`.
+5. Bloquear a otro administrador desde `/panel` responde **403** ("No se puede cambiar el estado de otro administrador"). Conviene esconder ese botón cuando el usuario de la fila es ADMINISTRADOR.
+6. Login de cuenta bloqueada ahora dice "Credenciales inválidas" (antes "La cuenta no está activa").
+7. En producción **no hay `/docs` ni `/openapi.json`**: `npm run gen:api` se corre contra el backend local (`ENTORNO=desarrollo`).
+8. CORS solo deja pasar `Authorization` y `Content-Type`. Si el frontend agrega otra cabecera propia, hay que sumarla en `backend/app/main.py`. El dominio de producción del frontend debe ir en `CORS_ORIGINS`.
+
 ## Pendiente cuando exista Ventas (Central de tiquetes)
 
 `services/pagos.py` define el "puerto" que Pagos necesita:

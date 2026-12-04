@@ -8,4 +8,4 @@ class AuthService:
 
     def iniciar_sesion(self, correo: str, contrasena: str) -> str:
         usuario = self.usuario_service.iniciar_sesion(correo, contrasena)
-        return crear_token_acceso(usuario.id_usuario, usuario.rol.value)
+        return crear_token_acceso(usuario.id_usuario, usuario.rol.value, usuario.token_version)

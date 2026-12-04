@@ -5,6 +5,7 @@ después sin tocar el servicio de pagos.
 """
 
 import uuid
+from collections import OrderedDict
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
@@ -52,9 +53,13 @@ class PasarelaSimulada(PasarelaPago):
     los que lo superan con "Fondos insuficientes".
     """
 
+    # Solo se recuerdan las últimas transacciones (antes el diccionario crecía
+    # sin límite mientras la API estuviera encendida).
+    MAXIMO_TRANSACCIONES = 1000
+
     def __init__(self, limite_aprobacion: Decimal = Decimal("5000000")) -> None:
         self.limite_aprobacion = limite_aprobacion
-        self._transacciones: dict[str, RespuestaPasarela] = {}
+        self._transacciones: OrderedDict[str, RespuestaPasarela] = OrderedDict()
 
     def cobrar(self, valor: Decimal, metodo: MetodoPago, referencia_interna: str) -> RespuestaPasarela:
         if valor > self.limite_aprobacion:
@@ -65,6 +70,8 @@ class PasarelaSimulada(PasarelaPago):
             codigo_autorizacion=uuid.uuid4().hex[:6].upper(),
         )
         self._transacciones[respuesta.referencia] = respuesta
+        while len(self._transacciones) > self.MAXIMO_TRANSACCIONES:
+            self._transacciones.popitem(last=False)  # se olvida la más vieja
         return respuesta
 
     def reembolsar(self, referencia_pago: str, valor: Decimal) -> RespuestaPasarela:

@@ -211,7 +211,8 @@ def test_login_usuario_bloqueado(client: TestClient, sesion: sessionmaker) -> No
     cambiar_en_bd(sesion, "ana@correo.com", estado=EstadoUsuario.BLOQUEADO)
     r = login(client)
     assert r.status_code == 401
-    assert "activa" in r.json()["detail"]
+    # Mismo mensaje que una contraseña mala: no revela que la cuenta existe y está bloqueada.
+    assert r.json()["detail"] == "Credenciales inválidas"
 
 
 def test_login_formulario_para_swagger(client: TestClient) -> None:
@@ -345,7 +346,7 @@ def test_usuario_bloqueado_no_recibe_correo_de_recuperacion(
     cambiar_en_bd(sesion, "ana@correo.com", estado=EstadoUsuario.BLOQUEADO)
     r = client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
     assert r.status_code == 202
-    assert notificaciones.enviados == []
+    assert len(notificaciones.enviados) == 0
 
 
 # ---------- Administración ----------

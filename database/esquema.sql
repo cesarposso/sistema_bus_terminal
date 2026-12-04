@@ -332,6 +332,7 @@ CREATE TABLE public.usuarios (
     estado character varying(20) NOT NULL,
     fecha_registro timestamp with time zone NOT NULL,
     contrasena_hash character varying(255) NOT NULL,
+    token_version integer DEFAULT 0 NOT NULL,
     CONSTRAINT ck_usuarios_estado_valido CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'INACTIVO'::character varying, 'BLOQUEADO'::character varying])::text[]))),
     CONSTRAINT ck_usuarios_rol_valido CHECK (((rol)::text = ANY ((ARRAY['CLIENTE'::character varying, 'ADMINISTRADOR'::character varying])::text[]))),
     CONSTRAINT ck_usuarios_tipo_documento_valido CHECK (((tipo_documento)::text = ANY ((ARRAY['CC'::character varying, 'CE'::character varying, 'TI'::character varying, 'PASAPORTE'::character varying, 'PPT'::character varying])::text[])))
