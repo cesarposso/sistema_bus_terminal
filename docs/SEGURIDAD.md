@@ -31,7 +31,7 @@ en la rama `fix/seguridad-backend`. Pruebas: `cd backend && pytest` (116 pasan).
 
 1. **Pagos exige sesión.** Todas las llamadas a `/api/v1/pagos` llevan `Authorization: Bearer <token>`.
 2. **`POST /pagos` ya no recibe `valor`**: solo `{ "idCompra": 1, "metodo": "PSE" }`. Si se manda `valor`, responde 422.
-3. Hasta que exista Ventas, `POST /pagos` responde **503** (no hay de dónde sacar el total). Usen el mock para la pantalla de pago.
+3. `POST /pagos` cobra el total que calcula Ventas (ver [VENTAS.md](VENTAS.md)). Si la compra venció, ya se pagó o le faltan pasajeros, responde 409.
 4. **`POST /pagos/{id}/reembolsos` ya no existe.** El reembolso lo dispara la cancelación en Ventas.
 5. `POST /pagos/reembolsos/{id}/reintentar` es solo para ADMINISTRADOR.
 6. `GET /operacion/viajes/buscar` y `GET /operacion/viajes/{id}` (sin ser admin) ya **no traen `idBus`, `idConductor` ni `idAdminCreador`**. El panel del admin (`GET /operacion/viajes`) sí los trae.
@@ -65,26 +65,20 @@ en la rama `fix/seguridad-backend`. Pruebas: `cd backend && pytest` (116 pasan).
 7. En producción **no hay `/docs` ni `/openapi.json`**: `npm run gen:api` se corre contra el backend local (`ENTORNO=desarrollo`).
 8. CORS solo deja pasar `Authorization` y `Content-Type`. Si el frontend agrega otra cabecera propia, hay que sumarla en `backend/app/main.py`. El dominio de producción del frontend debe ir en `CORS_ORIGINS`.
 
-## Pendiente cuando exista Ventas (Central de tiquetes)
+## Ventas (Central de tiquetes): hecho
 
-`services/pagos.py` define el "puerto" que Pagos necesita:
+Lo que estaba pendiente aquí ya está en `services/ventas.py` (ver [VENTAS.md](VENTAS.md)):
 
-```python
-@dataclass(frozen=True)
-class CompraPorPagar:
-    id_compra: int
-    id_usuario: int      # dueño de la compra
-    total: Decimal       # calculado por Ventas, nunca por el cliente
-    pendiente_de_pago: bool
-```
-
-Pasos:
-
-1. En `services/ventas.py`, crear una clase con `obtener_compra(db, id_compra) -> CompraPorPagar | None` que lea la compra de la base.
-2. Hacer que `get_consulta_compras()` (en `services/pagos.py`) devuelva esa clase en lugar de `ComprasNoDisponibles`.
-3. Al cancelar un tiquete, llamar `services.pagos.solicitar_reembolso(db, pasarela, id_pago, id_cancelacion, valor)` con el valor de la política de cancelación.
-4. Los códigos de tiquete deben generarse con `secrets.token_urlsafe(...)` (no secuenciales) y el endpoint para validarlos debe tener límite de intentos (`limitar_por_ip`).
-5. Selección de sillas: bloqueo de fila (`with_for_update`) o índice único `(id_viaje, id_silla)` en la tabla de sillas vendidas para que dos personas no compren la misma silla.
+1. `ComprasDeVentas` implementa el puerto `ConsultaCompras` de Pagos y `main.py`
+   lo conecta con `configurar_compras(...)`. El total sale de los tiquetes guardados.
+2. Al aprobarse un pago, Ventas confirma la compra en la MISMA transacción
+   (`confirmar_compra`); si ya no se puede, queda en el log como `CONCILIAR`.
+3. Al cancelar, Ventas confirma la cancelación y luego llama `solicitar_reembolso`.
+4. Códigos de tiquete con `secrets` (10 caracteres, sin 0/O/1/I/L) y ocultos hasta
+   que la compra está PAGADA. Todavía no hay endpoint para validar códigos al abordar;
+   cuando se haga, debe llevar `limitar_por_ip`.
+5. Sillas: `SELECT ... FOR UPDATE` en orden fijo + columna `version` + índice único
+   parcial `uq_tiquetes_silla_activa`. Probado con 10 clientes a la vez en PostgreSQL.
 
 ## Fuera del código (producción)
 

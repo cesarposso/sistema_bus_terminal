@@ -65,26 +65,49 @@ class CompraPorPagar:
 
 
 class ConsultaCompras(Protocol):
+    """Lo que Pagos le pregunta a Ventas. Lo implementa ``services.ventas.ComprasDeVentas``
+    y se conecta en ``main.py`` con ``configurar_compras`` (Pagos NO importa Ventas)."""
+
     def obtener_compra(self, db: Session, id_compra: int) -> CompraPorPagar | None: ...
+
+    def confirmar_compra(self, db: Session, id_compra: int, valor_pagado: Decimal) -> bool:
+        """Se llama DENTRO de la transacción que guarda el pago APROBADO (paso c):
+        Ventas emite los tiquetes. False = la compra ya no se podía confirmar."""
+        ...
+
+    def despues_de_confirmar(self, db: Session, id_compra: int) -> None:
+        """Ya confirmado: Ventas manda el correo con los tiquetes."""
+        ...
 
 
 class ComprasNoDisponibles:
-    """Implementación provisional mientras NO exista el dominio Ventas.
-
-    Rechaza todo cobro (HTTP 503) en lugar de creerle el valor al cliente.
-    Cuando Ventas exista, se crea una clase que lea la compra de la base
-    (ver docs/SEGURIDAD.md) y se devuelve en ``get_consulta_compras``.
-    """
+    """Se usa si ``main.py`` no conectó Ventas: rechaza todo cobro (HTTP 503)
+    en lugar de creerle el valor al cliente."""
 
     def obtener_compra(self, db: Session, id_compra: int) -> CompraPorPagar | None:
         raise ServicioNoDisponibleError(
             "Todavía no se pueden procesar pagos: falta el dominio Ventas para validar la compra"
         )
 
+    def confirmar_compra(self, db: Session, id_compra: int, valor_pagado: Decimal) -> bool:
+        return False
+
+    def despues_de_confirmar(self, db: Session, id_compra: int) -> None:
+        return None
+
+
+_compras: ConsultaCompras = ComprasNoDisponibles()
+
+
+def configurar_compras(compras: ConsultaCompras) -> None:
+    """La llama ``main.py`` (que sí conoce a Ventas) al arrancar."""
+    global _compras
+    _compras = compras
+
 
 def get_consulta_compras() -> ConsultaCompras:
     """Dependencia de FastAPI (las pruebas la reemplazan por una falsa)."""
-    return ComprasNoDisponibles()
+    return _compras
 
 
 # ------------------------------------------------------------------ pagos
@@ -100,7 +123,10 @@ def procesar_pago(
     if compra is None or compra.id_usuario != usuario.id_usuario:
         raise NoEncontradoError(f"Compra {datos.id_compra} no encontrada")
     if not compra.pendiente_de_pago:
-        raise ReglaNegocioError(f"La compra {datos.id_compra} no está pendiente de pago")
+        raise ReglaNegocioError(
+            f"La compra {datos.id_compra} no está pendiente de pago "
+            "(ya se pagó, venció la reserva o faltan datos de pasajeros)"
+        )
     if repo.obtener_pago_activo_de_compra(db, compra.id_compra):
         raise ReglaNegocioError(f"La compra {compra.id_compra} ya tiene un pago aprobado o en proceso")
 
@@ -126,15 +152,28 @@ def procesar_pago(
     respuesta = _cobrar_en_pasarela(pasarela, id_pago, valor, metodo)
 
     # (c) Transacción corta para guardar el resultado.
+    #     Si se aprobó, Ventas emite los tiquetes en ESTA misma transacción.
     def aplicar() -> Pago:
         pago_actual = repo.obtener_pago_para_actualizar(db, id_pago)
         if respuesta.aprobada and respuesta.referencia:
             pago_actual.confirmar(respuesta.referencia, respuesta.codigo_autorizacion)
+            if not compras.confirmar_compra(db, pago_actual.id_compra, valor):
+                logger.critical(
+                    "CONCILIAR: el pago %s quedó APROBADO (referencia=%s) pero la compra %s ya no se "
+                    "pudo confirmar (venció o cambió); hay que devolver el dinero",
+                    id_pago, respuesta.referencia, pago_actual.id_compra,
+                )
         else:
             pago_actual.rechazar(respuesta.motivo_rechazo or "Rechazado por la pasarela")
         return pago_actual
 
-    return _guardar_resultado(db, aplicar, f"pago {id_pago}", respuesta)
+    resultado = _guardar_resultado(db, aplicar, f"pago {id_pago}", respuesta)
+    if resultado.esta_aprobado():
+        try:
+            compras.despues_de_confirmar(db, resultado.id_compra)  # correo con los tiquetes
+        except Exception:
+            logger.exception("Falló el aviso posterior al pago %s (el pago sigue APROBADO)", id_pago)
+    return resultado
 
 
 def _cobrar_en_pasarela(

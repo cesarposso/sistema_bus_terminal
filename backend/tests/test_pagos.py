@@ -25,7 +25,7 @@ from app.main import app
 from app.models.identidad import Usuario
 from app.models.pagos import Pago
 from app.services import pagos as servicio
-from app.services.pagos import CompraPorPagar, ReglaNegocioError, get_consulta_compras
+from app.services.pagos import CompraPorPagar, ComprasNoDisponibles, ReglaNegocioError, get_consulta_compras
 
 URL = "/api/v1/pagos"
 
@@ -62,16 +62,26 @@ class PasarelaFalsa(PasarelaPago):
 
 
 class ComprasFalsas:
-    """Hace de dominio Ventas mientras no exista: compras guardadas en un dict."""
+    """Hace de dominio Ventas: compras guardadas en un dict (las pruebas de
+    Ventas de verdad están en test_ventas.py)."""
 
     def __init__(self) -> None:
         self.compras: dict[int, CompraPorPagar] = {}
+        self.confirmadas: list[int] = []
+        self.avisadas: list[int] = []
 
     def agregar(self, id_compra: int, id_usuario: int, total: str = "95000", pendiente: bool = True) -> None:
         self.compras[id_compra] = CompraPorPagar(id_compra, id_usuario, Decimal(total), pendiente)
 
     def obtener_compra(self, db, id_compra):
         return self.compras.get(id_compra)
+
+    def confirmar_compra(self, db, id_compra, valor_pagado):
+        self.confirmadas.append(id_compra)
+        return True
+
+    def despues_de_confirmar(self, db, id_compra):
+        self.avisadas.append(id_compra)
 
 
 # ------------------------------------------------------------------ fixtures
@@ -189,7 +199,8 @@ def test_no_se_paga_una_compra_que_no_esta_pendiente(client, ana, ventas):
 
 
 def test_sin_dominio_ventas_responde_503(client, ana):
-    del app.dependency_overrides[get_consulta_compras]  # la implementación real provisional
+    # Lo que pasa si main.py no conectara Ventas: no se cobra nada.
+    app.dependency_overrides[get_consulta_compras] = ComprasNoDisponibles
     r = pagar(client, ana)
     assert r.status_code == 503
     assert "Ventas" in r.json()["detail"]

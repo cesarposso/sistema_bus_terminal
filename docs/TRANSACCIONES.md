@@ -36,8 +36,8 @@ Probado en PostgreSQL 16: 10 cobros simultáneos de la misma compra → 1 aproba
 10 restablecimientos con el mismo token → 1 éxito. Mientras la pasarela trabaja
 hay 0 conexiones "idle in transaction" (antes había 1 por petición).
 
-## Para Ventas (cuando se haga)
+## Ventas
 
-`solicitar_reembolso` hace commit por su cuenta. Ventas debe **confirmar primero
-la cancelación** y luego llamar a `solicitar_reembolso`; si el reembolso queda
+`solicitar_reembolso` hace commit por su cuenta. Por eso Ventas **confirma primero
+la cancelación** y luego llama a `solicitar_reembolso` (`services/ventas.py`, `cancelar_tiquete`); si el reembolso queda
 FALLIDO, el admin lo reintenta (`POST /pagos/reembolsos/{id}/reintentar`).

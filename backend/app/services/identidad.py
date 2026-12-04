@@ -77,6 +77,16 @@ def obtener_usuario(db: Session, id_usuario: int) -> Usuario:
     return usuario
 
 
+def obtener_correo(db: Session, id_usuario: int) -> str | None:
+    """API interna para otros dominios: Ventas manda los tiquetes a este correo.
+
+    Devuelve solo el correo (no el modelo ``Usuario``), así Ventas no depende
+    de las tablas de Identidad.
+    """
+    usuario = repo.obtener_usuario(db, id_usuario)
+    return usuario.correo if usuario is not None else None
+
+
 def listar_usuarios(db: Session) -> list[Usuario]:
     return repo.listar_usuarios(db)
 

@@ -2,13 +2,21 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings, validar_configuracion
 from app.core.exceptions import ErrorDeDominio
 from app.routers import identidad, operacion, pagos, ventas
+from app.services import operacion as servicio_operacion
+from app.services import pagos as servicio_pagos
+from app.services import ventas as servicio_ventas
 
 validar_configuracion()  # en producción falla al arrancar si la configuración es insegura
 
+# Puertos entre dominios: Operación y Pagos NO importan Ventas (evita ciclos);
+# aquí, que sí conoce a todos, se les entrega la implementación real.
+servicio_operacion.configurar_ventas(servicio_ventas.TiquetesDeViaje())
+servicio_pagos.configurar_compras(servicio_ventas.ComprasDeVentas())
 
 
 def opciones_documentacion(es_desarrollo: bool) -> dict:
@@ -45,6 +53,16 @@ def conflicto_en_base_de_datos(_request: Request, _error: IntegrityError) -> JSO
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,
         content={"detail": "El registro entra en conflicto con otro que ya existe. Revisa los datos e inténtalo de nuevo"},
+    )
+
+
+@app.exception_handler(StaleDataError)
+def cambio_simultaneo(_request: Request, _error: StaleDataError) -> JSONResponse:
+    """Dos peticiones cambiaron la misma silla al mismo tiempo (columna ``version``
+    de ``sillas_viaje``). Gana la primera; a la otra se le responde 409."""
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={"detail": "Alguien más acaba de cambiar estas sillas. Actualiza el mapa e inténtalo de nuevo"},
     )
 
 

@@ -1,7 +1,7 @@
 # Convención del backend (igual para todos los dominios)
 
-Identidad, Operación, Pagos y, cuando se haga, Ventas siguen el mismo molde.
-Si un dominio nuevo no se parece a estos tres, está mal.
+Identidad, Operación, Pagos y Ventas siguen el mismo molde.
+Si un dominio nuevo no se parece a estos cuatro, está mal.
 
 ```
 routers/<dominio>.py       HTTP <-> servicio. Sin try/except, sin HTTPException.
@@ -23,9 +23,10 @@ un único `@app.exception_handler(ErrorDeDominio)`. Respuesta: `{"detail": "..."
 | `PermisoDenegadoError` | 403 | Cliente en endpoint de admin; admin contra otro admin |
 | `NoEncontradoError` | 404 | No existe, o es de otro usuario |
 | `ReglaNegocioError` | 409 | Duplicado, estado que no permite la acción |
-| `ServicioNoDisponibleError` | 503 | Falta Ventas, la pasarela no está configurada |
+| `ServicioNoDisponibleError` | 503 | La pasarela no está configurada |
 
-Además, `IntegrityError` (choque en un índice único) → 409 y la validación de
+Además, `IntegrityError` (choque en un índice único) → 409, `StaleDataError`
+(dos peticiones cambiaron la misma silla, columna `version`) → 409 y la validación de
 Pydantic → 422. Un servicio no define sus propios errores (hay una prueba).
 
 ## Quién hace la petición: `UsuarioAutenticado`
@@ -34,7 +35,7 @@ Pydantic → 422. Un servicio no define sus propios errores (hay una prueba).
 devuelven `UsuarioAutenticado(id_usuario, rol)`, no el modelo ORM `Usuario`.
 Solo Identidad toca la tabla `usuarios`; los demás dominios guardan el id
 (REF sin FK, como dice el MER) y, si necesitan nombre o correo, se lo piden a
-`services.identidad.obtener_usuario(db, id)`.
+`services.identidad.obtener_usuario(db, id)` (o `obtener_correo(db, id)`, que usa Ventas).
 
 ## Piezas compartidas (una sola definición)
 
@@ -52,3 +53,16 @@ Todas las fechas de respuesta usan `FechaHoraUtc` (Identidad, Operación y Pagos
 
 Ver [TRANSACCIONES.md](TRANSACCIONES.md): repositorios con `flush()`, servicios
 con `confirmar(db)`, sistemas externos fuera de la transacción.
+
+## Puertos entre dominios (sin ciclos)
+
+Ventas usa a Operación, Pagos e Identidad, así que esos tres **no pueden importar
+Ventas**. Cuando necesitan algo de Ventas lo piden por un `Protocol` definido en
+su propio archivo, y `main.py` les conecta la implementación al arrancar:
+
+| Puerto (Protocol) | Definido en | Lo implementa | Se conecta con |
+|-------------------|-------------|---------------|----------------|
+| `VentasDeViaje` | `services/operacion.py` | `ventas.TiquetesDeViaje` | `configurar_ventas(...)` |
+| `ConsultaCompras` | `services/pagos.py` | `ventas.ComprasDeVentas` | `configurar_compras(...)` |
+
+Las pruebas reemplazan esas dependencias con `app.dependency_overrides`.

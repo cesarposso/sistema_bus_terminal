@@ -59,6 +59,42 @@ ALTER SEQUENCE public.buses_id_bus_seq OWNED BY public.buses.id_bus;
 
 
 --
+-- Name: cancelaciones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cancelaciones (
+    id_cancelacion integer NOT NULL,
+    id_tiquete integer NOT NULL,
+    fecha_hora timestamp with time zone NOT NULL,
+    horas_anticipacion numeric(8,2) NOT NULL,
+    porcentaje_reembolso numeric(5,2) NOT NULL,
+    valor_reembolso numeric(12,2) NOT NULL,
+    CONSTRAINT ck_cancelaciones_porcentaje_rango CHECK (((porcentaje_reembolso >= (0)::numeric) AND (porcentaje_reembolso <= (100)::numeric))),
+    CONSTRAINT ck_cancelaciones_valor_no_negativo CHECK ((valor_reembolso >= (0)::numeric))
+);
+
+
+--
+-- Name: cancelaciones_id_cancelacion_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.cancelaciones_id_cancelacion_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: cancelaciones_id_cancelacion_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.cancelaciones_id_cancelacion_seq OWNED BY public.cancelaciones.id_cancelacion;
+
+
+--
 -- Name: ciudades; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -87,6 +123,42 @@ CREATE SEQUENCE public.ciudades_id_ciudad_seq
 --
 
 ALTER SEQUENCE public.ciudades_id_ciudad_seq OWNED BY public.ciudades.id_ciudad;
+
+
+--
+-- Name: compras; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.compras (
+    id_compra integer NOT NULL,
+    id_usuario integer NOT NULL,
+    fecha_hora_creacion timestamp with time zone NOT NULL,
+    fecha_hora_expiracion timestamp with time zone NOT NULL,
+    valor_total numeric(12,2) NOT NULL,
+    estado character varying(20) NOT NULL,
+    CONSTRAINT ck_compras_estado_valido CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE_PAGO'::character varying, 'PAGADA'::character varying, 'EXPIRADA'::character varying, 'CANCELADA'::character varying])::text[]))),
+    CONSTRAINT ck_compras_valor_total_no_negativo CHECK ((valor_total >= (0)::numeric))
+);
+
+
+--
+-- Name: compras_id_compra_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.compras_id_compra_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: compras_id_compra_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.compras_id_compra_seq OWNED BY public.compras.id_compra;
 
 
 --
@@ -169,6 +241,40 @@ CREATE SEQUENCE public.pagos_id_pago_seq
 --
 
 ALTER SEQUENCE public.pagos_id_pago_seq OWNED BY public.pagos.id_pago;
+
+
+--
+-- Name: pasajeros; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pasajeros (
+    id_pasajero integer NOT NULL,
+    tipo_documento character varying(20) NOT NULL,
+    numero_documento character varying(30) NOT NULL,
+    nombres character varying(80) NOT NULL,
+    apellidos character varying(80) NOT NULL,
+    CONSTRAINT ck_pasajeros_tipo_documento_valido CHECK (((tipo_documento)::text = ANY ((ARRAY['CC'::character varying, 'CE'::character varying, 'TI'::character varying, 'PASAPORTE'::character varying, 'PPT'::character varying])::text[])))
+);
+
+
+--
+-- Name: pasajeros_id_pasajero_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.pasajeros_id_pasajero_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: pasajeros_id_pasajero_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.pasajeros_id_pasajero_seq OWNED BY public.pasajeros.id_pasajero;
 
 
 --
@@ -281,6 +387,82 @@ CREATE SEQUENCE public.sillas_id_silla_seq
 --
 
 ALTER SEQUENCE public.sillas_id_silla_seq OWNED BY public.sillas.id_silla;
+
+
+--
+-- Name: sillas_viaje; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sillas_viaje (
+    id_silla_viaje integer NOT NULL,
+    id_viaje integer NOT NULL,
+    id_silla integer NOT NULL,
+    numero_silla integer NOT NULL,
+    id_compra integer,
+    estado character varying(20) NOT NULL,
+    reservada_hasta timestamp with time zone,
+    version integer NOT NULL,
+    CONSTRAINT ck_sillas_viaje_estado_valido CHECK (((estado)::text = ANY ((ARRAY['DISPONIBLE'::character varying, 'RESERVADA'::character varying, 'VENDIDA'::character varying, 'BLOQUEADA'::character varying])::text[]))),
+    CONSTRAINT ck_sillas_viaje_numero_silla_positivo CHECK ((numero_silla > 0))
+);
+
+
+--
+-- Name: sillas_viaje_id_silla_viaje_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sillas_viaje_id_silla_viaje_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sillas_viaje_id_silla_viaje_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sillas_viaje_id_silla_viaje_seq OWNED BY public.sillas_viaje.id_silla_viaje;
+
+
+--
+-- Name: tiquetes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tiquetes (
+    id_tiquete integer NOT NULL,
+    id_compra integer NOT NULL,
+    id_silla_viaje integer NOT NULL,
+    id_pasajero integer,
+    codigo character varying(20) NOT NULL,
+    valor numeric(12,2) NOT NULL,
+    estado character varying(20) NOT NULL,
+    fecha_emision timestamp with time zone NOT NULL,
+    CONSTRAINT ck_tiquetes_estado_valido CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'CANCELADO'::character varying, 'USADO'::character varying])::text[]))),
+    CONSTRAINT ck_tiquetes_valor_positivo CHECK ((valor > (0)::numeric))
+);
+
+
+--
+-- Name: tiquetes_id_tiquete_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.tiquetes_id_tiquete_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: tiquetes_id_tiquete_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.tiquetes_id_tiquete_seq OWNED BY public.tiquetes.id_tiquete;
 
 
 --
@@ -406,10 +588,24 @@ ALTER TABLE ONLY public.buses ALTER COLUMN id_bus SET DEFAULT nextval('public.bu
 
 
 --
+-- Name: cancelaciones id_cancelacion; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cancelaciones ALTER COLUMN id_cancelacion SET DEFAULT nextval('public.cancelaciones_id_cancelacion_seq'::regclass);
+
+
+--
 -- Name: ciudades id_ciudad; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ciudades ALTER COLUMN id_ciudad SET DEFAULT nextval('public.ciudades_id_ciudad_seq'::regclass);
+
+
+--
+-- Name: compras id_compra; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras ALTER COLUMN id_compra SET DEFAULT nextval('public.compras_id_compra_seq'::regclass);
 
 
 --
@@ -424,6 +620,13 @@ ALTER TABLE ONLY public.conductores ALTER COLUMN id_conductor SET DEFAULT nextva
 --
 
 ALTER TABLE ONLY public.pagos ALTER COLUMN id_pago SET DEFAULT nextval('public.pagos_id_pago_seq'::regclass);
+
+
+--
+-- Name: pasajeros id_pasajero; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pasajeros ALTER COLUMN id_pasajero SET DEFAULT nextval('public.pasajeros_id_pasajero_seq'::regclass);
 
 
 --
@@ -445,6 +648,20 @@ ALTER TABLE ONLY public.rutas ALTER COLUMN id_ruta SET DEFAULT nextval('public.r
 --
 
 ALTER TABLE ONLY public.sillas ALTER COLUMN id_silla SET DEFAULT nextval('public.sillas_id_silla_seq'::regclass);
+
+
+--
+-- Name: sillas_viaje id_silla_viaje; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sillas_viaje ALTER COLUMN id_silla_viaje SET DEFAULT nextval('public.sillas_viaje_id_silla_viaje_seq'::regclass);
+
+
+--
+-- Name: tiquetes id_tiquete; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes ALTER COLUMN id_tiquete SET DEFAULT nextval('public.tiquetes_id_tiquete_seq'::regclass);
 
 
 --
@@ -493,11 +710,35 @@ ALTER TABLE ONLY public.buses
 
 
 --
+-- Name: cancelaciones cancelaciones_id_tiquete_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cancelaciones
+    ADD CONSTRAINT cancelaciones_id_tiquete_key UNIQUE (id_tiquete);
+
+
+--
+-- Name: cancelaciones cancelaciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cancelaciones
+    ADD CONSTRAINT cancelaciones_pkey PRIMARY KEY (id_cancelacion);
+
+
+--
 -- Name: ciudades ciudades_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ciudades
     ADD CONSTRAINT ciudades_pkey PRIMARY KEY (id_ciudad);
+
+
+--
+-- Name: compras compras_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.compras
+    ADD CONSTRAINT compras_pkey PRIMARY KEY (id_compra);
 
 
 --
@@ -541,6 +782,14 @@ ALTER TABLE ONLY public.pagos
 
 
 --
+-- Name: pasajeros pasajeros_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pasajeros
+    ADD CONSTRAINT pasajeros_pkey PRIMARY KEY (id_pasajero);
+
+
+--
 -- Name: reembolsos reembolsos_id_cancelacion_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -581,6 +830,30 @@ ALTER TABLE ONLY public.sillas
 
 
 --
+-- Name: sillas_viaje sillas_viaje_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sillas_viaje
+    ADD CONSTRAINT sillas_viaje_pkey PRIMARY KEY (id_silla_viaje);
+
+
+--
+-- Name: tiquetes tiquetes_codigo_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes
+    ADD CONSTRAINT tiquetes_codigo_key UNIQUE (codigo);
+
+
+--
+-- Name: tiquetes tiquetes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes
+    ADD CONSTRAINT tiquetes_pkey PRIMARY KEY (id_tiquete);
+
+
+--
 -- Name: tokens_recuperacion tokens_recuperacion_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -605,6 +878,14 @@ ALTER TABLE ONLY public.ciudades
 
 
 --
+-- Name: pasajeros uq_documento_pasajero; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pasajeros
+    ADD CONSTRAINT uq_documento_pasajero UNIQUE (tipo_documento, numero_documento);
+
+
+--
 -- Name: rutas uq_ruta_origen_destino; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -618,6 +899,14 @@ ALTER TABLE ONLY public.rutas
 
 ALTER TABLE ONLY public.sillas
     ADD CONSTRAINT uq_silla_bus_numero UNIQUE (id_bus, numero);
+
+
+--
+-- Name: sillas_viaje uq_silla_por_viaje; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sillas_viaje
+    ADD CONSTRAINT uq_silla_por_viaje UNIQUE (id_viaje, id_silla);
 
 
 --
@@ -650,6 +939,13 @@ ALTER TABLE ONLY public.usuarios
 
 ALTER TABLE ONLY public.viajes
     ADD CONSTRAINT viajes_pkey PRIMARY KEY (id_viaje);
+
+
+--
+-- Name: ix_compras_id_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_compras_id_usuario ON public.compras USING btree (id_usuario);
 
 
 --
@@ -695,6 +991,41 @@ CREATE INDEX ix_sillas_id_bus ON public.sillas USING btree (id_bus);
 
 
 --
+-- Name: ix_sillas_viaje_id_compra; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_sillas_viaje_id_compra ON public.sillas_viaje USING btree (id_compra);
+
+
+--
+-- Name: ix_sillas_viaje_id_viaje; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_sillas_viaje_id_viaje ON public.sillas_viaje USING btree (id_viaje);
+
+
+--
+-- Name: ix_tiquetes_id_compra; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_tiquetes_id_compra ON public.tiquetes USING btree (id_compra);
+
+
+--
+-- Name: ix_tiquetes_id_pasajero; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_tiquetes_id_pasajero ON public.tiquetes USING btree (id_pasajero);
+
+
+--
+-- Name: ix_tiquetes_id_silla_viaje; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_tiquetes_id_silla_viaje ON public.tiquetes USING btree (id_silla_viaje);
+
+
+--
 -- Name: ix_tokens_recuperacion_id_usuario; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -737,10 +1068,25 @@ CREATE UNIQUE INDEX uq_pagos_compra_activa ON public.pagos USING btree (id_compr
 
 
 --
+-- Name: uq_tiquetes_silla_activa; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_tiquetes_silla_activa ON public.tiquetes USING btree (id_silla_viaje) WHERE ((estado)::text = 'ACTIVO'::text);
+
+
+--
 -- Name: uq_usuarios_correo_lower; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_usuarios_correo_lower ON public.usuarios USING btree (lower((correo)::text));
+
+
+--
+-- Name: cancelaciones cancelaciones_id_tiquete_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cancelaciones
+    ADD CONSTRAINT cancelaciones_id_tiquete_fkey FOREIGN KEY (id_tiquete) REFERENCES public.tiquetes(id_tiquete);
 
 
 --
@@ -773,6 +1119,38 @@ ALTER TABLE ONLY public.rutas
 
 ALTER TABLE ONLY public.sillas
     ADD CONSTRAINT sillas_id_bus_fkey FOREIGN KEY (id_bus) REFERENCES public.buses(id_bus);
+
+
+--
+-- Name: sillas_viaje sillas_viaje_id_compra_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sillas_viaje
+    ADD CONSTRAINT sillas_viaje_id_compra_fkey FOREIGN KEY (id_compra) REFERENCES public.compras(id_compra);
+
+
+--
+-- Name: tiquetes tiquetes_id_compra_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes
+    ADD CONSTRAINT tiquetes_id_compra_fkey FOREIGN KEY (id_compra) REFERENCES public.compras(id_compra);
+
+
+--
+-- Name: tiquetes tiquetes_id_pasajero_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes
+    ADD CONSTRAINT tiquetes_id_pasajero_fkey FOREIGN KEY (id_pasajero) REFERENCES public.pasajeros(id_pasajero);
+
+
+--
+-- Name: tiquetes tiquetes_id_silla_viaje_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tiquetes
+    ADD CONSTRAINT tiquetes_id_silla_viaje_fkey FOREIGN KEY (id_silla_viaje) REFERENCES public.sillas_viaje(id_silla_viaje);
 
 
 --
