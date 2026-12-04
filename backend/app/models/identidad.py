@@ -7,11 +7,12 @@ Las columnas usan snake_case, igual que el resto de tablas del proyecto
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.enums import EstadoUsuario, Rol, TipoDocumento
+from app.models.restricciones import valor_de_enum
 
 # Se re-exportan para no romper imports como ``from app.models.identidad import Rol``.
 __all__ = ["EstadoUsuario", "Rol", "TokenRecuperacion", "Usuario", "a_utc", "ahora_utc"]
@@ -34,6 +35,11 @@ def _enum(tipo: type[enum.Enum]) -> Enum:
 
 class Usuario(Base):
     __tablename__ = "usuarios"
+    __table_args__ = (
+        valor_de_enum("usuarios", "tipo_documento", TipoDocumento),
+        valor_de_enum("usuarios", "rol", Rol),
+        valor_de_enum("usuarios", "estado", EstadoUsuario),
+    )
 
     id_usuario: Mapped[int] = mapped_column(Integer, primary_key=True)
     tipo_documento: Mapped[TipoDocumento] = mapped_column(_enum(TipoDocumento), nullable=False)
@@ -55,6 +61,11 @@ class Usuario(Base):
 
     def es_administrador(self) -> bool:
         return self.rol == Rol.ADMINISTRADOR
+
+
+# "Ana@x.com" y "ana@x.com" son el mismo correo: la base no deja registrar los dos
+# aunque alguien se salte el servicio (que ya guarda el correo en minúsculas).
+Index("uq_usuarios_correo_lower", func.lower(Usuario.correo), unique=True)
 
 
 class TokenRecuperacion(Base):

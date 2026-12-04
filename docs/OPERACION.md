@@ -10,7 +10,7 @@ regla de negocio, `422` si el JSON no cumple el formato.
 | Método | Ruta | Para qué |
 |---|---|---|
 | POST / GET | `/ciudades` | Crear / listar ciudades |
-| POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` para ver todas) |
+| POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` solo ADMINISTRADOR) |
 | GET / PUT | `/rutas/{idRuta}` | Ver / modificar distancia, duración y precio base |
 | POST | `/rutas/{idRuta}/desactivar` | Desactivar (no se puede con viajes pendientes) |
 | POST / GET | `/buses` | Registrar (crea sus sillas) / listar |
@@ -65,3 +65,4 @@ pasa a ser **`fechaHoraSalida`** y se agregan `fechaHoraLlegadaEstimada`, `idCon
   ciudades, rutas, buses, conductores y viajes, y los listados de buses, conductores y `GET /viajes`).
   Sin token responde 401; con token de un CLIENTE responde 403.
 - `POST /viajes` ya **no recibe `idAdminCreador`**: se toma del token del administrador.
+- Seguridad (ver `docs/SEGURIDAD.md`): quien no es administrador no ve rutas inactivas ni viajes CANCELADOS/FINALIZADOS (404), y la vista pública del viaje (`/viajes/buscar`, `/viajes/{id}`) no trae `idBus`, `idConductor` ni `idAdminCreador`.

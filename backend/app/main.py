@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import settings
+from app.core.config import settings, validar_configuracion
 from app.routers import identidad, operacion, pagos, ventas
+
+validar_configuracion()  # en producción falla al arrancar si la configuración es insegura
 
 app = FastAPI(title=settings.app_name)
 

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import requiere_admin
+from app.core.dependencies import es_admin, requiere_admin, usuario_opcional
 from app.enums import EstadoViaje
 from app.models.identidad import Usuario
 from app.schemas.operacion import (
@@ -31,6 +31,7 @@ from app.schemas.operacion import (
     RutaRespuesta,
     SillaRespuesta,
     ViajeCrear,
+    ViajePublico,
     ViajeRespuesta,
 )
 from app.services import operacion as servicio
@@ -43,6 +44,18 @@ ERRORES = (NoEncontradoError, ReglaNegocioError)
 # Endpoints de escritura y del panel interno: solo ADMINISTRADOR (token Bearer).
 # Quedan públicos: consultar ciudades, rutas y buscar viajes con sus sillas.
 SOLO_ADMIN = Depends(requiere_admin)
+
+# Viajes que un cliente o visitante puede consultar. Los CANCELADOS y FINALIZADOS
+# solo los ve el administrador (antes cualquiera podía recorrer los ids).
+ESTADOS_PUBLICOS = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
+
+
+def _viaje_visible(db: Session, id_viaje: int, usuario: Usuario | None):
+    viaje = servicio.obtener_viaje(db, id_viaje)
+    if not es_admin(usuario) and viaje.estado not in ESTADOS_PUBLICOS:
+        # 404 y no 403: al visitante no se le confirma que ese viaje existe.
+        raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
+    return viaje
 
 
 def _a_http(error: Exception) -> HTTPException:
@@ -77,15 +90,26 @@ def crear_ruta(datos: RutaCrear, db: Session = Depends(get_db)):
 @router.get("/rutas", response_model=list[RutaRespuesta])
 def listar_rutas(
     incluir_inactivas: bool = Query(default=False, alias="incluirInactivas"),
+    usuario: Usuario | None = Depends(usuario_opcional),
     db: Session = Depends(get_db),
 ):
+    """Rutas activas. ``incluirInactivas=true`` solo para ADMINISTRADOR."""
+    if incluir_inactivas and not es_admin(usuario):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Solo un administrador puede ver rutas inactivas")
     return servicio.listar_rutas(db, solo_activas=not incluir_inactivas)
 
 
 @router.get("/rutas/{id_ruta}", response_model=RutaRespuesta)
-def obtener_ruta(id_ruta: int, db: Session = Depends(get_db)):
+def obtener_ruta(
+    id_ruta: int,
+    usuario: Usuario | None = Depends(usuario_opcional),
+    db: Session = Depends(get_db),
+):
     try:
-        return servicio.obtener_ruta(db, id_ruta)
+        ruta = servicio.obtener_ruta(db, id_ruta)
+        if not ruta.activa and not es_admin(usuario):
+            raise NoEncontradoError(f"Ruta {id_ruta} no encontrada")
+        return ruta
     except ERRORES as error:
         raise _a_http(error) from error
 
@@ -212,7 +236,7 @@ def listar_viajes(
 
 # OJO: esta ruta va ANTES de /viajes/{id_viaje}; si no, FastAPI intentaría
 # leer "buscar" como si fuera un id.
-@router.get("/viajes/buscar", response_model=list[ViajeRespuesta])
+@router.get("/viajes/buscar", response_model=list[ViajePublico])
 def buscar_viajes(
     id_origen: int = Query(alias="idOrigen", gt=0),
     id_destino: int = Query(alias="idDestino", gt=0),
@@ -223,18 +247,32 @@ def buscar_viajes(
     return servicio.buscar_viajes_disponibles(db, id_origen, id_destino, fecha)
 
 
-@router.get("/viajes/{id_viaje}", response_model=ViajeRespuesta)
-def obtener_viaje(id_viaje: int, db: Session = Depends(get_db)):
+@router.get("/viajes/{id_viaje}", response_model=ViajeRespuesta | ViajePublico)
+def obtener_viaje(
+    id_viaje: int,
+    usuario: Usuario | None = Depends(usuario_opcional),
+    db: Session = Depends(get_db),
+):
+    """El administrador ve el viaje completo; los demás, la vista pública
+    (sin bus, conductor ni creador) y solo si está PROGRAMADO o EN_CURSO."""
     try:
-        return servicio.obtener_viaje(db, id_viaje)
+        viaje = _viaje_visible(db, id_viaje, usuario)
     except ERRORES as error:
         raise _a_http(error) from error
+    if es_admin(usuario):
+        return ViajeRespuesta.model_validate(viaje)
+    return ViajePublico.model_validate(viaje)
 
 
 @router.get("/viajes/{id_viaje}/sillas", response_model=list[SillaRespuesta])
-def listar_sillas_viaje(id_viaje: int, db: Session = Depends(get_db)):
+def listar_sillas_viaje(
+    id_viaje: int,
+    usuario: Usuario | None = Depends(usuario_opcional),
+    db: Session = Depends(get_db),
+):
     """Sillas físicas del bus del viaje (la Central de tiquetes les pone el estado)."""
     try:
+        _viaje_visible(db, id_viaje, usuario)
         return servicio.obtener_sillas_de_viaje(db, id_viaje)
     except ERRORES as error:
         raise _a_http(error) from error

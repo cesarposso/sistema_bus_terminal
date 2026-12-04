@@ -2,6 +2,8 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy.exc import IntegrityError
+
 from app.core.security import contrasena_hash, verificar_contrasena
 from app.externos.notificaciones import ServicioNotificaciones
 from app.models.identidad import EstadoUsuario, Rol, Usuario, a_utc
@@ -55,7 +57,12 @@ class UsuarioService:
             rol=Rol.CLIENTE,  # nunca se toma del cliente
             estado=EstadoUsuario.ACTIVO,
         )
-        return self.repo.create(usuario)
+        try:
+            return self.repo.create(usuario)
+        except IntegrityError as error:
+            # Dos registros iguales al mismo tiempo: ambos pasan las validaciones
+            # de arriba, pero la base (índices únicos) solo deja guardar uno.
+            raise UsuarioDuplicadoError("El correo o el documento ya está registrado") from error
 
     def iniciar_sesion(self, correo: str, contrasena: str) -> Usuario:
         usuario = self.repo.get_by_correo(correo)
@@ -112,16 +119,15 @@ class TokenRecuperacionService:
         return token_plano
 
     def consumir(self, token_plano: str) -> int:
-        """Valida el token, lo marca como usado y devuelve el id del usuario."""
-        registro = self.repo.get_by_hash(self.hash_token(token_plano))
-        if (
-            registro is None
-            or registro.usado
-            or a_utc(registro.fecha_expiracion) <= datetime.now(timezone.utc)
-        ):
+        """Valida el token, lo marca como usado y devuelve el id del usuario.
+
+        Se marca como usado con un solo UPDATE condicional ("si todavía no está
+        usado"). Si llegan dos peticiones con el mismo token al mismo tiempo,
+        la base solo deja que UNA lo cambie; la otra recibe "Token inválido".
+        """
+        registro = self.repo.marcar_usado(self.hash_token(token_plano))
+        if registro is None or a_utc(registro.fecha_expiracion) <= datetime.now(timezone.utc):
             raise TokenRecuperacionInvalidoError("Token inválido o expirado")
-        registro.usado = True
-        self.repo.save(registro)
         return registro.id_usuario
 
     @staticmethod

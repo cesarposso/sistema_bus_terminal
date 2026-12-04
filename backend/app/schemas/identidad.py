@@ -16,6 +16,23 @@ def _validar_contrasena(v: str) -> str:
     return v
 
 
+# Letras de cualquier idioma (con tildes y ñ), separadas por espacio, apóstrofo,
+# guion o punto. Ej.: "María José", "D'Angelo", "Pérez-Gómez", "Jr.".
+_PATRON_NOMBRE = re.compile(r"[^\W\d_]+(?:[ '.\-]+[^\W\d_]+)*\.?")
+
+
+def _validar_nombre(v: str) -> str:
+    """Evita guardar HTML o scripts en nombres (ej. ``<script>``).
+
+    React ya escapa el texto, pero estos nombres saldrán en correos y PDFs de
+    tiquetes: si allí no se escapan, sería una inyección de HTML/XSS.
+    """
+    v = " ".join(v.split())  # quita espacios repetidos y de los extremos
+    if not _PATRON_NOMBRE.fullmatch(v):
+        raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
+    return v
+
+
 def _validar_telefono(v: str) -> str:
     if not re.fullmatch(r"\+?[0-9 ]+", v):
         raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
@@ -44,6 +61,7 @@ class UsuarioRegistrar(BaseSchema):
         # Evita que "Ana@x.com" y "ana@x.com" sean dos cuentas distintas
         return v.lower()
 
+    _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
     _telefono = field_validator("telefono")(_validar_telefono)
     _contrasena = field_validator("contrasena")(_validar_contrasena)
 
@@ -58,6 +76,7 @@ class UsuarioActualizarPerfil(BaseSchema):
     apellidos: str = Field(min_length=2, max_length=30)
     telefono: str = Field(min_length=7, max_length=15)
 
+    _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
     _telefono = field_validator("telefono")(_validar_telefono)
 
 

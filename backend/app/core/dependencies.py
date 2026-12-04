@@ -12,27 +12,49 @@ from app.repositories.identidad import UsuarioRepositorio
 
 # tokenUrl es la ruta que usa el botón "Authorize" de /docs (formulario, no JSON).
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_v1_prefix}/auth/token")
+# Igual, pero sin token NO responde 401: sirve para endpoints públicos que
+# muestran más datos cuando quien consulta es un administrador.
+oauth2_opcional = OAuth2PasswordBearer(tokenUrl=f"{settings.api_v1_prefix}/auth/token", auto_error=False)
+
+
+def _usuario_del_token(token: str, db: Session) -> Usuario | None:
+    try:
+        payload = decodificar_token_acceso(token)
+        id_usuario = int(payload["sub"])
+    except (TokenInvalidoError, KeyError, ValueError):
+        return None
+    usuario = UsuarioRepositorio(db).get_by_id(id_usuario)
+    if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
+        return None
+    return usuario
 
 
 def usuario_actual(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> Usuario:
-    credenciales_invalidas = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Credenciales inválidas o sesión expirada",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = decodificar_token_acceso(token)
-        id_usuario = int(payload["sub"])
-    except (TokenInvalidoError, KeyError, ValueError):
-        raise credenciales_invalidas
-
-    usuario = UsuarioRepositorio(db).get_by_id(id_usuario)
-    if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
-        raise credenciales_invalidas
+    usuario = _usuario_del_token(token, db)
+    if usuario is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Credenciales inválidas o sesión expirada",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return usuario
+
+
+def usuario_opcional(
+    token: str | None = Depends(oauth2_opcional),
+    db: Session = Depends(get_db),
+) -> Usuario | None:
+    """Usuario con sesión, o ``None`` si es un visitante (o el token no sirve)."""
+    if not token:
+        return None
+    return _usuario_del_token(token, db)
+
+
+def es_admin(usuario: Usuario | None) -> bool:
+    return usuario is not None and usuario.es_administrador()
 
 
 def requiere_admin(usuario: Usuario = Depends(usuario_actual)) -> Usuario:

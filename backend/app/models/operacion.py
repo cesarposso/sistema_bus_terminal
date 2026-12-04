@@ -32,6 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.restricciones import positivo, valor_de_enum
 from app.enums import (
     CategoriaLicencia,
     EstadoBus,
@@ -62,7 +63,7 @@ ESTADOS_QUE_OCUPAN = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
 
 
 def _enum(tipo: type[enum.Enum]) -> Enum:
-    # Igual que en Pagos: VARCHAR + CHECK, funciona en SQLite y PostgreSQL.
+    # Igual que en Pagos: VARCHAR; el CHECK de valores va en __table_args__.
     return Enum(tipo, native_enum=False, length=20, validate_strings=True)
 
 
@@ -81,6 +82,9 @@ class Ruta(Base):
     __table_args__ = (
         UniqueConstraint("id_ciudad_origen", "id_ciudad_destino", name="uq_ruta_origen_destino"),
         CheckConstraint("id_ciudad_origen <> id_ciudad_destino", name="ck_ruta_origen_distinto_destino"),
+        positivo("rutas", "precio_base"),
+        positivo("rutas", "distancia_km"),
+        positivo("rutas", "duracion_estimada_min"),
     )
 
     id_ruta: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -106,6 +110,10 @@ class Ruta(Base):
 
 class Bus(Base):
     __tablename__ = "buses"
+    __table_args__ = (
+        positivo("buses", "capacidad"),
+        valor_de_enum("buses", "estado", EstadoBus),
+    )
 
     id_bus: Mapped[int] = mapped_column(Integer, primary_key=True)
     placa: Mapped[str] = mapped_column(String(10), unique=True)
@@ -137,7 +145,11 @@ class Bus(Base):
 
 class Silla(Base):
     __tablename__ = "sillas"
-    __table_args__ = (UniqueConstraint("id_bus", "numero", name="uq_silla_bus_numero"),)
+    __table_args__ = (
+        UniqueConstraint("id_bus", "numero", name="uq_silla_bus_numero"),
+        positivo("sillas", "numero"),
+        valor_de_enum("sillas", "ubicacion", UbicacionSilla),
+    )
 
     id_silla: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_bus: Mapped[int] = mapped_column(ForeignKey("buses.id_bus"), index=True)
@@ -149,6 +161,11 @@ class Silla(Base):
 
 class Conductor(Base):
     __tablename__ = "conductores"
+    __table_args__ = (
+        valor_de_enum("conductores", "tipo_documento", TipoDocumento),
+        valor_de_enum("conductores", "categoria_licencia", CategoriaLicencia),
+        valor_de_enum("conductores", "estado", EstadoConductor),
+    )
 
     id_conductor: Mapped[int] = mapped_column(Integer, primary_key=True)
     tipo_documento: Mapped[TipoDocumento] = mapped_column(_enum(TipoDocumento))
@@ -173,6 +190,10 @@ class Conductor(Base):
 
 class Viaje(Base):
     __tablename__ = "viajes"
+    __table_args__ = (
+        positivo("viajes", "precio"),
+        valor_de_enum("viajes", "estado", EstadoViaje),
+    )
 
     id_viaje: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_ruta: Mapped[int] = mapped_column(ForeignKey("rutas.id_ruta"), index=True)

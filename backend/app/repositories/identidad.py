@@ -61,6 +61,26 @@ class TokenRecuperacionRepositorio:
             select(TokenRecuperacion).where(TokenRecuperacion.token_hash == token_hash)
         )
 
+    def marcar_usado(self, token_hash: str) -> TokenRecuperacion | None:
+        """Marca el token como usado SOLO si aún no lo estaba (operación atómica).
+
+        Devuelve el registro si esta llamada fue la que lo consumió; ``None`` si
+        no existe o si ya se había usado.
+        """
+        resultado = self.db.execute(
+            update(TokenRecuperacion)
+            .where(TokenRecuperacion.token_hash == token_hash, TokenRecuperacion.usado.is_(False))
+            .values(usado=True)
+        )
+        try:
+            self.db.commit()
+        except SQLAlchemyError:
+            self.db.rollback()
+            raise
+        if resultado.rowcount != 1:
+            return None
+        return self.get_by_hash(token_hash)
+
     def invalidar_pendientes(self, id_usuario: int) -> None:
         """Marca como usados los tokens anteriores del usuario (solo vale el último)."""
         self.db.execute(

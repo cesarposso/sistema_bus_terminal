@@ -13,11 +13,12 @@ import enum
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.enums import EstadoPago, EstadoReembolso, MetodoPago
+from app.models.restricciones import positivo, valor_de_enum
 
 
 def ahora_utc() -> datetime:
@@ -25,15 +26,36 @@ def ahora_utc() -> datetime:
 
 
 def _enum(tipo: type[enum.Enum]) -> Enum:
-    # native_enum=False -> se guarda como VARCHAR + CHECK; funciona igual en SQLite y PostgreSQL.
+    # native_enum=False -> se guarda como VARCHAR; el CHECK va aparte en __table_args__.
     return Enum(tipo, native_enum=False, length=20, validate_strings=True)
+
+
+# Un pago "activo" es uno que está en la pasarela (PENDIENTE) o ya cobró (APROBADO).
+_PAGO_ACTIVO = text("estado IN ('PENDIENTE', 'APROBADO')")
 
 
 class Pago(Base):
     __tablename__ = "pagos"
+    __table_args__ = (
+        positivo("pagos", "valor"),
+        valor_de_enum("pagos", "metodo", MetodoPago),
+        valor_de_enum("pagos", "estado", EstadoPago),
+        # Contra condiciones de carrera: aunque lleguen dos cobros al mismo tiempo,
+        # la base solo deja UN pago pendiente o aprobado por compra.
+        Index(
+            "uq_pagos_compra_activa",
+            "id_compra",
+            unique=True,
+            postgresql_where=_PAGO_ACTIVO,
+            sqlite_where=_PAGO_ACTIVO,
+        ),
+    )
 
     id_pago: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_compra: Mapped[int] = mapped_column(Integer, index=True)  # REF -> ventas.compras
+    # REF -> identidad.usuarios: quién pagó (se toma del token). Con esto cada
+    # cliente solo puede ver SUS pagos. Es NULL en pagos creados antes de este cambio.
+    id_usuario: Mapped[int | None] = mapped_column(Integer, index=True)
     metodo: Mapped[MetodoPago] = mapped_column(_enum(MetodoPago))
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     fecha_hora: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora_utc)
@@ -70,6 +92,10 @@ class Pago(Base):
 
 class Reembolso(Base):
     __tablename__ = "reembolsos"
+    __table_args__ = (
+        positivo("reembolsos", "valor"),
+        valor_de_enum("reembolsos", "estado", EstadoReembolso),
+    )
 
     id_reembolso: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_pago: Mapped[int] = mapped_column(ForeignKey("pagos.id_pago"), index=True)

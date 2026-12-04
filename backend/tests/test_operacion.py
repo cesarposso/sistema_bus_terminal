@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core.database import Base, get_db
-from app.core.dependencies import requiere_admin
+from app.core.dependencies import requiere_admin, usuario_opcional
 from app.main import app
 from app.enums import EstadoViaje, Rol
 from app.models.identidad import Usuario
@@ -44,7 +44,9 @@ def client() -> Generator[TestClient, None, None]:
     app.dependency_overrides[get_db] = db_prueba
     # Estas pruebas son de reglas de negocio, no de permisos: se simula un admin.
     # Los permisos reales (401/403) se prueban al final y en test_identidad.py.
-    app.dependency_overrides[requiere_admin] = lambda: Usuario(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
+    admin = Usuario(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
+    app.dependency_overrides[requiere_admin] = lambda: admin
+    app.dependency_overrides[usuario_opcional] = lambda: admin  # consultas que muestran más al admin
     yield TestClient(app)
     app.dependency_overrides.clear()
     engine.dispose()
@@ -190,7 +192,9 @@ def test_desactivar_ruta(client, ruta):
     assert r.json()["activa"] is False
 
     assert client.get(f"{URL}/rutas").json() == []
-    assert len(client.get(f"{URL}/rutas", params={"incluirInactivas": True}).json()) == 1
+    inactivas = client.get(f"{URL}/rutas", params={"incluirInactivas": True})
+    assert inactivas.status_code == 200
+    assert len(inactivas.json()) == 1
     assert programar(client, ruta).status_code == 409
 
 
@@ -412,8 +416,14 @@ def test_viaje_guarda_el_admin_del_token(client, ruta):
     assert r.json()["idAdminCreador"] == ID_ADMIN
 
 
+def _como_visitante() -> None:
+    """Quita el admin simulado: desde aquí se exige token de verdad."""
+    del app.dependency_overrides[requiere_admin]
+    del app.dependency_overrides[usuario_opcional]
+
+
 def test_sin_token_no_se_puede_administrar_pero_si_consultar(client, ruta):
-    del app.dependency_overrides[requiere_admin]  # ahora se exige token de verdad
+    _como_visitante()
     assert client.post(f"{URL}/ciudades", json={"nombre": "Cali", "departamento": "Valle"}).status_code == 401
     assert client.post(f"{URL}/rutas/{ruta}/desactivar").status_code == 401
     assert client.get(f"{URL}/conductores").status_code == 401
@@ -429,7 +439,7 @@ def test_cliente_con_sesion_recibe_403(client, ruta, monkeypatch):
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "secret_key", "clave-solo-para-pruebas-1234567890")
-    del app.dependency_overrides[requiere_admin]
+    _como_visitante()
     registro = {
         "tipoDocumento": "CC", "numeroDocumento": "1094000111", "nombres": "Ana", "apellidos": "Pérez",
         "correo": "ana@correo.com", "telefono": "3001234567", "contrasena": "Clave1234",
@@ -439,3 +449,94 @@ def test_cliente_con_sesion_recibe_403(client, ruta, monkeypatch):
     headers = {"Authorization": f"Bearer {token.json()['accessToken']}"}
     r = client.post(f"{URL}/ciudades", json={"nombre": "Cali", "departamento": "Valle"}, headers=headers)
     assert r.status_code == 403
+
+
+def test_visitante_no_ve_rutas_inactivas(client, ruta):
+    client.post(f"{URL}/rutas/{ruta}/desactivar")
+    _como_visitante()
+    assert client.get(f"{URL}/rutas", params={"incluirInactivas": True}).status_code == 403
+    assert client.get(f"{URL}/rutas/{ruta}").status_code == 404
+    assert client.get(f"{URL}/rutas").json() == []
+
+
+def test_visitante_ve_viaje_programado_sin_datos_internos(client, ruta):
+    v = programar(client, ruta, idBus=crear_bus(client), idConductor=crear_conductor(client)).json()
+    assert v["idAdminCreador"] == ID_ADMIN  # el admin sí ve todo
+    _como_visitante()
+    r = client.get(f"{URL}/viajes/{v['idViaje']}")
+    assert r.status_code == 200
+    publico = r.json()
+    assert publico["idViaje"] == v["idViaje"] and publico["precio"] == 95000
+    for interno in ("idAdminCreador", "idBus", "idConductor"):
+        assert interno not in publico
+    assert client.get(f"{URL}/viajes/{v['idViaje']}/sillas").status_code == 200
+
+
+def test_visitante_no_ve_viajes_cancelados_ni_finalizados(client, ruta):
+    cancelado = programar(client, ruta, salida(hora=6)).json()["idViaje"]
+    client.post(f"{URL}/viajes/{cancelado}/cancelar")
+    assert client.get(f"{URL}/viajes/{cancelado}").status_code == 200  # admin sí
+    _como_visitante()
+    assert client.get(f"{URL}/viajes/{cancelado}").status_code == 404
+    assert client.get(f"{URL}/viajes/{cancelado}/sillas").status_code == 404
+
+
+def test_busqueda_publica_no_expone_datos_internos(client, ruta):
+    ruta_body = client.get(f"{URL}/rutas/{ruta}").json()
+    programar(client, ruta, salida(dias=10, hora=6))
+    _como_visitante()
+    params = {
+        "idOrigen": ruta_body["idCiudadOrigen"],
+        "idDestino": ruta_body["idCiudadDestino"],
+        "fecha": dia_futuro(10).isoformat(),
+    }
+    (viaje,) = client.get(f"{URL}/viajes/buscar", params=params).json()
+    assert "idAdminCreador" not in viaje and "idConductor" not in viaje and "idBus" not in viaje
+
+
+@pytest.mark.parametrize(
+    "tabla, columna",
+    [("rutas", "precio_base"), ("viajes", "precio"), ("buses", "capacidad")],
+)
+def test_la_base_rechaza_numeros_no_positivos(client, ruta, tabla, columna):
+    """CHECK (> 0) en la base, por si alguien se salta la API (pgAdmin, scripts)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    programar(client, ruta)
+    crear_bus(client)
+    db = next(app.dependency_overrides[get_db]())
+    with pytest.raises(IntegrityError):
+        db.execute(text(f"UPDATE {tabla} SET {columna} = -1"))
+        db.commit()
+    db.rollback()
+    db.close()
+
+
+def test_la_base_rechaza_estados_que_no_existen(client, ruta):
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    programar(client, ruta)
+    db = next(app.dependency_overrides[get_db]())
+    with pytest.raises(IntegrityError):
+        db.execute(text("UPDATE viajes SET estado = 'REGALADO'"))
+        db.commit()
+    db.rollback()
+    db.close()
+
+
+def test_sqlite_revisa_llaves_foraneas(client):
+    """PRAGMA foreign_keys=ON: SQLite ya no acepta un viaje con una ruta que no existe."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    db = next(app.dependency_overrides[get_db]())
+    with pytest.raises(IntegrityError):
+        db.execute(text(
+            "INSERT INTO viajes (id_ruta, id_admin_creador, fecha_hora_salida, fecha_hora_llegada_estimada, precio, estado) "
+            "VALUES (999, 1, '2030-01-01', '2030-01-02', 1000, 'PROGRAMADO')"
+        ))
+        db.commit()
+    db.rollback()
+    db.close()

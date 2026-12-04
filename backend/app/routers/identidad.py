@@ -4,12 +4,14 @@
 - ``/usuarios``: registro, perfil propio y administración de usuarios.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.config import settings
 from app.core.dependencies import requiere_admin, usuario_actual
+from app.core.limitador import error_429, limitador, limitar_por_ip
 from app.externos.notificaciones import ServicioNotificaciones, get_notificaciones
 from app.models.identidad import Usuario
 from app.repositories.identidad import TokenRecuperacionRepositorio, UsuarioRepositorio
@@ -62,26 +64,44 @@ def get_recuperacion_service(
     )
 
 
+# ---------- Límites de intentos (contra fuerza bruta) ----------
+# Por IP: frenan a quien prueba muchas contraseñas o crea cuentas en masa.
+LIMITE_LOGIN = limitar_por_ip("login", maximo=10, ventana_seg=60)
+LIMITE_REGISTRO = limitar_por_ip("registro", maximo=10, ventana_seg=3600)
+LIMITE_RECUPERAR = limitar_por_ip("recuperar", maximo=5, ventana_seg=900)
+LIMITE_RESTABLECER = limitar_por_ip("restablecer", maximo=10, ventana_seg=900)
+# Por correo: tras 5 contraseñas malas, esa cuenta queda en espera 15 minutos
+# aunque el atacante cambie de IP.
+FALLOS_POR_CORREO = 5
+VENTANA_FALLOS_SEG = 900
+
+
 def _iniciar_sesion(service: AuthService, correo: str, contrasena: str) -> str:
+    clave_fallos = f"login-fallido:{correo.strip().lower()}"
+    if settings.limitar_intentos and limitador.excedido(clave_fallos, FALLOS_POR_CORREO, VENTANA_FALLOS_SEG):
+        raise error_429(VENTANA_FALLOS_SEG)
     try:
-        return service.iniciar_sesion(correo, contrasena)
+        token = service.iniciar_sesion(correo, contrasena)
     except (CredencialesInvalidasError, UsuarioInactivoError) as e:
+        limitador.registrar(clave_fallos, FALLOS_POR_CORREO, VENTANA_FALLOS_SEG)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
         )
+    limitador.olvidar(clave_fallos)
+    return token
 
 
 # ---------- Sesión ----------
 
-@router.post("/login", response_model=TokenAcceso)
+@router.post("/login", response_model=TokenAcceso, dependencies=[LIMITE_LOGIN])
 def login(datos: UsuarioIniciarSesion, service: AuthService = Depends(get_auth_service)):
     """Login del frontend (JSON). Responde ``{"accessToken": ..., "tokenType": "bearer"}``."""
     return TokenAcceso(access_token=_iniciar_sesion(service, datos.correo, datos.contrasena))
 
 
-@router.post("/token", include_in_schema=False)
+@router.post("/token", include_in_schema=False, dependencies=[LIMITE_LOGIN])
 def login_formulario(
     form: OAuth2PasswordRequestForm = Depends(),
     service: AuthService = Depends(get_auth_service),
@@ -102,7 +122,12 @@ def logout(usuario: Usuario = Depends(usuario_actual)):
 
 # ---------- Recuperación de contraseña ----------
 
-@router.post("/recuperar", response_model=Mensaje, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/recuperar",
+    response_model=Mensaje,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[LIMITE_RECUPERAR],
+)
 def solicitar_recuperacion(
     datos: SolicitarRecuperacion,
     service: RecuperacionService = Depends(get_recuperacion_service),
@@ -112,7 +137,7 @@ def solicitar_recuperacion(
     return Mensaje(mensaje="Si el correo está registrado, recibirás un enlace de recuperación")
 
 
-@router.post("/restablecer", response_model=Mensaje)
+@router.post("/restablecer", response_model=Mensaje, dependencies=[LIMITE_RESTABLECER])
 def restablecer_contrasena(
     datos: RestablecerContrasena,
     service: RecuperacionService = Depends(get_recuperacion_service),
@@ -126,7 +151,12 @@ def restablecer_contrasena(
 
 # ---------- Registro y perfil propio ----------
 
-@usuarios_router.post("", response_model=UsuarioRespuesta, status_code=status.HTTP_201_CREATED)
+@usuarios_router.post(
+    "",
+    response_model=UsuarioRespuesta,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[LIMITE_REGISTRO],
+)
 def registrar(datos: UsuarioRegistrar, service: UsuarioService = Depends(get_usuario_service)):
     try:
         return service.registrar(datos)

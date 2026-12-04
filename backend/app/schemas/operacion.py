@@ -162,15 +162,22 @@ class AsignarConductor(BaseSchema):
     id_conductor: int = Field(gt=0)
 
 
-class ViajeRespuesta(BaseSchema):
+class ViajePublico(BaseSchema):
+    """Lo que ve un cliente o visitante: sin datos internos de la operación."""
+
     id_viaje: int
     id_ruta: int
-    id_bus: int | None
-    id_conductor: int | None
-    id_admin_creador: int
     origen: str
     destino: str
     fecha_hora_salida: FechaHoraUtc
     fecha_hora_llegada_estimada: FechaHoraUtc
     precio: Dinero
     estado: EstadoViaje
+
+
+class ViajeRespuesta(ViajePublico):
+    """Vista completa del administrador (panel): incluye bus, conductor y creador."""
+
+    id_bus: int | None
+    id_conductor: int | None
+    id_admin_creador: int

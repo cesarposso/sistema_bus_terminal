@@ -3,13 +3,12 @@
 --
 
 
--- Dumped from database version 17.12
--- Dumped by pg_dump version 17.12
+-- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
-SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -33,7 +32,9 @@ CREATE TABLE public.buses (
     marca character varying(50) NOT NULL,
     modelo integer NOT NULL,
     capacidad integer NOT NULL,
-    estado character varying(20) NOT NULL
+    estado character varying(20) NOT NULL,
+    CONSTRAINT ck_buses_capacidad_positivo CHECK ((capacidad > 0)),
+    CONSTRAINT ck_buses_estado_valido CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'EN_MANTENIMIENTO'::character varying, 'INACTIVO'::character varying])::text[])))
 );
 
 
@@ -102,7 +103,10 @@ CREATE TABLE public.conductores (
     numero_licencia character varying(30) NOT NULL,
     categoria_licencia character varying(20) NOT NULL,
     fecha_vencimiento_licencia date NOT NULL,
-    estado character varying(20) NOT NULL
+    estado character varying(20) NOT NULL,
+    CONSTRAINT ck_conductores_categoria_licencia_valido CHECK (((categoria_licencia)::text = ANY ((ARRAY['C1'::character varying, 'C2'::character varying, 'C3'::character varying])::text[]))),
+    CONSTRAINT ck_conductores_estado_valido CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'SUSPENDIDO'::character varying, 'RETIRADO'::character varying])::text[]))),
+    CONSTRAINT ck_conductores_tipo_documento_valido CHECK (((tipo_documento)::text = ANY ((ARRAY['CC'::character varying, 'CE'::character varying, 'TI'::character varying, 'PASAPORTE'::character varying, 'PPT'::character varying])::text[])))
 );
 
 
@@ -139,7 +143,11 @@ CREATE TABLE public.pagos (
     estado character varying(20) NOT NULL,
     referencia_pasarela character varying(64),
     codigo_autorizacion character varying(32),
-    motivo_rechazo character varying(255)
+    motivo_rechazo character varying(255),
+    id_usuario integer,
+    CONSTRAINT ck_pagos_estado_valido CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE'::character varying, 'APROBADO'::character varying, 'RECHAZADO'::character varying])::text[]))),
+    CONSTRAINT ck_pagos_metodo_valido CHECK (((metodo)::text = ANY ((ARRAY['TARJETA_CREDITO'::character varying, 'TARJETA_DEBITO'::character varying, 'PSE'::character varying, 'BILLETERA_DIGITAL'::character varying])::text[]))),
+    CONSTRAINT ck_pagos_valor_positivo CHECK ((valor > (0)::numeric))
 );
 
 
@@ -176,7 +184,9 @@ CREATE TABLE public.reembolsos (
     fecha_procesado timestamp with time zone,
     estado character varying(20) NOT NULL,
     referencia_pasarela character varying(64),
-    motivo_fallo character varying(255)
+    motivo_fallo character varying(255),
+    CONSTRAINT ck_reembolsos_estado_valido CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE'::character varying, 'PROCESADO'::character varying, 'FALLIDO'::character varying])::text[]))),
+    CONSTRAINT ck_reembolsos_valor_positivo CHECK ((valor > (0)::numeric))
 );
 
 
@@ -212,7 +222,10 @@ CREATE TABLE public.rutas (
     duracion_estimada_min integer NOT NULL,
     precio_base numeric(12,2) NOT NULL,
     activa boolean NOT NULL,
-    CONSTRAINT ck_ruta_origen_distinto_destino CHECK ((id_ciudad_origen <> id_ciudad_destino))
+    CONSTRAINT ck_ruta_origen_distinto_destino CHECK ((id_ciudad_origen <> id_ciudad_destino)),
+    CONSTRAINT ck_rutas_distancia_km_positivo CHECK ((distancia_km > (0)::numeric)),
+    CONSTRAINT ck_rutas_duracion_estimada_min_positivo CHECK ((duracion_estimada_min > 0)),
+    CONSTRAINT ck_rutas_precio_base_positivo CHECK ((precio_base > (0)::numeric))
 );
 
 
@@ -244,7 +257,9 @@ CREATE TABLE public.sillas (
     id_silla integer NOT NULL,
     id_bus integer NOT NULL,
     numero integer NOT NULL,
-    ubicacion character varying(20) NOT NULL
+    ubicacion character varying(20) NOT NULL,
+    CONSTRAINT ck_sillas_numero_positivo CHECK ((numero > 0)),
+    CONSTRAINT ck_sillas_ubicacion_valido CHECK (((ubicacion)::text = ANY ((ARRAY['VENTANA'::character varying, 'PASILLO'::character varying])::text[])))
 );
 
 
@@ -316,7 +331,10 @@ CREATE TABLE public.usuarios (
     rol character varying(20) NOT NULL,
     estado character varying(20) NOT NULL,
     fecha_registro timestamp with time zone NOT NULL,
-    contrasena_hash character varying(255) NOT NULL
+    contrasena_hash character varying(255) NOT NULL,
+    CONSTRAINT ck_usuarios_estado_valido CHECK (((estado)::text = ANY ((ARRAY['ACTIVO'::character varying, 'INACTIVO'::character varying, 'BLOQUEADO'::character varying])::text[]))),
+    CONSTRAINT ck_usuarios_rol_valido CHECK (((rol)::text = ANY ((ARRAY['CLIENTE'::character varying, 'ADMINISTRADOR'::character varying])::text[]))),
+    CONSTRAINT ck_usuarios_tipo_documento_valido CHECK (((tipo_documento)::text = ANY ((ARRAY['CC'::character varying, 'CE'::character varying, 'TI'::character varying, 'PASAPORTE'::character varying, 'PPT'::character varying])::text[])))
 );
 
 
@@ -353,7 +371,9 @@ CREATE TABLE public.viajes (
     fecha_hora_salida timestamp with time zone NOT NULL,
     fecha_hora_llegada_estimada timestamp with time zone NOT NULL,
     precio numeric(12,2) NOT NULL,
-    estado character varying(20) NOT NULL
+    estado character varying(20) NOT NULL,
+    CONSTRAINT ck_viajes_estado_valido CHECK (((estado)::text = ANY ((ARRAY['PROGRAMADO'::character varying, 'EN_CURSO'::character varying, 'FINALIZADO'::character varying, 'CANCELADO'::character varying])::text[]))),
+    CONSTRAINT ck_viajes_precio_positivo CHECK ((precio > (0)::numeric))
 );
 
 
@@ -639,6 +659,13 @@ CREATE INDEX ix_pagos_id_compra ON public.pagos USING btree (id_compra);
 
 
 --
+-- Name: ix_pagos_id_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_pagos_id_usuario ON public.pagos USING btree (id_usuario);
+
+
+--
 -- Name: ix_reembolsos_id_pago; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -699,6 +726,20 @@ CREATE INDEX ix_viajes_id_conductor ON public.viajes USING btree (id_conductor);
 --
 
 CREATE INDEX ix_viajes_id_ruta ON public.viajes USING btree (id_ruta);
+
+
+--
+-- Name: uq_pagos_compra_activa; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_pagos_compra_activa ON public.pagos USING btree (id_compra) WHERE ((estado)::text = ANY ((ARRAY['PENDIENTE'::character varying, 'APROBADO'::character varying])::text[]));
+
+
+--
+-- Name: uq_usuarios_correo_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_usuarios_correo_lower ON public.usuarios USING btree (lower((correo)::text));
 
 
 --

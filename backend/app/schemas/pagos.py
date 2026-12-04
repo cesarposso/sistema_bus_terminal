@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import Field, PlainSerializer
+from pydantic import ConfigDict, Field, PlainSerializer
 
 from app.enums import EstadoPago, EstadoReembolso, MetodoPago
 from app.schemas.base import BaseSchema
@@ -18,14 +18,17 @@ Dinero = Annotated[
 
 
 class PagoCrear(BaseSchema):
+    """Lo que manda el cliente para pagar.
+
+    NO lleva ``valor``: el total se toma de la compra guardada en Ventas. Si el
+    frontend lo sigue enviando, se rechaza con 422 (``extra="forbid"``) para que
+    nadie crea que ese valor se usa.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     id_compra: int = Field(gt=0)
-    valor: Dinero
     metodo: MetodoPago
-
-
-class ReembolsoCrear(BaseSchema):
-    id_cancelacion: int = Field(gt=0)
-    valor: Dinero
 
 
 class ReembolsoRespuesta(BaseSchema):

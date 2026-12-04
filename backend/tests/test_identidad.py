@@ -177,6 +177,9 @@ def test_documento_duplicado(client: TestClient) -> None:
         {"correo": "no-es-correo"},
         {"tipoDocumento": "LICENCIA"},
         {"nombres": "A"},
+        {"nombres": "<script>alert(1)</script>"},
+        {"apellidos": "<b>Pérez</b>"},
+        {"nombres": "Ana1"},
     ],
 )
 def test_registro_rechaza_datos_invalidos(client: TestClient, cambio: dict) -> None:
@@ -380,3 +383,108 @@ def test_cambiar_estado_de_usuario_inexistente(client: TestClient, sesion: sessi
     headers = crear_admin(client, sesion)
     r = client.patch(f"{API}/usuarios/9999/estado", json={"estado": "INACTIVO"}, headers=headers)
     assert r.status_code == 404
+
+
+# ---------- Seguridad: nombres, carreras y límite de intentos ----------
+
+def test_nombres_validos_con_tildes_y_apostrofos(client: TestClient) -> None:
+    r = registrar(client, nombres="María  José", apellidos="D'Angelo-Núñez")
+    assert r.status_code == 201, r.text
+    assert r.json()["nombres"] == "María José"  # espacios repetidos se normalizan
+
+
+def test_perfil_no_acepta_html_en_nombres(client: TestClient) -> None:
+    registrar(client)
+    r = client.put(
+        f"{API}/usuarios/me/perfil",
+        json={"nombres": "<img src=x onerror=alert(1)>", "apellidos": "Pérez", "telefono": "3001234567"},
+        headers=cabecera(client),
+    )
+    assert r.status_code == 422
+
+
+def test_la_base_no_deja_dos_correos_que_solo_cambian_mayusculas(client: TestClient, sesion: sessionmaker) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    registrar(client)
+    with sesion() as db:
+        db.add(Usuario(
+            tipo_documento="CC", numero_documento="555555", nombres="Ana", apellidos="Pérez",
+            correo="ANA@correo.com", telefono="3001234567", contrasena_hash="x",
+        ))
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+
+def test_token_de_recuperacion_se_consume_una_sola_vez(
+    client: TestClient, sesion: sessionmaker, notificaciones: NotificacionesConsola
+) -> None:
+    """Aunque dos peticiones lleguen con el mismo token, solo una lo consume."""
+    from app.repositories.identidad import TokenRecuperacionRepositorio
+    from app.services.identidad import TokenRecuperacionInvalidoError, TokenRecuperacionService
+
+    registrar(client)
+    client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
+    token = token_del_correo(notificaciones)
+    with sesion() as db1, sesion() as db2:
+        primero = TokenRecuperacionService(TokenRecuperacionRepositorio(db1))
+        segundo = TokenRecuperacionService(TokenRecuperacionRepositorio(db2))
+        assert primero.consumir(token) == 1
+        with pytest.raises(TokenRecuperacionInvalidoError):
+            segundo.consumir(token)
+
+
+def test_login_bloquea_tras_cinco_contrasenas_malas(client: TestClient) -> None:
+    registrar(client)
+    for _ in range(5):
+        assert login(client, contrasena="Incorrecta1").status_code == 401
+    r = login(client)  # ni siquiera con la clave correcta, por 15 minutos
+    assert r.status_code == 429
+    assert "Retry-After" in r.headers
+    # Otra cuenta no se ve afectada por los fallos de Ana.
+    registrar(client, correo="beto@correo.com", numeroDocumento="22223333")
+    assert login(client, correo="beto@correo.com").status_code == 200
+
+
+def test_login_exitoso_reinicia_los_fallos(client: TestClient) -> None:
+    registrar(client)
+    for _ in range(4):
+        login(client, contrasena="Incorrecta1")
+    assert login(client).status_code == 200
+    for _ in range(4):
+        assert login(client, contrasena="Incorrecta1").status_code == 401
+
+
+def test_limite_por_ip_en_login_y_registro(client: TestClient) -> None:
+    for i in range(10):
+        login(client, correo=f"nadie{i}@correo.com")  # correos distintos: solo cuenta la IP
+    assert login(client, correo="otro@correo.com").status_code == 429
+
+    for i in range(10):
+        registrar(client, correo=f"u{i}@correo.com", numeroDocumento=f"7000{i}")
+    assert registrar(client, correo="u99@correo.com", numeroDocumento="700099").status_code == 429
+
+
+def test_limite_en_recuperar_contrasena(client: TestClient) -> None:
+    for _ in range(5):
+        assert client.post(f"{API}/auth/recuperar", json={"correo": "x@correo.com"}).status_code == 202
+    assert client.post(f"{API}/auth/recuperar", json={"correo": "x@correo.com"}).status_code == 429
+
+
+def test_limite_se_puede_apagar_para_demos(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "limitar_intentos", False)
+    for _ in range(12):
+        assert login(client, correo="nadie@correo.com").status_code == 401
+
+
+def test_produccion_exige_configuracion_segura(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import validar_configuracion
+
+    monkeypatch.setattr(settings, "entorno", "produccion")
+    monkeypatch.setattr(settings, "secret_key", "corta")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        validar_configuracion()
+    monkeypatch.setattr(settings, "secret_key", "x" * 40)
+    monkeypatch.setattr(settings, "database_url", "sqlite:///./dev.db")
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        validar_configuracion()

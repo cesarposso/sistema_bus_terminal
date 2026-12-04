@@ -9,6 +9,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from decimal import Decimal
 
+from fastapi import HTTPException, status
+
+from app.core.config import settings
 from app.enums import MetodoPago
 
 
@@ -39,7 +42,11 @@ class PasarelaPago(ABC):
 
 
 class PasarelaSimulada(PasarelaPago):
-    """Pasarela falsa para desarrollo y demostraciones.
+    """Pasarela falsa SOLO para desarrollo y demostraciones.
+
+    No cobra dinero de verdad ni verifica firmas: aprueba cualquier cobro bajo
+    el límite y cualquier reembolso. Por eso ``get_pasarela`` se niega a usarla
+    cuando ``ENTORNO`` no es de desarrollo.
 
     Regla de simulación: aprueba todo cobro hasta ``limite_aprobacion`` y rechaza
     los que lo superan con "Fondos insuficientes".
@@ -73,5 +80,14 @@ _pasarela = PasarelaSimulada()
 
 
 def get_pasarela() -> PasarelaPago:
-    """Dependencia de FastAPI."""
+    """Dependencia de FastAPI.
+
+    En producción responde 503 hasta que se configure una pasarela real
+    (Wompi, PayU, Mercado Pago...) que confirme cada pago con su webhook firmado.
+    """
+    if not settings.es_desarrollo:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No hay una pasarela de pago real configurada para este entorno",
+        )
     return _pasarela
