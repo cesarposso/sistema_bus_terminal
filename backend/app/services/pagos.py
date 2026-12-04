@@ -41,27 +41,16 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import confirmar
+from app.core.exceptions import NoEncontradoError, ReglaNegocioError, ServicioNoDisponibleError
+from app.core.security import UsuarioAutenticado
 
 from app.enums import EstadoPago, EstadoReembolso, MetodoPago
 from app.externos.pasarela_pago import PasarelaPago, RespuestaPasarela
-from app.models.identidad import Usuario
 from app.models.pagos import Pago, Reembolso
 from app.repositories import pagos as repo
 from app.schemas.pagos import PagoCrear
 
 logger = logging.getLogger(__name__)
-
-
-class NoEncontradoError(Exception):
-    """El recurso pedido no existe o no es de quien lo pide (-> HTTP 404)."""
-
-
-class ReglaNegocioError(Exception):
-    """La operación viola una regla de negocio (-> HTTP 409)."""
-
-
-class ServicioNoDisponibleError(Exception):
-    """Falta un dominio o un sistema externo para poder operar (-> HTTP 503)."""
 
 
 # ----------------------------------------------------- puerto hacia Ventas
@@ -104,7 +93,7 @@ def procesar_pago(
     pasarela: PasarelaPago,
     compras: ConsultaCompras,
     datos: PagoCrear,
-    usuario: Usuario,
+    usuario: UsuarioAutenticado,
 ) -> Pago:
     compra = compras.obtener_compra(db, datos.id_compra)
     # Misma respuesta si no existe o si es de otro: no se revela qué compras existen.
@@ -181,11 +170,11 @@ def _guardar_resultado(db: Session, aplicar, que: str, respuesta: RespuestaPasar
     return resultado
 
 
-def _puede_ver(pago: Pago, usuario: Usuario) -> bool:
+def _puede_ver(pago: Pago, usuario: UsuarioAutenticado) -> bool:
     return usuario.es_administrador() or pago.id_usuario == usuario.id_usuario
 
 
-def obtener_pago(db: Session, id_pago: int, usuario: Usuario) -> Pago:
+def obtener_pago(db: Session, id_pago: int, usuario: UsuarioAutenticado) -> Pago:
     pago = repo.obtener_pago(db, id_pago)
     # Un pago ajeno responde 404 (no 403) para no confirmar que ese id existe.
     if pago is None or not _puede_ver(pago, usuario):
@@ -193,7 +182,7 @@ def obtener_pago(db: Session, id_pago: int, usuario: Usuario) -> Pago:
     return pago
 
 
-def listar_pagos_de_compra(db: Session, id_compra: int, usuario: Usuario) -> list[Pago]:
+def listar_pagos_de_compra(db: Session, id_compra: int, usuario: UsuarioAutenticado) -> list[Pago]:
     id_dueno = None if usuario.es_administrador() else usuario.id_usuario
     return repo.listar_pagos_de_compra(db, id_compra, id_dueno)
 
@@ -254,7 +243,7 @@ def reintentar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int)
     return _reembolsar_y_guardar(db, pasarela, *datos)
 
 
-def obtener_reembolso(db: Session, id_reembolso: int, usuario: Usuario) -> Reembolso:
+def obtener_reembolso(db: Session, id_reembolso: int, usuario: UsuarioAutenticado) -> Reembolso:
     reembolso = repo.obtener_reembolso(db, id_reembolso)
     if reembolso is None or not _puede_ver(reembolso.pago, usuario):
         raise NoEncontradoError(f"Reembolso {id_reembolso} no encontrado")

@@ -377,7 +377,7 @@ def test_admin_no_puede_cambiar_su_propio_estado(client: TestClient, sesion: ses
     headers = crear_admin(client, sesion)
     id_admin = client.get(f"{API}/usuarios/me", headers=headers).json()["idUsuario"]
     r = client.patch(f"{API}/usuarios/{id_admin}/estado", json={"estado": "INACTIVO"}, headers=headers)
-    assert r.status_code == 400
+    assert r.status_code == 409  # regla de negocio, igual que en Operación y Pagos
 
 
 def test_cambiar_estado_de_usuario_inexistente(client: TestClient, sesion: sessionmaker) -> None:
@@ -421,18 +421,17 @@ def test_token_de_recuperacion_se_consume_una_sola_vez(
     client: TestClient, sesion: sessionmaker, notificaciones: NotificacionesConsola
 ) -> None:
     """Aunque dos peticiones lleguen con el mismo token, solo una lo consume."""
-    from app.repositories.identidad import TokenRecuperacionRepositorio
-    from app.services.identidad import TokenRecuperacionInvalidoError, TokenRecuperacionService
+    from app.core.exceptions import SolicitudInvalidaError
+    from app.services.identidad import consumir_token_recuperacion
 
     registrar(client)
     client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
     token = token_del_correo(notificaciones)
     with sesion() as db1, sesion() as db2:
-        primero = TokenRecuperacionService(TokenRecuperacionRepositorio(db1))
-        segundo = TokenRecuperacionService(TokenRecuperacionRepositorio(db2))
-        assert primero.consumir(token) == 1
-        with pytest.raises(TokenRecuperacionInvalidoError):
-            segundo.consumir(token)
+        assert consumir_token_recuperacion(db1, token) == 1
+        db1.commit()
+        with pytest.raises(SolicitudInvalidaError):
+            consumir_token_recuperacion(db2, token)
 
 
 def test_login_bloquea_tras_cinco_contrasenas_malas(client: TestClient) -> None:

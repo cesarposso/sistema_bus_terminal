@@ -44,6 +44,7 @@ from app.models.operacion import (
     ahora_utc,
 )
 from app.core.database import confirmar
+from app.core.exceptions import NoEncontradoError, ReglaNegocioError
 from app.repositories import operacion as repo
 from app.schemas.operacion import (
     BusCrear,
@@ -59,14 +60,6 @@ from app.schemas.operacion import (
 # Se usa para que "buscar viajes del 1 de diciembre" sea el día en hora colombiana.
 ZONA_COLOMBIA = timezone(timedelta(hours=-5), name="America/Bogota")
 CATEGORIAS_PARA_BUS = (CategoriaLicencia.C2, CategoriaLicencia.C3)
-
-
-class NoEncontradoError(Exception):
-    """El recurso pedido no existe (-> HTTP 404)."""
-
-
-class ReglaNegocioError(Exception):
-    """La operación viola una regla de negocio (-> HTTP 409)."""
 
 
 # ======================================================================= Ciudad

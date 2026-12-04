@@ -2,19 +2,21 @@
 
 - ``/auth``: inicio y cierre de sesión, recuperación de contraseña.
 - ``/usuarios``: registro, perfil propio y administración de usuarios.
+
+Igual que Operación y Pagos: el router solo traduce HTTP <-> servicio. Los
+errores de dominio los convierte en HTTP el manejador único de ``main.py``.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
 from app.core.config import settings
-from app.core.dependencies import requiere_admin, usuario_actual
+from app.core.database import get_db
+from app.core.dependencies import UsuarioAutenticado, requiere_admin, usuario_actual
+from app.core.exceptions import NoAutenticadoError
 from app.core.limitador import error_429, limitador, limitar_por_ip
 from app.externos.notificaciones import ServicioNotificaciones, get_notificaciones
-from app.models.identidad import Usuario
-from app.repositories.identidad import TokenRecuperacionRepositorio, UsuarioRepositorio
 from app.schemas.identidad import (
     Mensaje,
     RestablecerContrasena,
@@ -26,43 +28,10 @@ from app.schemas.identidad import (
     UsuarioRegistrar,
     UsuarioRespuesta,
 )
-from app.services.auth_service import AuthService
-from app.services.identidad import (
-    CredencialesInvalidasError,
-    PermisoDenegadoError,
-    RecuperacionService,
-    TokenRecuperacionInvalidoError,
-    TokenRecuperacionService,
-    UsuarioDuplicadoError,
-    UsuarioError,
-    UsuarioInactivoError,
-    UsuarioNoEncontradoError,
-    UsuarioService,
-)
+from app.services import identidad as servicio
 
 router = APIRouter(prefix="/auth", tags=["identidad"])
 usuarios_router = APIRouter(prefix="/usuarios", tags=["identidad"])
-
-
-# ---------- Dependencias de servicio ----------
-
-def get_usuario_service(db: Session = Depends(get_db)) -> UsuarioService:
-    return UsuarioService(UsuarioRepositorio(db))
-
-
-def get_auth_service(service: UsuarioService = Depends(get_usuario_service)) -> AuthService:
-    return AuthService(service)
-
-
-def get_recuperacion_service(
-    db: Session = Depends(get_db),
-    notificaciones: ServicioNotificaciones = Depends(get_notificaciones),
-) -> RecuperacionService:
-    return RecuperacionService(
-        UsuarioService(UsuarioRepositorio(db)),
-        TokenRecuperacionService(TokenRecuperacionRepositorio(db)),
-        notificaciones,
-    )
 
 
 # ---------- Límites de intentos (contra fuerza bruta) ----------
@@ -77,19 +46,15 @@ FALLOS_POR_CORREO = 5
 VENTANA_FALLOS_SEG = 900
 
 
-def _iniciar_sesion(service: AuthService, correo: str, contrasena: str) -> str:
+def _iniciar_sesion(db: Session, correo: str, contrasena: str) -> str:
     clave_fallos = f"login-fallido:{correo.strip().lower()}"
     if settings.limitar_intentos and limitador.excedido(clave_fallos, FALLOS_POR_CORREO, VENTANA_FALLOS_SEG):
         raise error_429(VENTANA_FALLOS_SEG)
     try:
-        token = service.iniciar_sesion(correo, contrasena)
-    except (CredencialesInvalidasError, UsuarioInactivoError) as e:
-        limitador.registrar(clave_fallos, FALLOS_POR_CORREO, VENTANA_FALLOS_SEG)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e),
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        token = servicio.iniciar_sesion(db, correo, contrasena)
+    except NoAutenticadoError:
+        limitador.registrar(clave_fallos, FALLOS_POR_CORREO, VENTANA_FALLOS_SEG)  # cuenta el fallo
+        raise
     limitador.olvidar(clave_fallos)
     return token
 
@@ -97,35 +62,28 @@ def _iniciar_sesion(service: AuthService, correo: str, contrasena: str) -> str:
 # ---------- Sesión ----------
 
 @router.post("/login", response_model=TokenAcceso, dependencies=[LIMITE_LOGIN])
-def login(datos: UsuarioIniciarSesion, service: AuthService = Depends(get_auth_service)):
+def login(datos: UsuarioIniciarSesion, db: Session = Depends(get_db)):
     """Login del frontend (JSON). Responde ``{"accessToken": ..., "tokenType": "bearer"}``."""
-    return TokenAcceso(access_token=_iniciar_sesion(service, datos.correo, datos.contrasena))
+    return TokenAcceso(access_token=_iniciar_sesion(db, datos.correo, datos.contrasena))
 
 
 @router.post("/token", include_in_schema=False, dependencies=[LIMITE_LOGIN])
-def login_formulario(
-    form: OAuth2PasswordRequestForm = Depends(),
-    service: AuthService = Depends(get_auth_service),
-):
+def login_formulario(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     """Login con formulario para el botón "Authorize" de /docs (el campo username es el correo).
 
     Devuelve las llaves en snake_case porque así lo exige el estándar OAuth2.
     """
-    token = _iniciar_sesion(service, form.username, form.password)
-    return {"access_token": token, "token_type": "bearer"}
+    return {"access_token": _iniciar_sesion(db, form.username, form.password), "token_type": "bearer"}
 
 
 @router.post("/logout", response_model=Mensaje)
-def logout(
-    usuario: Usuario = Depends(usuario_actual),
-    service: UsuarioService = Depends(get_usuario_service),
-):
+def logout(usuario: UsuarioAutenticado = Depends(usuario_actual), db: Session = Depends(get_db)):
     """Cierra la sesión de verdad: el token deja de servir en el acto.
 
     Se cierran TODAS las sesiones del usuario (todos sus dispositivos), porque
     el JWT no se guarda en la base; lo que cambia es ``usuarios.token_version``.
     """
-    service.cerrar_sesion(usuario)
+    servicio.cerrar_sesion(db, usuario.id_usuario)
     return Mensaje(mensaje="Sesión cerrada")
 
 
@@ -139,22 +97,17 @@ def logout(
 )
 def solicitar_recuperacion(
     datos: SolicitarRecuperacion,
-    service: RecuperacionService = Depends(get_recuperacion_service),
+    db: Session = Depends(get_db),
+    notificaciones: ServicioNotificaciones = Depends(get_notificaciones),
 ):
-    service.solicitar(datos.correo)
+    servicio.solicitar_recuperacion(db, notificaciones, datos.correo)
     # Respuesta idéntica exista o no el correo: evita enumerar usuarios
     return Mensaje(mensaje="Si el correo está registrado, recibirás un enlace de recuperación")
 
 
 @router.post("/restablecer", response_model=Mensaje, dependencies=[LIMITE_RESTABLECER])
-def restablecer_contrasena(
-    datos: RestablecerContrasena,
-    service: RecuperacionService = Depends(get_recuperacion_service),
-):
-    try:
-        service.restablecer(datos.token, datos.nueva_contrasena)
-    except (TokenRecuperacionInvalidoError, UsuarioNoEncontradoError):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Token inválido o expirado")
+def restablecer_contrasena(datos: RestablecerContrasena, db: Session = Depends(get_db)):
+    servicio.restablecer_contrasena(db, datos.token, datos.nueva_contrasena)
     return Mensaje(mensaje="Contraseña actualizada")
 
 
@@ -166,49 +119,36 @@ def restablecer_contrasena(
     status_code=status.HTTP_201_CREATED,
     dependencies=[LIMITE_REGISTRO],
 )
-def registrar(datos: UsuarioRegistrar, service: UsuarioService = Depends(get_usuario_service)):
-    try:
-        return service.registrar(datos)
-    except UsuarioDuplicadoError as e:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+def registrar(datos: UsuarioRegistrar, db: Session = Depends(get_db)):
+    return servicio.registrar(db, datos)
 
 
 @usuarios_router.get("/me", response_model=UsuarioRespuesta)
-def obtener_mi_perfil(usuario: Usuario = Depends(usuario_actual)):
-    return usuario
+def obtener_mi_perfil(usuario: UsuarioAutenticado = Depends(usuario_actual), db: Session = Depends(get_db)):
+    return servicio.obtener_usuario(db, usuario.id_usuario)
 
 
 @usuarios_router.put("/me/perfil", response_model=UsuarioRespuesta)
 def actualizar_mi_perfil(
     datos: UsuarioActualizarPerfil,
-    usuario: Usuario = Depends(usuario_actual),
-    service: UsuarioService = Depends(get_usuario_service),
+    usuario: UsuarioAutenticado = Depends(usuario_actual),
+    db: Session = Depends(get_db),
 ):
-    return service.actualizar_perfil(usuario.id_usuario, datos)
+    return servicio.actualizar_perfil(db, usuario.id_usuario, datos)
 
 
 # ---------- Administración (solo ADMINISTRADOR) ----------
 
-@usuarios_router.get("", response_model=list[UsuarioRespuesta])
-def listar_usuarios(
-    _admin: Usuario = Depends(requiere_admin),
-    service: UsuarioService = Depends(get_usuario_service),
-):
-    return service.listar()
+@usuarios_router.get("", response_model=list[UsuarioRespuesta], dependencies=[Depends(requiere_admin)])
+def listar_usuarios(db: Session = Depends(get_db)):
+    return servicio.listar_usuarios(db)
 
 
 @usuarios_router.patch("/{id_usuario}/estado", response_model=UsuarioRespuesta)
 def cambiar_estado_usuario(
     id_usuario: int,
     datos: UsuarioCambiarEstado,
-    admin: Usuario = Depends(requiere_admin),
-    service: UsuarioService = Depends(get_usuario_service),
+    admin: UsuarioAutenticado = Depends(requiere_admin),
+    db: Session = Depends(get_db),
 ):
-    try:
-        return service.cambiar_estado(id_usuario, datos.estado, admin.id_usuario)
-    except UsuarioNoEncontradoError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except PermisoDenegadoError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
-    except UsuarioError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    return servicio.cambiar_estado(db, id_usuario, datos.estado, admin.id_usuario)

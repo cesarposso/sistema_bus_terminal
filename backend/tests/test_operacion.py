@@ -16,10 +16,9 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core.database import Base, get_db
-from app.core.dependencies import requiere_admin, usuario_opcional
+from app.core.dependencies import UsuarioAutenticado, requiere_admin, usuario_opcional
 from app.main import app
 from app.enums import EstadoViaje, Rol
-from app.models.identidad import Usuario
 from app.models.operacion import Viaje
 from app.services.operacion import ZONA_COLOMBIA, viaje_se_puede_vender
 
@@ -44,7 +43,7 @@ def client() -> Generator[TestClient, None, None]:
     app.dependency_overrides[get_db] = db_prueba
     # Estas pruebas son de reglas de negocio, no de permisos: se simula un admin.
     # Los permisos reales (401/403) se prueban al final y en test_identidad.py.
-    admin = Usuario(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
+    admin = UsuarioAutenticado(id_usuario=ID_ADMIN, rol=Rol.ADMINISTRADOR)
     app.dependency_overrides[requiere_admin] = lambda: admin
     app.dependency_overrides[usuario_opcional] = lambda: admin  # consultas que muestran más al admin
     yield TestClient(app)

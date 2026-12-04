@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings, validar_configuracion
+from app.core.exceptions import ErrorDeDominio
 from app.routers import identidad, operacion, pagos, ventas
 
 validar_configuracion()  # en producción falla al arrancar si la configuración es insegura
@@ -25,6 +26,12 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.exception_handler(ErrorDeDominio)
+def error_de_dominio(_request: Request, error: ErrorDeDominio) -> JSONResponse:
+    """Único punto donde un error de negocio se vuelve HTTP (ver core/exceptions.py)."""
+    return JSONResponse(status_code=error.codigo_http, content={"detail": str(error)}, headers=error.cabeceras)
 
 
 @app.exception_handler(IntegrityError)
