@@ -9,11 +9,11 @@ Convención del equipo: en Python se escribe snake_case y en el JSON sale
 camelCase (lo hace ``BaseSchema``).
 """
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, AwareDatetime, BeforeValidator, Field, PlainSerializer
+from pydantic import AwareDatetime, BeforeValidator, Field, PlainSerializer
 
 from app.enums import (
     CategoriaLicencia,
@@ -23,22 +23,12 @@ from app.enums import (
     TipoDocumento,
     UbicacionSilla,
 )
-from app.models.operacion import a_utc
-from app.schemas.base import BaseSchema
-
-# Dinero: Decimal en Python (exacto) y número en el JSON. Igual que en Pagos.
-Dinero = Annotated[
-    Decimal,
-    Field(gt=0, max_digits=12, decimal_places=2),
-    PlainSerializer(float, return_type=float, when_used="json"),
-]
+from app.schemas.base import BaseSchema, Dinero, FechaHoraUtc
 Kilometros = Annotated[
     Decimal,
     Field(gt=0, max_digits=8, decimal_places=2),
     PlainSerializer(float, return_type=float, when_used="json"),
 ]
-# Fecha y hora que SIEMPRE sale en UTC con zona (ej. "2026-12-01T13:30:00Z").
-FechaHoraUtc = Annotated[datetime, AfterValidator(a_utc)]
 # Texto sin espacios sobrantes y en MAYÚSCULAS (placas, licencias).
 TextoMayuscula = Annotated[str, BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v)]
 Texto = Annotated[str, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v)]
@@ -162,15 +152,22 @@ class AsignarConductor(BaseSchema):
     id_conductor: int = Field(gt=0)
 
 
-class ViajeRespuesta(BaseSchema):
+class ViajePublico(BaseSchema):
+    """Lo que ve un cliente o visitante: sin datos internos de la operación."""
+
     id_viaje: int
     id_ruta: int
-    id_bus: int | None
-    id_conductor: int | None
-    id_admin_creador: int
     origen: str
     destino: str
     fecha_hora_salida: FechaHoraUtc
     fecha_hora_llegada_estimada: FechaHoraUtc
     precio: Dinero
     estado: EstadoViaje
+
+
+class ViajeRespuesta(ViajePublico):
+    """Vista completa del administrador (panel): incluye bus, conductor y creador."""
+
+    id_bus: int | None
+    id_conductor: int | None
+    id_admin_creador: int

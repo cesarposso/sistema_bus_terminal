@@ -17,13 +17,17 @@ from app.enums.operacion import (
     UbicacionSilla,
 )
 from app.enums.pagos import EstadoPago, EstadoReembolso, MetodoPago
+from app.enums.ventas import EstadoCompra, EstadoSilla, EstadoTiquete
 
 __all__ = [
     "CategoriaLicencia",
     "EstadoBus",
+    "EstadoCompra",
     "EstadoConductor",
     "EstadoPago",
     "EstadoReembolso",
+    "EstadoSilla",
+    "EstadoTiquete",
     "EstadoUsuario",
     "EstadoViaje",
     "MetodoPago",

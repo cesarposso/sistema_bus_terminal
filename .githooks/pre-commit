@@ -1,5 +1,9 @@
 #!/bin/sh
-# Pre-commit hook para bloquear archivos sensibles o secretos reales antes de confirmar el commit.
+# Pre-commit hook: bloquea archivos sensibles o secretos reales antes del commit.
+#
+# Se activa UNA vez por clon (o solo, al correr "npm install" en la raíz):
+#     git config core.hooksPath .githooks
+# Para revisar que quedó activo:  git config core.hooksPath   (debe decir .githooks)
 
 set -e
 
@@ -9,34 +13,63 @@ if [ -z "$staged_files" ]; then
   exit 0
 fi
 
+# Nombres de variables que suelen guardar secretos (en mayúsculas, estilo .env).
+NOMBRES='[A-Z0-9_]*(SECRET|SECRET_KEY|JWT_SECRET|PASSWORD|PASSWD|PWD|TOKEN|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|CLIENT_SECRET|DATABASE_URL|DB_URL|CREDENTIALS)[A-Z0-9_]*'
+# NOMBRE = valor  /  NOMBRE: valor  /  NOMBRE="valor"  /  NOMBRE='valor'  (valor de 4 o más caracteres)
+PATRON_ASIGNACION="(^|[^A-Za-z0-9_])${NOMBRES}[[:space:]]*[:=][[:space:]]*[\"']?[^[:space:]\"'#]{4,}"
+# URL de base de datos con usuario:clave@ (ej. postgresql://postgres:miclave@localhost)
+PATRON_URL_CON_CLAVE='[a-z+]+://[^/[:space:]:@]+:[^/[:space:]@]+@'
+# Llaves privadas pegadas en el código
+PATRON_LLAVE='-----BEGIN [A-Z ]*PRIVATE KEY-----'
+# Valores que NO son secretos: leer de variables de entorno o de settings, ejemplos.
+PERMITIDOS='[:=][[:space:]]*[0-9_.]+[;,]?[[:space:]]*$|[A-Z_]*TOKEN_KEY|[A-Z_]*STORAGE_KEY|os\.getenv|os\.environ|settings\.|process\.env|import\.meta\.env|\$\{|<[^>]*>|tu_clave|changeme|example|ejemplo|usuario:clave@'
+
+error=0
+
 for file in $staged_files; do
-  # 1. Bloquear archivos .env y .env.* excepto .env.example
+  # 1. Archivos .env y .env.* (excepto .env.example)
   case "$file" in
     *.env.example) ;;
     .env|.env.*|*/.env|*/.env.*)
       echo "ERROR [pre-commit]: No se permite commitear archivos .env ($file). Usa .env.example."
-      exit 1
+      error=1
+      continue
       ;;
   esac
 
-  # 2. Bloquear llaves privadas y certificados sensibles
+  # 2. Llaves privadas y certificados
   case "$file" in
-    *.pem|*.key|*.p12|*.pfx|id_rsa*|*/id_rsa*)
+    *.pem|*.key|*.p12|*.pfx|id_rsa*|*/id_rsa*|id_ed25519*|*/id_ed25519*)
       echo "ERROR [pre-commit]: No se permite commitear llaves privadas ($file)."
-      exit 1
+      error=1
+      continue
       ;;
   esac
 
-  # 3. Bloquear patrones SECRET_KEY=, DATABASE_URL=, API_KEY=, PRIVATE_KEY= con valor real en líneas añadidas
+  # 3. Secretos escritos dentro del código (solo en las líneas que se agregan)
   case "$file" in
-    *.env.example|*.md) ;;
-    *)
-      if git diff --cached --unified=0 -- "$file" | grep -E '^\+[^+]' | grep -Eq '(SECRET_KEY|DATABASE_URL|API_KEY|PRIVATE_KEY)[[:space:]]*=[[:space:]]*[^[:space:]#"\x27]+'; then
-        echo "ERROR [pre-commit]: Posible secreto o credencial real detectada en $file."
-        exit 1
-      fi
-      ;;
+    *.env.example|*.md|*.lock|*package-lock.json) continue ;;
   esac
+
+  agregadas=$(git diff --cached --unified=0 -- "$file" | grep -E '^\+[^+]' || true)
+  [ -z "$agregadas" ] && continue
+
+  sospechosas=$(printf '%s\n' "$agregadas" \
+    | grep -E -e "$PATRON_ASIGNACION" -e "$PATRON_URL_CON_CLAVE" -e "$PATRON_LLAVE" \
+    | grep -Ev "$PERMITIDOS" || true)
+
+  if [ -n "$sospechosas" ]; then
+    echo "ERROR [pre-commit]: Posible secreto o credencial real en $file:"
+    printf '%s\n' "$sospechosas" | cut -c1-120 | sed 's/^/    /'
+    error=1
+  fi
 done
+
+if [ "$error" -ne 0 ]; then
+  echo ""
+  echo "Mueve los secretos a backend/.env (que no se sube) y léelos con settings."
+  echo "Si es un falso positivo y estás seguro, usa: git commit --no-verify"
+  exit 1
+fi
 
 exit 0

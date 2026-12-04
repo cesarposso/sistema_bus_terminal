@@ -17,8 +17,8 @@ from app.models.operacion import (
     Conductor,
     Ruta,
     Viaje,
-    a_utc,
 )
+from app.core.tiempo import a_utc
 
 
 def guardar(db: Session, entidad: object) -> None:
@@ -104,7 +104,11 @@ def listar_viajes(db: Session, estado: EstadoViaje | None, id_ruta: int | None) 
 def buscar_viajes(
     db: Session, id_origen: int, id_destino: int, desde: datetime, hasta: datetime
 ) -> list[Viaje]:
-    """Viajes PROGRAMADOS de una ruta activa que salen en [desde, hasta)."""
+    """Viajes PROGRAMADOS, CON BUS, de una ruta activa que salen en [desde, hasta).
+
+    Un viaje sin bus no tiene sillas: no se puede vender (ver
+    ``services.operacion.viaje_se_puede_vender``), así que no se muestra.
+    """
     consulta = (
         select(Viaje)
         .join(Viaje.ruta)
@@ -113,6 +117,7 @@ def buscar_viajes(
             Ruta.id_ciudad_destino == id_destino,
             Ruta.activa.is_(True),
             Viaje.estado == EstadoViaje.PROGRAMADO,
+            Viaje.id_bus.is_not(None),
             Viaje.fecha_hora_salida >= a_utc(desde),
             Viaje.fecha_hora_salida < a_utc(hasta),
         )

@@ -2,6 +2,7 @@
   "name": "sistema-bus-terminal",
   "private": true,
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
     "dev:front": "npm --prefix frontend run dev",
     "dev:back": "uvicorn app.main:app --app-dir backend --reload --port 8000",
     "dev": "concurrently -n front,back -c cyan,green \"npm run dev:front\" \"npm run dev:back\""

@@ -24,14 +24,27 @@ Viajes
 10. Ciclo de vida: PROGRAMADO -> EN_CURSO -> FINALIZADO, o PROGRAMADO -> CANCELADO.
     Para iniciar el viaje debe tener bus y conductor.
 
-Funciones para la Central de tiquetes (dominio Ventas): ver la sección
-"API interna para Ventas" al final del archivo.
+Búsqueda
+11. El buscador público solo muestra viajes que se pueden vender: PROGRAMADOS,
+    con bus asignado y que no han salido (igual que ``viaje_se_puede_vender``).
+
+Relación con Ventas (Central de tiquetes), en UNA sola dirección:
+- Ventas -> Operación: Ventas llama las funciones de "API interna para Ventas"
+  (al final del archivo). Puede importar este módulo.
+- Operación -> Ventas: PROHIBIDO importar ``app.services.ventas`` (crearía un
+  ciclo). Cuando Operación necesita algo de Ventas lo pide por el puerto
+  ``VentasDeViaje`` (un Protocol definido AQUÍ). Ventas lo implementa y se
+  conecta en ``main.py`` con ``configurar_ventas(...)``. Mientras Ventas no
+  exista se usa ``SinVentas`` (no hay sillas vendidas). Una prueba vigila
+  que este archivo no importe Ventas.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from app.core.tiempo import a_utc, ahora_utc
 from app.enums import CategoriaLicencia, EstadoBus, EstadoConductor, EstadoViaje
 from app.models.operacion import (
     Bus,
@@ -40,9 +53,9 @@ from app.models.operacion import (
     Ruta,
     Silla,
     Viaje,
-    a_utc,
-    ahora_utc,
 )
+from app.core.database import confirmar
+from app.core.exceptions import NoEncontradoError, ReglaNegocioError
 from app.repositories import operacion as repo
 from app.schemas.operacion import (
     BusCrear,
@@ -60,12 +73,54 @@ ZONA_COLOMBIA = timezone(timedelta(hours=-5), name="America/Bogota")
 CATEGORIAS_PARA_BUS = (CategoriaLicencia.C2, CategoriaLicencia.C3)
 
 
-class NoEncontradoError(Exception):
-    """El recurso pedido no existe (-> HTTP 404)."""
+# ============================================= puerto hacia Ventas (un sentido)
+class VentasDeViaje(Protocol):
+    """Lo único que Operación necesita saber de Ventas. Lo implementa Ventas."""
+
+    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
+        """¿Hay tiquetes activos (vendidos o reservados) de este viaje?"""
+        ...
+
+    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
+        """Cancela los tiquetes del viaje DENTRO de la transacción de Operación.
+
+        Solo toca la base (sin commit y sin llamar a la pasarela): así la
+        cancelación del viaje y la de sus tiquetes se guardan juntas o no se
+        guarda ninguna.
+        """
+        ...
+
+    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
+        """Se llama DESPUÉS del commit: aquí Ventas pide los reembolsos a Pagos
+        (cada uno en su propia transacción, ver docs/TRANSACCIONES.md)."""
+        ...
 
 
-class ReglaNegocioError(Exception):
-    """La operación viola una regla de negocio (-> HTTP 409)."""
+class SinVentas:
+    """Implementación mientras NO exista el dominio Ventas: nada vendido."""
+
+    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
+        return False
+
+    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
+        return None
+
+    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
+        return None
+
+
+_ventas: VentasDeViaje = SinVentas()
+
+
+def configurar_ventas(ventas: VentasDeViaje) -> None:
+    """La llama ``main.py`` (que sí conoce a Ventas) al arrancar."""
+    global _ventas
+    _ventas = ventas
+
+
+def get_ventas_de_viaje() -> VentasDeViaje:
+    """Dependencia de FastAPI (las pruebas la reemplazan por una falsa)."""
+    return _ventas
 
 
 # ======================================================================= Ciudad
@@ -74,7 +129,7 @@ def crear_ciudad(db: Session, datos: CiudadCrear) -> Ciudad:
         raise ReglaNegocioError(f"La ciudad {datos.nombre} ({datos.departamento}) ya existe")
     ciudad = Ciudad(nombre=datos.nombre, departamento=datos.departamento)
     repo.guardar(db, ciudad)
-    db.commit()
+    confirmar(db)
     return ciudad
 
 
@@ -107,7 +162,7 @@ def crear_ruta(db: Session, datos: RutaCrear) -> Ruta:
         activa=True,
     )
     repo.guardar(db, ruta)
-    db.commit()
+    confirmar(db)
     db.refresh(ruta)
     return ruta
 
@@ -128,7 +183,7 @@ def modificar_ruta(db: Session, id_ruta: int, datos: RutaModificar) -> Ruta:
     conservan su precio y su hora de llegada (son una "foto" del momento)."""
     ruta = obtener_ruta(db, id_ruta)
     ruta.modificar(datos.distancia_km, datos.duracion_estimada_min, datos.precio_base)
-    db.commit()
+    confirmar(db)
     db.refresh(ruta)
     return ruta
 
@@ -138,7 +193,7 @@ def desactivar_ruta(db: Session, id_ruta: int) -> Ruta:
     if repo.hay_viajes_pendientes(db, id_ruta=id_ruta):
         raise ReglaNegocioError("La ruta tiene viajes pendientes; cancélelos o finalícelos primero")
     ruta.desactivar()
-    db.commit()
+    confirmar(db)
     db.refresh(ruta)
     return ruta
 
@@ -157,7 +212,7 @@ def registrar_bus(db: Session, datos: BusCrear) -> Bus:
     )
     bus.generar_sillas()
     repo.guardar(db, bus)
-    db.commit()
+    confirmar(db)
     db.refresh(bus)
     return bus
 
@@ -178,7 +233,7 @@ def cambiar_estado_bus(db: Session, id_bus: int, estado: EstadoBus) -> Bus:
     if estado != EstadoBus.ACTIVO and repo.hay_viajes_pendientes(db, id_bus=id_bus):
         raise ReglaNegocioError("El bus tiene viajes pendientes; reasígnelos antes de sacarlo de servicio")
     bus.cambiar_estado(estado)
-    db.commit()
+    confirmar(db)
     db.refresh(bus)
     return bus
 
@@ -189,7 +244,7 @@ def registrar_conductor(db: Session, datos: ConductorCrear) -> Conductor:
         raise ReglaNegocioError("Ya existe un conductor con ese documento o esa licencia")
     conductor = Conductor(**datos.model_dump(), estado=EstadoConductor.ACTIVO)
     repo.guardar(db, conductor)
-    db.commit()
+    confirmar(db)
     db.refresh(conductor)
     return conductor
 
@@ -208,7 +263,7 @@ def obtener_conductor(db: Session, id_conductor: int) -> Conductor:
 def actualizar_conductor(db: Session, id_conductor: int, datos: ConductorActualizar) -> Conductor:
     conductor = obtener_conductor(db, id_conductor)
     conductor.actualizar_datos(datos.telefono, datos.fecha_vencimiento_licencia)
-    db.commit()
+    confirmar(db)
     db.refresh(conductor)
     return conductor
 
@@ -218,7 +273,7 @@ def cambiar_estado_conductor(db: Session, id_conductor: int, estado: EstadoCondu
     if estado != EstadoConductor.ACTIVO and repo.hay_viajes_pendientes(db, id_conductor=id_conductor):
         raise ReglaNegocioError("El conductor tiene viajes pendientes; reasígnelos primero")
     conductor.estado = estado
-    db.commit()
+    confirmar(db)
     db.refresh(conductor)
     return conductor
 
@@ -247,7 +302,7 @@ def programar_viaje(db: Session, datos: ViajeCrear, id_admin_creador: int) -> Vi
         _asignar_conductor(db, viaje, datos.id_conductor)
 
     repo.guardar(db, viaje)
-    db.commit()
+    confirmar(db)
     db.refresh(viaje)
     return viaje
 
@@ -272,12 +327,15 @@ def obtener_viaje(db: Session, id_viaje: int) -> Viaje:
     return viaje
 
 
-def asignar_bus(db: Session, id_viaje: int, id_bus: int) -> Viaje:
+def asignar_bus(db: Session, id_viaje: int, id_bus: int, ventas: VentasDeViaje | None = None) -> Viaje:
+    ventas = ventas or _ventas
     viaje = obtener_viaje(db, id_viaje)
-    # TODO(central de tiquetes): cuando exista Ventas, impedir el cambio de bus
-    # si ya hay sillas vendidas de este viaje (las sillas son del bus anterior).
+    if viaje.id_bus is not None and viaje.id_bus != id_bus and ventas.hay_sillas_vendidas(db, id_viaje):
+        # Las sillas vendidas son del bus anterior: cambiarlo dejaría tiquetes
+        # apuntando a sillas que no existen en el bus nuevo.
+        raise ReglaNegocioError("No se puede cambiar el bus: el viaje ya tiene sillas vendidas")
     _asignar_bus(db, viaje, id_bus)
-    db.commit()
+    confirmar(db)
     db.refresh(viaje)
     return viaje
 
@@ -285,7 +343,7 @@ def asignar_bus(db: Session, id_viaje: int, id_bus: int) -> Viaje:
 def asignar_conductor(db: Session, id_viaje: int, id_conductor: int) -> Viaje:
     viaje = obtener_viaje(db, id_viaje)
     _asignar_conductor(db, viaje, id_conductor)
-    db.commit()
+    confirmar(db)
     db.refresh(viaje)
     return viaje
 
@@ -296,7 +354,7 @@ def iniciar_viaje(db: Session, id_viaje: int) -> Viaje:
     if viaje.id_bus is None or viaje.id_conductor is None:
         raise ReglaNegocioError("El viaje necesita bus y conductor asignados para iniciar")
     viaje.estado = EstadoViaje.EN_CURSO
-    db.commit()
+    confirmar(db)
     db.refresh(viaje)
     return viaje
 
@@ -305,18 +363,19 @@ def finalizar_viaje(db: Session, id_viaje: int) -> Viaje:
     viaje = obtener_viaje(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.EN_CURSO, "finalizar")
     viaje.estado = EstadoViaje.FINALIZADO
-    db.commit()
+    confirmar(db)
     db.refresh(viaje)
     return viaje
 
 
-def cancelar_viaje(db: Session, id_viaje: int) -> Viaje:
+def cancelar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = None) -> Viaje:
+    ventas = ventas or _ventas
     viaje = obtener_viaje(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.PROGRAMADO, "cancelar")
-    # TODO(central de tiquetes): avisar a Ventas para cancelar los tiquetes
-    # vendidos y que Pagos haga los reembolsos.
     viaje.cancelar()
-    db.commit()
+    ventas.cancelar_tiquetes_del_viaje(db, id_viaje)  # misma transacción
+    confirmar(db)
+    ventas.despues_de_cancelar_viaje(db, id_viaje)  # reembolsos, ya confirmado
     db.refresh(viaje)
     return viaje
 

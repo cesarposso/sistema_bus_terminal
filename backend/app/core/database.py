@@ -1,6 +1,8 @@
+import sqlite3
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -10,10 +12,35 @@ class Base(DeclarativeBase):
     pass
 
 
+@event.listens_for(Engine, "connect")
+def _activar_llaves_foraneas_sqlite(conexion_dbapi, _registro) -> None:
+    """SQLite NO revisa las llaves foráneas a menos que se active en cada conexión.
+
+    PostgreSQL siempre las revisa; con esto SQLite (desarrollo y pruebas) se
+    comporta igual y no deja guardar, por ejemplo, un viaje con una ruta que no existe.
+    """
+    if isinstance(conexion_dbapi, sqlite3.Connection):
+        cursor = conexion_dbapi.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 
 engine = create_engine(settings.database_url, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def confirmar(db: Session) -> None:
+    """Cierra la unidad de trabajo: commit, o rollback si la base lo rechaza.
+
+    Solo los SERVICIOS la llaman; los repositorios hacen ``flush()`` y nada más.
+    """
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 def get_db() -> Generator[Session, None, None]:

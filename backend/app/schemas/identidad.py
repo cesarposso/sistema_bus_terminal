@@ -1,10 +1,9 @@
 import re
-from datetime import datetime
 
 from pydantic import EmailStr, Field, field_validator
 
 from app.enums import EstadoUsuario, Rol, TipoDocumento
-from app.schemas.base import BaseSchema
+from app.schemas.base import BaseSchema, FechaHoraUtc
 
 
 def _validar_contrasena(v: str) -> str:
@@ -13,6 +12,23 @@ def _validar_contrasena(v: str) -> str:
         raise ValueError("La contraseña no puede estar formada solo por espacios")
     if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
         raise ValueError("La contraseña debe contener al menos una letra y un número")
+    return v
+
+
+# Letras de cualquier idioma (con tildes y ñ), separadas por espacio, apóstrofo,
+# guion o punto. Ej.: "María José", "D'Angelo", "Pérez-Gómez", "Jr.".
+_PATRON_NOMBRE = re.compile(r"[^\W\d_]+(?:[ '.\-]+[^\W\d_]+)*\.?")
+
+
+def _validar_nombre(v: str) -> str:
+    """Evita guardar HTML o scripts en nombres (ej. ``<script>``).
+
+    React ya escapa el texto, pero estos nombres saldrán en correos y PDFs de
+    tiquetes: si allí no se escapan, sería una inyección de HTML/XSS.
+    """
+    v = " ".join(v.split())  # quita espacios repetidos y de los extremos
+    if not _PATRON_NOMBRE.fullmatch(v):
+        raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
     return v
 
 
@@ -25,10 +41,10 @@ def _validar_telefono(v: str) -> str:
 class UsuarioRegistrar(BaseSchema):
     tipo_documento: TipoDocumento
     numero_documento: str = Field(min_length=5, max_length=30)
-    nombres: str = Field(min_length=2, max_length=30)
-    apellidos: str = Field(min_length=2, max_length=30)
-    correo: EmailStr = Field(max_length=50)
-    telefono: str = Field(min_length=7, max_length=15)
+    nombres: str = Field(min_length=2, max_length=80)
+    apellidos: str = Field(min_length=2, max_length=80)
+    correo: EmailStr = Field(max_length=254)
+    telefono: str = Field(min_length=7, max_length=20)
     contrasena: str = Field(min_length=8, max_length=128)
 
     @field_validator("numero_documento")
@@ -44,6 +60,7 @@ class UsuarioRegistrar(BaseSchema):
         # Evita que "Ana@x.com" y "ana@x.com" sean dos cuentas distintas
         return v.lower()
 
+    _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
     _telefono = field_validator("telefono")(_validar_telefono)
     _contrasena = field_validator("contrasena")(_validar_contrasena)
 
@@ -54,10 +71,11 @@ class UsuarioIniciarSesion(BaseSchema):
 
 
 class UsuarioActualizarPerfil(BaseSchema):
-    nombres: str = Field(min_length=2, max_length=30)
-    apellidos: str = Field(min_length=2, max_length=30)
-    telefono: str = Field(min_length=7, max_length=15)
+    nombres: str = Field(min_length=2, max_length=80)
+    apellidos: str = Field(min_length=2, max_length=80)
+    telefono: str = Field(min_length=7, max_length=20)
 
+    _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
     _telefono = field_validator("telefono")(_validar_telefono)
 
 
@@ -75,7 +93,7 @@ class UsuarioRespuesta(BaseSchema):
     telefono: str
     rol: Rol
     estado: EstadoUsuario
-    fecha_registro: datetime
+    fecha_registro: FechaHoraUtc
 
 
 class TokenAcceso(BaseSchema):

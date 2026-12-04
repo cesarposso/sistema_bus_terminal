@@ -13,7 +13,7 @@ Tablas: `usuarios`, `tokens_recuperacion`, `ciudades`, `rutas`, `buses`, `sillas
 
 La fuente de verdad del esquema son las migraciones de `backend/alembic/versions/`.
 Este archivo es una **foto** del resultado de aplicar todas las migraciones hasta
-`67be3919d21a` (identidad: usuarios). Sirve para revisar el modelo de un vistazo
+`a7c3e91f5b20` (restricciones de seguridad: CHECK e índices únicos). Sirve para revisar el modelo de un vistazo
 o para levantar la base sin Python.
 
 - Para trabajar en el backend usa Alembic: `cd backend` y `alembic upgrade head`.

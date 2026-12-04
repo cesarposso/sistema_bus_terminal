@@ -39,6 +39,11 @@ def run_migrations_online() -> None:
     connectable = create_engine(url_bd, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
+        if connection.dialect.name == "sqlite":
+            # La app activa las llaves foráneas en SQLite (core/database.py), pero
+            # batch_alter_table recrea tablas y con ellas activas fallaría.
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()  # cierra la transacción que abrió el PRAGMA
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():

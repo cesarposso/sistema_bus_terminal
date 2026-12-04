@@ -13,8 +13,7 @@ Todas las llaves de este archivo son FK reales porque las tablas son del mismo
 dominio. La única REF es ``Viaje.id_admin_creador`` (el usuario vive en Identidad).
 """
 
-import enum
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -22,7 +21,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    Enum,
     ForeignKey,
     Integer,
     Numeric,
@@ -32,6 +30,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.core.tiempo import a_utc
+from app.models.restricciones import columna_enum as _enum, positivo, valor_de_enum
 from app.enums import (
     CategoriaLicencia,
     EstadoBus,
@@ -42,28 +42,8 @@ from app.enums import (
 )
 
 
-def ahora_utc() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def a_utc(momento: datetime) -> datetime:
-    """Devuelve la fecha en UTC con zona horaria.
-
-    SQLite (la base de las pruebas) devuelve las fechas SIN zona horaria; como
-    siempre guardamos en UTC, a una fecha sin zona se le pone UTC.
-    """
-    if momento.tzinfo is None:
-        return momento.replace(tzinfo=timezone.utc)
-    return momento.astimezone(timezone.utc)
-
-
 # Estados en los que un viaje "ocupa" al bus y al conductor.
 ESTADOS_QUE_OCUPAN = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
-
-
-def _enum(tipo: type[enum.Enum]) -> Enum:
-    # Igual que en Pagos: VARCHAR + CHECK, funciona en SQLite y PostgreSQL.
-    return Enum(tipo, native_enum=False, length=20, validate_strings=True)
 
 
 # ----------------------------------------------------------------------- tablas
@@ -81,6 +61,9 @@ class Ruta(Base):
     __table_args__ = (
         UniqueConstraint("id_ciudad_origen", "id_ciudad_destino", name="uq_ruta_origen_destino"),
         CheckConstraint("id_ciudad_origen <> id_ciudad_destino", name="ck_ruta_origen_distinto_destino"),
+        positivo("rutas", "precio_base"),
+        positivo("rutas", "distancia_km"),
+        positivo("rutas", "duracion_estimada_min"),
     )
 
     id_ruta: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -106,6 +89,10 @@ class Ruta(Base):
 
 class Bus(Base):
     __tablename__ = "buses"
+    __table_args__ = (
+        positivo("buses", "capacidad"),
+        valor_de_enum("buses", "estado", EstadoBus),
+    )
 
     id_bus: Mapped[int] = mapped_column(Integer, primary_key=True)
     placa: Mapped[str] = mapped_column(String(10), unique=True)
@@ -137,7 +124,11 @@ class Bus(Base):
 
 class Silla(Base):
     __tablename__ = "sillas"
-    __table_args__ = (UniqueConstraint("id_bus", "numero", name="uq_silla_bus_numero"),)
+    __table_args__ = (
+        UniqueConstraint("id_bus", "numero", name="uq_silla_bus_numero"),
+        positivo("sillas", "numero"),
+        valor_de_enum("sillas", "ubicacion", UbicacionSilla),
+    )
 
     id_silla: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_bus: Mapped[int] = mapped_column(ForeignKey("buses.id_bus"), index=True)
@@ -149,6 +140,11 @@ class Silla(Base):
 
 class Conductor(Base):
     __tablename__ = "conductores"
+    __table_args__ = (
+        valor_de_enum("conductores", "tipo_documento", TipoDocumento),
+        valor_de_enum("conductores", "categoria_licencia", CategoriaLicencia),
+        valor_de_enum("conductores", "estado", EstadoConductor),
+    )
 
     id_conductor: Mapped[int] = mapped_column(Integer, primary_key=True)
     tipo_documento: Mapped[TipoDocumento] = mapped_column(_enum(TipoDocumento))
@@ -173,6 +169,10 @@ class Conductor(Base):
 
 class Viaje(Base):
     __tablename__ = "viajes"
+    __table_args__ = (
+        positivo("viajes", "precio"),
+        valor_de_enum("viajes", "estado", EstadoViaje),
+    )
 
     id_viaje: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_ruta: Mapped[int] = mapped_column(ForeignKey("rutas.id_ruta"), index=True)

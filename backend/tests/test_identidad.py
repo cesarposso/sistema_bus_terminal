@@ -6,19 +6,16 @@ prueba y un servicio de notificaciones falso para leer el correo de recuperació
 """
 
 import re
-from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401 - registra los modelos
 from app.core import security
 from app.core.config import settings
-from app.core.database import Base, get_db
 from app.enums import EstadoUsuario, Rol
 from app.externos.notificaciones import NotificacionesConsola, get_notificaciones
 from app.main import app
@@ -36,27 +33,9 @@ def notificaciones() -> NotificacionesConsola:
 
 
 @pytest.fixture
-def sesion(monkeypatch: pytest.MonkeyPatch) -> Generator[sessionmaker, None, None]:
-    monkeypatch.setattr(settings, "secret_key", "clave-solo-para-pruebas-1234567890")
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(sesion: sessionmaker, notificaciones: NotificacionesConsola) -> Generator[TestClient, None, None]:
-    def db_prueba() -> Generator[Session, None, None]:
-        db = sesion()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = db_prueba
+def client(cliente_bd: TestClient, notificaciones: NotificacionesConsola) -> TestClient:
     app.dependency_overrides[get_notificaciones] = lambda: notificaciones
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    return cliente_bd
 
 
 # ---------- Ayudas ----------
@@ -177,6 +156,9 @@ def test_documento_duplicado(client: TestClient) -> None:
         {"correo": "no-es-correo"},
         {"tipoDocumento": "LICENCIA"},
         {"nombres": "A"},
+        {"nombres": "<script>alert(1)</script>"},
+        {"apellidos": "<b>Pérez</b>"},
+        {"nombres": "Ana1"},
     ],
 )
 def test_registro_rechaza_datos_invalidos(client: TestClient, cambio: dict) -> None:
@@ -208,7 +190,8 @@ def test_login_usuario_bloqueado(client: TestClient, sesion: sessionmaker) -> No
     cambiar_en_bd(sesion, "ana@correo.com", estado=EstadoUsuario.BLOQUEADO)
     r = login(client)
     assert r.status_code == 401
-    assert "activa" in r.json()["detail"]
+    # Mismo mensaje que una contraseña mala: no revela que la cuenta existe y está bloqueada.
+    assert r.json()["detail"] == "Credenciales inválidas"
 
 
 def test_login_formulario_para_swagger(client: TestClient) -> None:
@@ -342,7 +325,7 @@ def test_usuario_bloqueado_no_recibe_correo_de_recuperacion(
     cambiar_en_bd(sesion, "ana@correo.com", estado=EstadoUsuario.BLOQUEADO)
     r = client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
     assert r.status_code == 202
-    assert notificaciones.enviados == []
+    assert len(notificaciones.enviados) == 0
 
 
 # ---------- Administración ----------
@@ -373,10 +356,114 @@ def test_admin_no_puede_cambiar_su_propio_estado(client: TestClient, sesion: ses
     headers = crear_admin(client, sesion)
     id_admin = client.get(f"{API}/usuarios/me", headers=headers).json()["idUsuario"]
     r = client.patch(f"{API}/usuarios/{id_admin}/estado", json={"estado": "INACTIVO"}, headers=headers)
-    assert r.status_code == 400
+    assert r.status_code == 409  # regla de negocio, igual que en Operación y Pagos
 
 
 def test_cambiar_estado_de_usuario_inexistente(client: TestClient, sesion: sessionmaker) -> None:
     headers = crear_admin(client, sesion)
     r = client.patch(f"{API}/usuarios/9999/estado", json={"estado": "INACTIVO"}, headers=headers)
     assert r.status_code == 404
+
+
+# ---------- Seguridad: nombres, carreras y límite de intentos ----------
+
+def test_nombres_validos_con_tildes_y_apostrofos(client: TestClient) -> None:
+    r = registrar(client, nombres="María  José", apellidos="D'Angelo-Núñez")
+    assert r.status_code == 201, r.text
+    assert r.json()["nombres"] == "María José"  # espacios repetidos se normalizan
+
+
+def test_perfil_no_acepta_html_en_nombres(client: TestClient) -> None:
+    registrar(client)
+    r = client.put(
+        f"{API}/usuarios/me/perfil",
+        json={"nombres": "<img src=x onerror=alert(1)>", "apellidos": "Pérez", "telefono": "3001234567"},
+        headers=cabecera(client),
+    )
+    assert r.status_code == 422
+
+
+def test_la_base_no_deja_dos_correos_que_solo_cambian_mayusculas(client: TestClient, sesion: sessionmaker) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    registrar(client)
+    with sesion() as db:
+        db.add(Usuario(
+            tipo_documento="CC", numero_documento="555555", nombres="Ana", apellidos="Pérez",
+            correo="ANA@correo.com", telefono="3001234567", contrasena_hash="x",
+        ))
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+
+def test_token_de_recuperacion_se_consume_una_sola_vez(
+    client: TestClient, sesion: sessionmaker, notificaciones: NotificacionesConsola
+) -> None:
+    """Aunque dos peticiones lleguen con el mismo token, solo una lo consume."""
+    from app.core.exceptions import SolicitudInvalidaError
+    from app.services.identidad import consumir_token_recuperacion
+
+    registrar(client)
+    client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
+    token = token_del_correo(notificaciones)
+    with sesion() as db1, sesion() as db2:
+        assert consumir_token_recuperacion(db1, token) == 1
+        db1.commit()
+        with pytest.raises(SolicitudInvalidaError):
+            consumir_token_recuperacion(db2, token)
+
+
+def test_login_bloquea_tras_cinco_contrasenas_malas(client: TestClient) -> None:
+    registrar(client)
+    for _ in range(5):
+        assert login(client, contrasena="Incorrecta1").status_code == 401
+    r = login(client)  # ni siquiera con la clave correcta, por 15 minutos
+    assert r.status_code == 429
+    assert "Retry-After" in r.headers
+    # Otra cuenta no se ve afectada por los fallos de Ana.
+    registrar(client, correo="beto@correo.com", numeroDocumento="22223333")
+    assert login(client, correo="beto@correo.com").status_code == 200
+
+
+def test_login_exitoso_reinicia_los_fallos(client: TestClient) -> None:
+    registrar(client)
+    for _ in range(4):
+        login(client, contrasena="Incorrecta1")
+    assert login(client).status_code == 200
+    for _ in range(4):
+        assert login(client, contrasena="Incorrecta1").status_code == 401
+
+
+def test_limite_por_ip_en_login_y_registro(client: TestClient) -> None:
+    for i in range(10):
+        login(client, correo=f"nadie{i}@correo.com")  # correos distintos: solo cuenta la IP
+    assert login(client, correo="otro@correo.com").status_code == 429
+
+    for i in range(10):
+        registrar(client, correo=f"u{i}@correo.com", numeroDocumento=f"7000{i}")
+    assert registrar(client, correo="u99@correo.com", numeroDocumento="700099").status_code == 429
+
+
+def test_limite_en_recuperar_contrasena(client: TestClient) -> None:
+    for _ in range(5):
+        assert client.post(f"{API}/auth/recuperar", json={"correo": "x@correo.com"}).status_code == 202
+    assert client.post(f"{API}/auth/recuperar", json={"correo": "x@correo.com"}).status_code == 429
+
+
+def test_limite_se_puede_apagar_para_demos(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "limitar_intentos", False)
+    for _ in range(12):
+        assert login(client, correo="nadie@correo.com").status_code == 401
+
+
+def test_produccion_exige_configuracion_segura(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import validar_configuracion
+
+    monkeypatch.setattr(settings, "entorno", "produccion")
+    monkeypatch.setattr(settings, "secret_key", "corta")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        validar_configuracion()
+    monkeypatch.setattr(settings, "secret_key", "x" * 40)
+    monkeypatch.setattr(settings, "database_url", "sqlite:///./dev.db")
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        validar_configuracion()

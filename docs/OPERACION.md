@@ -10,7 +10,7 @@ regla de negocio, `422` si el JSON no cumple el formato.
 | Método | Ruta | Para qué |
 |---|---|---|
 | POST / GET | `/ciudades` | Crear / listar ciudades |
-| POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` para ver todas) |
+| POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` solo ADMINISTRADOR) |
 | GET / PUT | `/rutas/{idRuta}` | Ver / modificar distancia, duración y precio base |
 | POST | `/rutas/{idRuta}/desactivar` | Desactivar (no se puede con viajes pendientes) |
 | POST / GET | `/buses` | Registrar (crea sus sillas) / listar |
@@ -20,7 +20,7 @@ regla de negocio, `422` si el JSON no cumple el formato.
 | GET / PATCH | `/conductores/{id}` | Ver / actualizar teléfono o vencimiento de licencia |
 | PATCH | `/conductores/{id}/estado` | `ACTIVO`, `SUSPENDIDO`, `RETIRADO` |
 | POST / GET | `/viajes` | Programar / listar (`?estado=` y `?idRuta=` opcionales) |
-| GET | `/viajes/buscar?idOrigen=&idDestino=&fecha=AAAA-MM-DD` | Búsqueda del cliente (día en hora Colombia) |
+| GET | `/viajes/buscar?idOrigen=&idDestino=&fecha=AAAA-MM-DD` | Búsqueda del cliente (día en hora Colombia; solo viajes PROGRAMADOS **con bus** y sin salir) |
 | GET | `/viajes/{idViaje}` | Detalle |
 | GET | `/viajes/{idViaje}/sillas` | Sillas del bus asignado (para la Central de tiquetes) |
 | PUT | `/viajes/{idViaje}/bus` y `/viajes/{idViaje}/conductor` | Asignar bus / conductor |
@@ -33,6 +33,8 @@ regla de negocio, `422` si el JSON no cumple el formato.
 3. Bus asignado: `ACTIVO` y sin otro viaje que se cruce en horario. Conductor: `ACTIVO`, licencia vigente el día de llegada, categoría C2 o C3, sin cruces.
 4. Estados: `PROGRAMADO -> EN_CURSO -> FINALIZADO`, o `PROGRAMADO -> CANCELADO`. Para iniciar se necesita bus y conductor.
 5. No se desactiva una ruta ni se saca de servicio un bus o conductor con viajes pendientes.
+6. El buscador público solo muestra lo que se puede vender (lo mismo que `viaje_se_puede_vender`): un viaje sin bus no tiene sillas y no aparece.
+7. No se cambia el bus de un viaje que ya tiene sillas vendidas (409).
 
 ## Lo que usa la Central de tiquetes (Ventas)
 
@@ -47,9 +49,26 @@ Ventas no lee las tablas de Operación directamente. Usa estas funciones de `app
 | Política de cancelación | `viaje.horas_para_salida(ahora)` -> `Decimal` con 2 decimales | — |
 | Búsqueda del cliente | `buscar_viajes_disponibles(db, origen, destino, fecha)` | `GET /viajes/buscar` |
 
-Pendientes marcados con `TODO(central de tiquetes)` en el servicio:
-- Al **cancelar un viaje**, avisar a Ventas para cancelar los tiquetes y que Pagos reembolse.
-- **No cambiar el bus** de un viaje que ya tiene sillas vendidas.
+### Lo que Operación le pide a Ventas (puerto `VentasDeViaje`)
+
+La dependencia va en **un solo sentido**: Ventas puede importar Operación, pero
+Operación **nunca** importa `app.services.ventas` (sería un ciclo; hay una prueba
+que lo vigila). Lo que Operación necesita de Ventas está declarado como un
+`Protocol` en `services/operacion.py`:
+
+| Método | Cuándo lo llama Operación | Qué debe hacer Ventas |
+|---|---|---|
+| `hay_sillas_vendidas(db, id_viaje)` | Antes de cambiar el bus | `True` si hay tiquetes activos del viaje |
+| `cancelar_tiquetes_del_viaje(db, id_viaje)` | Al cancelar el viaje, **dentro** de la misma transacción | Marcar tiquetes cancelados y registrar las cancelaciones. Sin commit y sin llamar a la pasarela |
+| `despues_de_cancelar_viaje(db, id_viaje)` | Después del commit | Pedir los reembolsos con `services.pagos.solicitar_reembolso` (cada uno hace su propia transacción) |
+
+Mientras Ventas no exista se usa `SinVentas` (nada vendido). Para conectarla, al
+crear Ventas se agrega en `main.py`:
+
+```python
+from app.services import operacion, ventas
+operacion.configurar_ventas(ventas.VentasDeViajeImpl())
+```
 
 ## Aviso para el frontend
 
@@ -65,3 +84,4 @@ pasa a ser **`fechaHoraSalida`** y se agregan `fechaHoraLlegadaEstimada`, `idCon
   ciudades, rutas, buses, conductores y viajes, y los listados de buses, conductores y `GET /viajes`).
   Sin token responde 401; con token de un CLIENTE responde 403.
 - `POST /viajes` ya **no recibe `idAdminCreador`**: se toma del token del administrador.
+- Seguridad (ver `docs/SEGURIDAD.md`): quien no es administrador no ve rutas inactivas ni viajes CANCELADOS/FINALIZADOS (404), y la vista pública del viaje (`/viajes/buscar`, `/viajes/{id}`) no trae `idBus`, `idConductor` ni `idAdminCreador`.

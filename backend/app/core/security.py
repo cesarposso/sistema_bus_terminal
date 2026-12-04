@@ -5,6 +5,7 @@ ya casi no se mantienen y fallan con versiones nuevas de Python.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -12,11 +13,27 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import settings
+from app.enums import Rol
 
 # Se re-exporta para que quien decodifique tokens capture un solo tipo de error.
 TokenInvalidoError = jwt.InvalidTokenError
 
 _hasher = PasswordHasher()
+
+
+@dataclass(frozen=True)
+class UsuarioAutenticado:
+    """Quién hace la petición. Es lo ÚNICO que los demás dominios saben del usuario.
+
+    Operación, Pagos y Ventas reciben esto (no el modelo ORM ``Usuario`` de
+    Identidad): así no dependen de las tablas de otro dominio.
+    """
+
+    id_usuario: int
+    rol: Rol
+
+    def es_administrador(self) -> bool:
+        return self.rol == Rol.ADMINISTRADOR
 
 
 def contrasena_hash(contrasena: str) -> str:
@@ -39,11 +56,12 @@ def _clave_secreta() -> str:
     return settings.secret_key
 
 
-def crear_token_acceso(id_usuario: int, rol: str) -> str:
+def crear_token_acceso(id_usuario: int, rol: str, version: int = 0) -> str:
     ahora = datetime.now(timezone.utc)
     payload = {
         "sub": str(id_usuario),
         "rol": rol,
+        "ver": version,  # debe coincidir con usuarios.token_version (revocación)
         "jti": str(uuid.uuid4()),
         "iat": ahora,
         "exp": ahora + timedelta(minutes=settings.minutos_token_acceso),
