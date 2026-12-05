@@ -544,3 +544,36 @@ def test_sqlite_revisa_llaves_foraneas(client):
         db.commit()
     db.rollback()
     db.close()
+
+
+def test_ciudad_normaliza_tildes_y_unicode_en_sqlite(client):
+    crear_ciudad(client, "Bogotá", "Cundinamarca")
+    assert client.post(f"{URL}/ciudades", json={"nombre": "Bogota", "departamento": "cundinamarca"}).status_code == 409
+    assert client.post(f"{URL}/ciudades", json={"nombre": "BOGOTÁ", "departamento": "CUNDINAMARCA"}).status_code == 409
+
+
+def test_iniciar_viaje_impide_doble_en_curso_para_bus_y_conductor(client, ruta):
+    b1 = crear_bus(client, placa="BUS101", numero="101")
+    b2 = crear_bus(client, placa="BUS202", numero="202")
+    c1 = crear_conductor(client, documento="111111", licencia="LIC-A")
+    c2 = crear_conductor(client, documento="222222", licencia="LIC-B")
+
+    v1 = programar(client, ruta, salida(dias=2, hora=6), idBus=b1, idConductor=c1).json()["idViaje"]
+    v2 = programar(client, ruta, salida(dias=3, hora=6), idBus=b1, idConductor=c2).json()["idViaje"]
+    v3 = programar(client, ruta, salida(dias=4, hora=6), idBus=b2, idConductor=c1).json()["idViaje"]
+
+    assert client.post(f"{URL}/viajes/{v1}/iniciar").status_code == 200
+    r_bus = client.post(f"{URL}/viajes/{v2}/iniciar")
+    assert r_bus.status_code == 409 and "EN_CURSO" in r_bus.json()["detail"]
+    r_cond = client.post(f"{URL}/viajes/{v3}/iniciar")
+    assert r_cond.status_code == 409 and "EN_CURSO" in r_cond.json()["detail"]
+
+
+def test_buscar_viajes_paginado(client, ruta):
+    for i in range(3):
+        programar(client, ruta, salida(dias=5 + i, hora=8), idBus=crear_bus(client, placa=f"PAG{i:03d}", numero=str(800 + i)))
+    r = client.get(f"{URL}/viajes/buscar", params={"limite": 2, "desde": 0})
+    assert r.status_code == 200 and len(r.json()) == 2
+    r2 = client.get(f"{URL}/viajes/buscar", params={"limite": 2, "desde": 2})
+    assert r2.status_code == 200 and len(r2.json()) == 1
+    assert client.get(f"{URL}/viajes/buscar", params={"limite": 101}).status_code == 422

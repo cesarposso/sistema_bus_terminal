@@ -46,10 +46,15 @@ logger = logging.getLogger(__name__)
 SOLO_ADMIN = Depends(requiere_admin)
 
 
-def _viaje_visible(db: Session, id_viaje: int, usuario: UsuarioAutenticado | None):
+def _viaje_visible(
+    db: Session,
+    id_viaje: int,
+    usuario: UsuarioAutenticado | None,
+    ventas: VentasDeViaje | None = None,
+):
     """Los viajes CANCELADOS, FINALIZADOS o de rutas inactivas solo los ve el
     administrador (``servicio.viaje_visible_al_publico``)."""
-    viaje = servicio.obtener_viaje(db, id_viaje)
+    viaje = servicio.obtener_viaje(db, id_viaje, ventas)
     if not es_admin(usuario) and not servicio.viaje_visible_al_publico(viaje):
         # 404 y no 403: al visitante no se le confirma que ese viaje existe.
         raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
@@ -186,9 +191,10 @@ def listar_viajes(
     limite: int = Query(100, ge=1, le=100),
     desde: int = Query(0, ge=0, le=1_000_000),
     db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
 ):
     """Listado para el panel del administrador (filtros opcionales, de a 100)."""
-    return servicio.listar_viajes(db, estado, id_ruta, limite, desde)
+    return servicio.listar_viajes(db, estado, id_ruta, limite, desde, ventas)
 
 
 # OJO: esta ruta va ANTES de /viajes/{id_viaje}; si no, FastAPI intentaría
@@ -201,10 +207,13 @@ def buscar_viajes(
         default=None,
         description="Día del viaje en hora de Colombia, ej. 2026-12-01",
     ),
+    limite: int = Query(50, ge=1, le=100),
+    desde: int = Query(0, ge=0, le=1_000_000),
     db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
 ):
     """Búsqueda del cliente: viajes PROGRAMADOS con bus aún por salir (filtros opcionales)."""
-    return servicio.buscar_viajes_disponibles(db, id_origen, id_destino, fecha)
+    return servicio.buscar_viajes_disponibles(db, id_origen, id_destino, fecha, limite, desde, ventas)
 
 
 @router.get("/viajes/{id_viaje}", response_model=ViajeRespuesta | ViajePublico)
@@ -212,10 +221,11 @@ def obtener_viaje(
     id_viaje: int,
     usuario: UsuarioAutenticado | None = Depends(usuario_opcional),
     db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
 ):
     """El administrador ve el viaje completo; los demás, la vista pública
     (sin bus, conductor ni creador) y solo si está PROGRAMADO o EN_CURSO."""
-    viaje = _viaje_visible(db, id_viaje, usuario)
+    viaje = _viaje_visible(db, id_viaje, usuario, ventas)
     if es_admin(usuario):
         return ViajeRespuesta.model_validate(viaje)
     return ViajePublico.model_validate(viaje)
@@ -243,8 +253,13 @@ def asignar_bus(
 
 
 @router.put("/viajes/{id_viaje}/conductor", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
-def asignar_conductor(id_viaje: int, datos: AsignarConductor, db: Session = Depends(get_db)):
-    return servicio.asignar_conductor(db, id_viaje, datos.id_conductor)
+def asignar_conductor(
+    id_viaje: int,
+    datos: AsignarConductor,
+    db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
+):
+    return servicio.asignar_conductor(db, id_viaje, datos.id_conductor, ventas)
 
 
 @router.post("/viajes/{id_viaje}/iniciar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
@@ -258,8 +273,12 @@ def iniciar_viaje(
 
 
 @router.post("/viajes/{id_viaje}/finalizar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
-def finalizar_viaje(id_viaje: int, db: Session = Depends(get_db)):
-    return servicio.finalizar_viaje(db, id_viaje)
+def finalizar_viaje(
+    id_viaje: int,
+    db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
+):
+    return servicio.finalizar_viaje(db, id_viaje, ventas)
 
 
 @router.post("/viajes/{id_viaje}/cancelar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])

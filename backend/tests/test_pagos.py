@@ -537,3 +537,57 @@ def test_notificaciones_consola_registra_envios():
     n.enviar_tiquetes("cliente@correo.com", 5, ["T-1", "T-2"])
     assert n.enviados[0][0] == "cliente@correo.com"
     assert "T-1, T-2" in n.enviados[0][2]
+
+
+def test_reintentar_reembolso_reinicia_ventana_y_protege_intentos(client, ana, admin, ventas, sesion, pasarela):
+    ventas.agregar(1, ID_ANA, "100000")
+    id_pago = pagar(client, ana).json()["idPago"]
+    pasarela.aprobar_reembolsos = False
+    fallido = reembolsar(sesion, pasarela, id_pago, 1, "50000")
+    _envejecer_pagos(sesion, minutos=10)
+
+    # Reintentar reinicia fecha_solicitud: si la pasarela se cae queda PENDIENTE con intentos=2 y no es conciliable ya.
+    pasarela.aprobar_reembolsos = True
+    pasarela.fallar_conexion = True
+    r = client.post(f"{URL}/reembolsos/{fallido.id_reembolso}/reintentar", headers=admin)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "PENDIENTE"
+    assert client.post(f"{URL}/reembolsos/{fallido.id_reembolso}/conciliar", headers=admin).status_code == 409
+
+    # Una respuesta tardía del intento 1 NO puede pisar el intento 2 en curso.
+    pasarela.fallar_conexion = False
+    with sesion() as db:
+        resultado = servicio._reembolsar_y_guardar(
+            db, pasarela, fallido.id_reembolso, "TX-1", Decimal("50000"), "REEMBOLSO-1-1", intento_esperado=1
+        )
+        assert resultado.estado.value == "PENDIENTE"
+        assert resultado.intentos == 2
+
+
+def test_cobro_tardio_cuando_conciliacion_ya_rechazo_el_pago(client, ana, ventas, sesion, pasarela):
+    ventas.agregar(1, ID_ANA, "95000")
+    original = pasarela.cobrar
+
+    def cobrar_con_conciliacion_en_medio(valor, metodo, referencia_interna):
+        resp = original(valor, metodo, referencia_interna)
+        with sesion() as db:
+            pago = db.query(Pago).one()
+            pago.rechazar("Conciliado antes de llegar respuesta")
+            db.commit()
+        return resp
+
+    pasarela.cobrar = cobrar_con_conciliacion_en_medio
+    r = pagar(client, ana)
+    assert r.status_code == 409
+    assert "conciliado como rechazado" in r.json()["detail"]
+    assert pasarela.reembolsos == [("REEMBOLSO-TARDIO-1", Decimal("95000"))]
+
+
+def test_devolucion_completa_fallida_informa_verificacion(client, ana, ventas, pasarela, monkeypatch):
+    ventas.agregar(1, ID_ANA, "95000")
+    monkeypatch.setattr(ventas, "confirmar_compra", lambda db, id_compra, valor: False)
+    pasarela.aprobar_reembolsos = False
+    r = pagar(client, ana)
+    assert r.status_code == 409
+    assert "en proceso de verificación" in r.json()["detail"]
+    assert "Se devolvió" not in r.json()["detail"]

@@ -60,6 +60,10 @@ def cliente_bd(sesion: sessionmaker) -> Generator[TestClient, None, None]:
         finally:
             db.close()
 
+    anteriores = dict(app.dependency_overrides)
     app.dependency_overrides[get_db] = db_prueba
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(anteriores)

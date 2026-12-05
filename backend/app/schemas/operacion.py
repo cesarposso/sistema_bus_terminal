@@ -171,6 +171,8 @@ class ViajePublico(BaseSchema):
     fecha_hora_llegada_estimada: FechaHoraUtc
     precio: Dinero
     estado: EstadoViaje
+    cupos_disponibles: int | None = None
+    capacidad_total: int | None = None
 
 
 class ViajeRespuesta(ViajePublico):

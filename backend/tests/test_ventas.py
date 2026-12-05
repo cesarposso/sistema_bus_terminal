@@ -394,32 +394,55 @@ def test_cancelar_con_reembolso_del_90(client, ana, beto, viaje):
     assert client.post(f"{URL}/tiquetes/{id_tiquete}/cancelar", headers=ana).status_code == 409
 
 
-@pytest.mark.parametrize(("horas", "porcentaje"), [(30, 70), (5, 50)])
+@pytest.mark.parametrize(("horas", "porcentaje"), [(30, 90), (24, 50), (5, 50)])
 def test_tabla_de_reembolso(client, ana, ruta, horas, porcentaje):
     viaje = nuevo_viaje(client, ruta, horas=horas)
     compra = comprar(client, ana, viaje, 1)
     id_tiquete = compra["tiquetes"][0]["idTiquete"]
     r = client.post(f"{URL}/tiquetes/{id_tiquete}/cancelar", headers=ana)
+    assert r.status_code == 200
     assert r.json()["porcentajeReembolso"] == porcentaje
 
 
-def test_no_se_cancela_con_menos_de_2_horas(client, ana, ruta):
+def test_cancelar_con_menos_de_2_horas_sin_reembolso(client, ana, beto, ruta, pasarela):
     viaje = nuevo_viaje(client, ruta, horas=1.5)
     compra = comprar(client, ana, viaje, 1)
     id_tiquete = compra["tiquetes"][0]["idTiquete"]
     simulacion = client.get(f"{URL}/tiquetes/{id_tiquete}/cancelacion/simular", headers=ana).json()
-    assert simulacion["puedeCancelarse"] is False and "2 horas" in simulacion["motivo"]
+    assert simulacion["puedeCancelarse"] is True
+    assert simulacion["porcentajeReembolso"] == 0 and simulacion["valorReembolso"] == 0
+
+    r = client.post(f"{URL}/tiquetes/{id_tiquete}/cancelar", headers=ana)
+    assert r.status_code == 200, r.text
+    assert r.json()["porcentajeReembolso"] == 0 and r.json()["valorReembolso"] == 0
+    assert r.json()["estadoReembolso"] is None
+    assert pasarela.reembolsos == []
+    # La silla quedó libre para otro cliente.
+    assert reservar(client, beto, viaje, 1).status_code == 201
+
+
+def test_no_se_cancela_si_el_viaje_ya_salio(client, ana, ruta, sesion):
+    from app.models.operacion import Viaje
+
+    viaje = nuevo_viaje(client, ruta, horas=5)
+    compra = comprar(client, ana, viaje, 1)
+    with sesion() as db:
+        db.get(Viaje, viaje).fecha_hora_salida = datetime.now(timezone.utc) - timedelta(minutes=10)
+        db.commit()
+    id_tiquete = compra["tiquetes"][0]["idTiquete"]
+    simulacion = client.get(f"{URL}/tiquetes/{id_tiquete}/cancelacion/simular", headers=ana).json()
+    assert simulacion["puedeCancelarse"] is False and "salió" in simulacion["motivo"]
     assert client.post(f"{URL}/tiquetes/{id_tiquete}/cancelar", headers=ana).status_code == 409
 
 
 def test_politica_en_los_limites() -> None:
     porcentaje = Cancelacion.obtener_porcentaje
-    assert porcentaje(Decimal("48")) == 90
-    assert porcentaje(Decimal("47.99")) == 70
-    assert porcentaje(Decimal("24")) == 70
+    assert porcentaje(Decimal("24.01")) == 90
+    assert porcentaje(Decimal("24")) == 50
     assert porcentaje(Decimal("23.99")) == 50
     assert porcentaje(Decimal("2")) == 50
     assert porcentaje(Decimal("1.99")) == 0
+    assert porcentaje(Decimal("0")) == 0
 
 
 def test_tiquete_sin_pagar_no_se_cancela(client, ana, viaje):
@@ -618,6 +641,51 @@ def test_si_el_correo_falla_la_compra_sigue_pagada(client, ana, viaje, caplog):
     compra = comprar(client, ana, viaje, 1)
     assert compra["estado"] == "PAGADA"
     assert "No se pudo enviar el correo" in caplog.text
+
+
+def test_no_se_cambia_nombre_de_pasajero_con_pago_pendiente(client, ana, viaje, sesion):
+    primera = reservar(client, ana, viaje, 1).json()
+    poner_pasajeros(client, ana, primera, pasajero(primera["tiquetes"][0]["idTiquete"]))
+    with sesion() as db:
+        db.add(Pago(id_compra=primera["idCompra"], id_usuario=2, metodo="PSE", valor=Decimal("95000"), estado=EstadoPago.PENDIENTE))
+        db.commit()
+    segunda = reservar(client, ana, viaje, 2).json()
+    r = poner_pasajeros(client, ana, segunda, pasajero(segunda["tiquetes"][0]["idTiquete"], nombres="Otro"))
+    assert r.status_code == 409 and "pago en proceso" in r.json()["detail"]
+
+
+def test_cupos_disponibles_y_capacidad_reales_en_viajes(client, ana, viaje, sesion):
+    detalle = client.get(f"{URL_OPERACION}/viajes/{viaje}").json()
+    assert detalle["capacidadTotal"] == 40 and detalle["cuposDisponibles"] == 40
+
+    compra = reservar(client, ana, viaje, 1, 2).json()
+    buscados = client.get(f"{URL_OPERACION}/viajes/buscar").json()
+    assert buscados[0]["cuposDisponibles"] == 38 and buscados[0]["capacidadTotal"] == 40
+    listado = client.get(f"{URL_OPERACION}/viajes").json()
+    assert listado[0]["cuposDisponibles"] == 38
+
+    vencer(sesion, compra["idCompra"])
+    assert client.get(f"{URL_OPERACION}/viajes/{viaje}").json()["cuposDisponibles"] == 40
+
+    pagada = comprar(client, ana, viaje, 3, 4)
+    assert client.get(f"{URL_OPERACION}/viajes/{viaje}").json()["cuposDisponibles"] == 38
+    id_tiquete = pagada["tiquetes"][0]["idTiquete"]
+    assert client.post(f"{URL}/tiquetes/{id_tiquete}/cancelar", headers=ana).status_code == 200
+    assert client.get(f"{URL_OPERACION}/viajes/{viaje}").json()["cuposDisponibles"] == 39
+
+
+def test_operacion_devuelve_dtos_inmutables_a_ventas(client, viaje, sesion):
+    from app.services import operacion as servicio_operacion
+
+    with sesion() as db:
+        dto = servicio_operacion.obtener_info_viaje(db, viaje, incluir_sillas=True)
+        assert isinstance(dto, servicio_operacion.ViajeParaVenta)
+        assert len(dto.sillas) == 40
+        assert isinstance(dto.sillas[0], servicio_operacion.SillaBusDTO)
+        with pytest.raises(AttributeError):
+            dto.precio = Decimal("1")  # type: ignore[misc]
+        dto_venta = servicio_operacion.obtener_viaje_para_vender(db, viaje)
+        assert isinstance(dto_venta, servicio_operacion.ViajeParaVenta)
 
 
 # ====================================================== base de datos

@@ -2,10 +2,7 @@
 
 Pagos y Operación NO importan Ventas (evita ciclos). Cada uno define lo que
 necesita (``pagos.ConsultaCompras`` y ``operacion.VentasDeViaje``) y aquí
-Ventas lo implementa. ``main.py`` los conecta al arrancar:
-
-    operacion.configurar_ventas(TiquetesDeViaje())
-    pagos.configurar_compras(ComprasDeVentas())
+Ventas lo implementa. ``main.py`` los conecta vía ``app.dependency_overrides``.
 """
 
 import logging
@@ -16,10 +13,11 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ReglaNegocioError
-from app.core.tiempo import ahora_utc
+from app.core.tiempo import a_utc, ahora_utc
 from app.enums import EstadoCompra
 from app.externos.notificaciones import ServicioNotificaciones, get_notificaciones
 from app.externos.pasarela_pago import PasarelaPago, get_pasarela
+from app.models.ventas import Compra
 from app.repositories import ventas as repo
 from app.services import identidad as servicio_identidad
 from app.services import operacion as servicio_operacion
@@ -160,12 +158,21 @@ class TiquetesDeViaje:
         cobro en curso: si se aprueba después, Pagos lo devuelve completo).
         """
         ahora = ahora_utc()
-        horas = servicio_operacion.obtener_viaje(db, id_viaje).horas_para_salida(ahora)
+        horas = servicio_operacion.obtener_info_viaje(db, id_viaje).horas_para_salida(ahora)
         for compra in repo.bloquear_compras_pendientes_de_viaje(db, id_viaje):
             compra.cancelar_por_viaje()
         for tiquete in repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje):
             db.add(tiquete.cancelar_por_viaje(horas, ahora))
         db.flush()
+
+    def ocupadas_por_viaje(self, db: Session, ids_viaje: list[int]) -> dict[int, int]:
+        """Solo lectura con GROUP BY: sillas ocupadas por viaje (sin commit en GET)."""
+        if not ids_viaje:
+            return {}
+        limite_expiracion = a_utc(ahora_utc() - Compra.MARGEN_PAGO)
+        vencidas = repo.ids_compras_pendientes_vencidas_de_viajes(db, ids_viaje, limite_expiracion)
+        con_pago = servicio_pagos.compras_con_pago_activo(db, vencidas) if vencidas else set()
+        return repo.contar_ocupadas_por_viaje(db, ids_viaje, limite_expiracion, con_pago)
 
     def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
         """RN-06, parte 2 (ya confirmado, en segundo plano): reembolsos del 100 % y correos."""

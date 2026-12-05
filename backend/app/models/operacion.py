@@ -203,6 +203,10 @@ class Viaje(Base):
     bus: Mapped[Bus | None] = relationship()
     conductor: Mapped[Conductor | None] = relationship()
 
+    # No son columnas: el servicio los llena con la disponibilidad real de sillas.
+    cupos_disponibles = None
+    capacidad_total = None
+
     # ---- datos calculados que se muestran en la respuesta JSON
     @property
     def origen(self) -> str:

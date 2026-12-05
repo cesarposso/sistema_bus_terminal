@@ -230,12 +230,17 @@ def test_no_se_acorta_la_licencia_de_un_conductor_con_viajes(admin_op) -> None:
 
 
 def test_horas_para_salida_redondea_hacia_abajo() -> None:
-    """M2: con 47 h 59 min 59,5 s el redondeo "al par" daba 48,00 (90 %)."""
+    """M2: con 23 h 59 min 59,5 s el redondeo "al par" daba 24,00 (umbral límite)."""
     ahora = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
-    viaje = Viaje(fecha_hora_salida=ahora + timedelta(hours=48) - timedelta(seconds=0.5))
+    viaje = Viaje(fecha_hora_salida=ahora + timedelta(hours=24) - timedelta(seconds=0.5))
     horas = viaje.horas_para_salida(ahora)
-    assert horas == Decimal("47.99")
-    assert Cancelacion.obtener_porcentaje(horas) == Decimal("70")
+    assert horas == Decimal("23.99")
+    assert Cancelacion.obtener_porcentaje(horas) == Decimal("50")
+
+    viaje_casi_2h = Viaje(fecha_hora_salida=ahora + timedelta(hours=2) - timedelta(seconds=0.5))
+    horas_casi_2h = viaje_casi_2h.horas_para_salida(ahora)
+    assert horas_casi_2h == Decimal("1.99")
+    assert Cancelacion.obtener_porcentaje(horas_casi_2h) == Decimal("0")
 
 
 def test_cancelacion_de_un_viaje_que_ya_debia_salir_no_da_horas_negativas() -> None:

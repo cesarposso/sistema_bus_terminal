@@ -13,7 +13,7 @@ RN-03  Una silla de un viaje solo tiene un tiquete ACTIVO. Si dos personas la
        piden a la vez, gana la primera: ``SELECT ... FOR UPDATE`` + columna
        ``version`` + índice único parcial ``uq_tiquetes_silla_activa``.
 RN-04  Solo se vende en viajes PROGRAMADOS, con bus y que no han salido.
-RN-05  Cancelación del cliente: >= 48 h 90 %, 24-48 h 70 %, 2-24 h 50 %, < 2 h no.
+RN-05  Cancelación del cliente: > 24 h 90 %, 2-24 h 50 %, < 2 h 0 % (libera silla).
 RN-06  Si la empresa cancela el viaje: 100 % y correo a cada comprador.
 RN-10  El valor del tiquete queda fijo al reservar.
 
@@ -75,12 +75,13 @@ def mapa_de_sillas(db: Session, id_viaje: int, usuario: UsuarioAutenticado | Non
     inactivas solo los ve el administrador (al resto: 404).
     """
     ahora = ahora_utc()
-    viaje = servicio_operacion.obtener_viaje(db, id_viaje)
+    viaje = servicio_operacion.obtener_info_viaje(db, id_viaje, incluir_sillas=True)
     es_admin = usuario is not None and usuario.es_administrador()
-    if not es_admin and not servicio_operacion.viaje_visible_al_publico(viaje):
+    if not es_admin and not viaje.visible_al_publico():
         raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
-    sillas_bus = servicio_operacion.obtener_sillas_de_viaje(db, id_viaje)  # 409 si no tiene bus
-    a_la_venta = servicio_operacion.viaje_se_puede_vender(viaje, ahora)
+    if not viaje.tiene_bus:
+        raise ReglaNegocioError("El viaje todavía no tiene bus asignado")
+    a_la_venta = viaje.se_puede_vender(ahora)
     estados = {s.id_silla: s.estado_visible(ahora) for s in repo.listar_sillas_de_viaje(db, id_viaje)}
 
     def estado(id_silla: int) -> EstadoSilla:
@@ -92,7 +93,7 @@ def mapa_de_sillas(db: Session, id_viaje: int, usuario: UsuarioAutenticado | Non
 
     return [
         {"id_silla": s.id_silla, "numero": s.numero, "ubicacion": s.ubicacion, "estado": estado(s.id_silla)}
-        for s in sorted(sillas_bus, key=lambda s: s.numero)
+        for s in sorted(viaje.sillas, key=lambda s: s.numero)
     ]
 
 
@@ -106,11 +107,11 @@ def reservar_sillas(db: Session, datos: CompraCrear, usuario: UsuarioAutenticado
     ahora = ahora_utc()
     repo.bloquear_reservas_de_usuario(db, usuario.id_usuario)  # A2: el límite no se salta en paralelo
     viaje = servicio_operacion.obtener_viaje_para_vender(db, datos.id_viaje)
-    if not servicio_operacion.viaje_se_puede_vender(viaje, ahora):
+    if not viaje.se_puede_vender(ahora):
         raise ReglaNegocioError("Este viaje no está a la venta (ya salió, se canceló o no tiene bus)")
     _limitar_compras_pendientes(db, usuario.id_usuario, ahora)
     id_viaje, precio = viaje.id_viaje, Decimal(viaje.precio)
-    sillas_bus = {s.id_silla: s for s in servicio_operacion.obtener_sillas_de_viaje(db, id_viaje)}
+    sillas_bus = {s.id_silla: s for s in viaje.sillas}
     ajenas = [i for i in datos.ids_silla if i not in sillas_bus]
     if ajenas:
         raise NoEncontradoError(f"La silla {ajenas[0]} no es de este viaje")
@@ -137,7 +138,8 @@ def obtener_compra(db: Session, id_compra: int, usuario: UsuarioAutenticado) -> 
     compra = repo.obtener_compra(db, id_compra)
     if compra is None or not _puede_ver(compra, usuario):
         raise NoEncontradoError(f"Compra {id_compra} no encontrada")
-    _expirar_al_consultar(db, [compra])
+    if _expirar_al_consultar(db, [compra]):
+        compra = repo.obtener_compra(db, id_compra)
     _anotar_reembolsos(db, [compra])
     return compra
 
@@ -145,7 +147,8 @@ def obtener_compra(db: Session, id_compra: int, usuario: UsuarioAutenticado) -> 
 def mis_compras(db: Session, usuario: UsuarioAutenticado, limite: int = 50, desde: int = 0) -> list[Compra]:
     """RF-23: compras del cliente con sus tiquetes y reembolsos (de a ``limite``)."""
     compras = repo.listar_compras_de_usuario(db, usuario.id_usuario, limite, desde)
-    _expirar_al_consultar(db, compras)
+    if _expirar_al_consultar(db, compras):
+        compras = repo.listar_compras_de_usuario(db, usuario.id_usuario, limite, desde)
     _anotar_reembolsos(db, compras)
     return compras
 
@@ -221,8 +224,9 @@ def cancelar_tiquete(db: Session, pasarela: PasarelaPago, id_tiquete: int, usuar
     #    Si otra petición canceló el mismo tiquete al tiempo, el UNIQUE de
     #    id_tiquete (o la versión de la silla) hace fallar este commit -> 409.
     confirmar(db)
-    # 2) Reembolso: Pagos abre sus propias transacciones cortas.
-    pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor)
+    # 2) Reembolso: Pagos abre sus propias transacciones cortas (si valor > 0).
+    if valor > 0:
+        pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor)
     cancelacion = repo.obtener_cancelacion(db, id_cancelacion)
     _anotar_cancelaciones(db, [cancelacion])  # estado real, leído otra vez de Pagos
     return cancelacion
@@ -249,11 +253,11 @@ def volver_a_pedir_reembolso(db: Session, pasarela: PasarelaPago, id_cancelacion
 # ====================================================== consulta del admin
 def ventas_de_viaje(db: Session, id_viaje: int) -> dict:
     """RF-28: sillas vendidas, recaudo y lista de pasajeros del viaje."""
-    viaje = servicio_operacion.obtener_viaje(db, id_viaje)
+    viaje = servicio_operacion.obtener_info_viaje(db, id_viaje)
     tiquetes = repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje)
     return {
         "id_viaje": viaje.id_viaje,
-        "capacidad": servicio_operacion.capacidad_del_viaje(viaje),
+        "capacidad": viaje.capacidad,
         "sillas_vendidas": len(tiquetes),
         "recaudo": sum((t.valor for t in tiquetes), Decimal("0")),
         "pasajeros": [
@@ -277,11 +281,10 @@ def viaje_de_compra_a_la_venta(db: Session, compra: Compra, ahora: datetime) -> 
     """¿El viaje de la compra todavía se vende? (no salió, no se canceló...)."""
     if compra.id_viaje is None:
         return False
-    viaje = servicio_operacion.obtener_viaje(db, compra.id_viaje)
-    return servicio_operacion.viaje_se_puede_vender(viaje, ahora)
+    return servicio_operacion.obtener_info_viaje(db, compra.id_viaje).se_puede_vender(ahora)
 
 
-def expirar_vencidas(db: Session, compras: Iterable[Compra], ahora: datetime, sin_esperar_plazo: bool = False) -> None:
+def expirar_vencidas(db: Session, compras: Iterable[Compra], ahora: datetime, sin_esperar_plazo: bool = False) -> int:
     """RN-02 "al pasar", sobre compras YA BLOQUEADAS por quien llama.
 
     Nunca se expira una compra con un pago PENDIENTE o APROBADO: el cobro
@@ -290,12 +293,16 @@ def expirar_vencidas(db: Session, compras: Iterable[Compra], ahora: datetime, si
     """
     candidatas = [c for c in compras if c.esta_pendiente() and (sin_esperar_plazo or c.se_puede_expirar(ahora))]
     if not candidatas:
-        return
+        return 0
     con_pago = servicio_pagos.compras_con_pago_activo(db, [c.id_compra for c in candidatas])
+    expiradas = 0
     for compra in candidatas:
         if compra.id_compra not in con_pago:
             compra.expirar()
-    db.flush()
+            expiradas += 1
+    if expiradas > 0:
+        db.flush()
+    return expiradas
 
 
 def pedir_reembolso(
@@ -333,7 +340,7 @@ def _puede_ver(compra: Compra, usuario: UsuarioAutenticado) -> bool:
     return usuario.es_administrador() or compra.id_usuario == usuario.id_usuario
 
 
-def _expirar_al_consultar(db: Session, compras: list[Compra]) -> None:
+def _expirar_al_consultar(db: Session, compras: list[Compra]) -> bool:
     """Expira, al consultar, las compras vencidas que nadie más está usando.
 
     ``SKIP LOCKED``: si otra petición tiene la compra (la está pagando o
@@ -343,14 +350,16 @@ def _expirar_al_consultar(db: Session, compras: list[Compra]) -> None:
     ahora = ahora_utc()
     vencidas = sorted((c for c in compras if c.se_puede_expirar(ahora)), key=lambda c: c.id_compra)
     if not vencidas:
-        return
+        return False
     bloqueadas = [b for c in vencidas if (b := repo.bloquear_compra_sin_esperar(db, c.id_compra)) is not None]
     try:
-        expirar_vencidas(db, bloqueadas, ahora)
-        confirmar(db)
+        if expirar_vencidas(db, bloqueadas, ahora) > 0:
+            confirmar(db)
+            return True
     except StaleDataError:
         db.rollback()
         logger.info("Otra petición cambió las sillas mientras se expiraba; se reintentará en la próxima consulta")
+    return False
 
 
 def _crear_sillas_del_viaje(db: Session, id_viaje: int, sillas_bus: Iterable) -> None:
@@ -410,9 +419,11 @@ def _obtener_o_crear_pasajero(db: Session, dato: DatosPasajero, id_usuario: int)
     pasajero = repo.obtener_pasajero(db, id_usuario, dato.tipo_documento, dato.numero_documento)
     if pasajero is not None:
         if not pasajero.tiene_nombre(dato.nombres, dato.apellidos):
-            if repo.pasajero_tiene_tiquetes_pagados(db, pasajero.id_pasajero):
+            pendientes = repo.ids_compras_pendientes_de_pasajero(db, pasajero.id_pasajero)
+            en_pago_activo = bool(pendientes and servicio_pagos.compras_con_pago_activo(db, pendientes))
+            if repo.pasajero_tiene_tiquetes_pagados(db, pasajero.id_pasajero) or en_pago_activo:
                 raise ReglaNegocioError(
-                    "Ya tienes tiquetes pagados de ese documento con otros nombres. Revisa los datos"
+                    "Ya tienes tiquetes pagados o con pago en proceso de ese documento con otros nombres. Revisa los datos"
                 )
             pasajero.corregir_nombre(dato.nombres, dato.apellidos)
         return pasajero
@@ -435,7 +446,7 @@ def _tiquete_propio(db: Session, id_tiquete: int, usuario: UsuarioAutenticado) -
 
 
 def _horas_y_motivo(db: Session, tiquete: Tiquete, ahora: datetime) -> tuple[Decimal, str | None]:
-    viaje = servicio_operacion.obtener_viaje(db, tiquete.silla_viaje.id_viaje)
+    viaje = servicio_operacion.obtener_info_viaje(db, tiquete.silla_viaje.id_viaje)
     horas = viaje.horas_para_salida(ahora)
     if viaje.estado != EstadoViaje.PROGRAMADO:
         return horas, f"El viaje está {viaje.estado.value}: ya no se puede cancelar el tiquete"

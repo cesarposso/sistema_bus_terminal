@@ -8,7 +8,7 @@ import pytest
 from app.main import app
 from app.enums import EstadoViaje
 from app.models.operacion import Viaje
-from app.services.operacion import SinVentas, get_ventas_de_viaje
+from app.services.operacion import get_ventas_de_viaje
 from tests.test_operacion import (  # noqa: F401 - fixtures y ayudantes compartidos
     URL,
     client,
@@ -20,6 +20,28 @@ from tests.test_operacion import (  # noqa: F401 - fixtures y ayudantes comparti
 )
 
 APP = Path(__file__).resolve().parents[1] / "app"
+
+
+class SinVentas:
+    """Solo para pruebas de Operación aislada: nada vendido."""
+
+    def hay_sillas_vendidas(self, db, id_viaje: int) -> bool:
+        return False
+
+    def al_cambiar_bus(self, db, id_viaje: int) -> None:
+        return None
+
+    def al_iniciar_viaje(self, db, id_viaje: int) -> None:
+        return None
+
+    def cancelar_tiquetes_del_viaje(self, db, id_viaje: int) -> None:
+        return None
+
+    def despues_de_cancelar_viaje(self, db, id_viaje: int) -> None:
+        return None
+
+    def ocupadas_por_viaje(self, db, ids_viaje: list[int]) -> dict[int, int]:
+        return {}
 
 
 class VentasFalsas(SinVentas):
@@ -109,3 +131,8 @@ def test_operacion_nunca_importa_ventas() -> None:
     for capa in ("services", "repositories", "routers", "models", "schemas"):
         codigo = (APP / capa / "operacion.py").read_text(encoding="utf-8")
         assert not re.search(r"(from|import)\s+app\.\w+\.ventas|from app\.\w+ import ventas", codigo), capa
+    from app.services import operacion, pagos
+
+    assert not hasattr(operacion, "SinVentas")
+    assert not hasattr(operacion, "configurar_ventas")
+    assert not hasattr(pagos, "configurar_compras")

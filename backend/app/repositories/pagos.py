@@ -54,6 +54,16 @@ def obtener_reembolso(db: Session, id_reembolso: int) -> Reembolso | None:
     return db.get(Reembolso, id_reembolso)
 
 
+def obtener_reembolso_para_actualizar(db: Session, id_reembolso: int) -> Reembolso | None:
+    consulta = (
+        select(Reembolso)
+        .where(Reembolso.id_reembolso == id_reembolso)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return db.scalars(consulta).first()
+
+
 def obtener_reembolso_por_cancelacion(db: Session, id_cancelacion: int) -> Reembolso | None:
     consulta = select(Reembolso).where(Reembolso.id_cancelacion == id_cancelacion)
     return db.scalars(consulta).first()
