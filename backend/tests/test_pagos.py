@@ -31,13 +31,20 @@ URL = "/api/v1/pagos"
 
 
 class PasarelaFalsa(PasarelaPago):
-    """Pasarela de prueba: se le dice si aprueba o rechaza cobros y reembolsos."""
+    """Pasarela de prueba: se le dice si aprueba o rechaza cobros y reembolsos.
+
+    Como una pasarela real, recuerda cada operación por su referencia interna
+    (clave de idempotencia) y la puede consultar después.
+    """
 
     def __init__(self) -> None:
         self.aprobar_cobros = True
         self.aprobar_reembolsos = True
-        self.fallar_conexion = False
+        self.fallar_conexion = False  # no responde (timeout), sin saber si cobró
+        self.cobrar_y_no_responder = False  # cobra, pero la respuesta se pierde
         self.cobros: list[Decimal] = []
+        self.reembolsos: list[tuple[str, Decimal]] = []
+        self.operaciones: dict[str, RespuestaPasarela] = {}
         self._n = 0
 
     def _ref(self, prefijo: str) -> str:
@@ -45,20 +52,35 @@ class PasarelaFalsa(PasarelaPago):
         return f"{prefijo}-{self._n}"
 
     def cobrar(self, valor, metodo, referencia_interna):
-        self.cobros.append(valor)
+        if referencia_interna in self.operaciones:
+            return self.operaciones[referencia_interna]
         if self.fallar_conexion:
             raise ConnectionError("pasarela caída")
+        self.cobros.append(valor)
         if not self.aprobar_cobros:
-            return RespuestaPasarela(aprobada=False, motivo_rechazo="Tarjeta rechazada")
-        return RespuestaPasarela(aprobada=True, referencia=self._ref("TX"), codigo_autorizacion="AUT123")
+            respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="Tarjeta rechazada")
+        else:
+            respuesta = RespuestaPasarela(aprobada=True, referencia=self._ref("TX"), codigo_autorizacion="AUT123")
+        self.operaciones[referencia_interna] = respuesta
+        if self.cobrar_y_no_responder:
+            raise TimeoutError("la respuesta no llegó")
+        return respuesta
 
-    def reembolsar(self, referencia_pago, valor):
+    def reembolsar(self, referencia_pago, valor, referencia_interna):
+        if referencia_interna in self.operaciones:
+            return self.operaciones[referencia_interna]
+        if self.fallar_conexion:
+            raise ConnectionError("pasarela caída")
+        self.reembolsos.append((referencia_interna, valor))
         if not self.aprobar_reembolsos:
-            return RespuestaPasarela(aprobada=False, motivo_rechazo="Cuenta destino inválida")
-        return RespuestaPasarela(aprobada=True, referencia=self._ref("RMB"))
+            respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="Cuenta destino inválida")
+        else:
+            respuesta = RespuestaPasarela(aprobada=True, referencia=self._ref("RMB"))
+        self.operaciones[referencia_interna] = respuesta
+        return respuesta
 
-    def consultar_transaccion(self, referencia):
-        return RespuestaPasarela(aprobada=True, referencia=referencia)
+    def consultar_transaccion(self, referencia_interna):
+        return self.operaciones.get(referencia_interna)
 
 
 class ComprasFalsas:
@@ -77,6 +99,9 @@ class ComprasFalsas:
         return self.compras.get(id_compra)
 
     def confirmar_compra(self, db, id_compra, valor_pagado):
+        compra = self.compras.get(id_compra)
+        if compra is None or not compra.pendiente_de_pago:
+            return False
         self.confirmadas.append(id_compra)
         return True
 
@@ -139,6 +164,19 @@ def admin(sesion, beto) -> dict[str, str]:
     return _crear_usuario(sesion, "1003", Rol.ADMINISTRADOR)
 
 
+def _envejecer_pagos(sesion: sessionmaker, minutos: int) -> None:
+    from datetime import timedelta
+
+    from app.models.pagos import Reembolso
+
+    with sesion() as db:
+        for pago in db.query(Pago):
+            pago.fecha_hora = pago.fecha_hora - timedelta(minutes=minutos)
+        for reembolso in db.query(Reembolso):
+            reembolso.fecha_solicitud = reembolso.fecha_solicitud - timedelta(minutes=minutos)
+        db.commit()
+
+
 def pagar(client: TestClient, headers: dict, id_compra: int = 1, metodo: str = "PSE"):
     return client.post(URL, json={"idCompra": id_compra, "metodo": metodo}, headers=headers)
 
@@ -182,6 +220,8 @@ def test_sin_sesion_no_se_puede_pagar_ni_consultar(client):
     assert client.get(f"{URL}/1").status_code == 401
     assert client.get(f"{URL}/reembolsos/1").status_code == 401
     assert client.post(f"{URL}/reembolsos/1/reintentar").status_code == 401
+    assert client.post(f"{URL}/1/conciliar").status_code == 401
+    assert client.post(f"{URL}/reembolsos/1/conciliar").status_code == 401
 
 
 def test_no_se_paga_la_compra_de_otro_ni_una_inexistente(client, ana, beto, ventas, pasarela):
@@ -195,7 +235,7 @@ def test_no_se_paga_una_compra_que_no_esta_pendiente(client, ana, ventas):
     ventas.agregar(1, ID_ANA, pendiente=False)
     r = pagar(client, ana)
     assert r.status_code == 409
-    assert "no está pendiente" in r.json()["detail"]
+    assert "no se puede pagar" in r.json()["detail"]
 
 
 def test_sin_dominio_ventas_responde_503(client, ana):
@@ -222,13 +262,78 @@ def test_pago_rechazado_guarda_motivo_y_permite_reintentar(client, ana, ventas, 
     assert [p["estado"] for p in intentos] == ["RECHAZADO", "APROBADO"]
 
 
-def test_pasarela_caida_se_registra_como_rechazo(client, ana, ventas, pasarela):
+def test_pasarela_caida_deja_el_pago_pendiente_y_no_se_cobra_dos_veces(client, ana, admin, ventas, pasarela, sesion):
+    """C3: un timeout NO es un rechazo. Si se marcara RECHAZADO, el cliente
+    volvería a pagar y quedaría cobrado dos veces."""
     ventas.agregar(1, ID_ANA)
-    pasarela.fallar_conexion = True
+    pasarela.cobrar_y_no_responder = True  # la pasarela sí cobró
     r = pagar(client, ana)
-    assert r.status_code == 201
+    assert r.status_code == 503
+    assert "verificación" in r.json()["detail"]
+    with sesion() as db:
+        assert db.query(Pago).one().estado == EstadoPago.PENDIENTE
+
+    # El cliente vuelve a intentar: no se le cobra otra vez.
+    pasarela.cobrar_y_no_responder = False
+    assert pagar(client, ana).status_code == 409
+    assert pasarela.cobros == [Decimal("95000")]
+
+    # El administrador concilia (después de 5 minutos) y queda APROBADO.
+    url = f"{URL}/1/conciliar"
+    assert client.post(url, headers=ana).status_code == 403
+    assert client.post(url, headers=admin).status_code == 409  # todavía puede estar en curso
+    _envejecer_pagos(sesion, minutos=6)
+    r = client.post(url, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["estado"] == "APROBADO"
+    assert ventas.confirmadas == [1] and ventas.avisadas == [1]
+    assert client.post(url, headers=admin).status_code == 409  # ya no está PENDIENTE
+
+
+def test_conciliar_un_cobro_que_nunca_llego(client, ana, admin, ventas, pasarela, sesion):
+    ventas.agregar(1, ID_ANA)
+    pasarela.fallar_conexion = True  # no llegó a la pasarela
+    assert pagar(client, ana).status_code == 503
+    pasarela.fallar_conexion = False
+    _envejecer_pagos(sesion, minutos=6)
+    r = client.post(f"{URL}/1/conciliar", headers=admin)
     assert r.json()["estado"] == "RECHAZADO"
-    assert "comunicación" in r.json()["motivoRechazo"]
+    assert pagar(client, ana).json()["estado"] == "APROBADO"  # ahora sí puede volver a pagar
+
+
+def test_aprobado_para_una_compra_que_ya_no_vale_se_devuelve(client, ana, ventas, pasarela, sesion, monkeypatch):
+    """C4: si la compra venció mientras la pasarela cobraba, no se responde
+    APROBADO sin tiquetes: se devuelve todo y se responde 409."""
+    ventas.agregar(1, ID_ANA, "95000")
+    original = ventas.confirmar_compra
+    monkeypatch.setattr(ventas, "confirmar_compra", lambda db, id_compra, valor: False)
+    r = pagar(client, ana)
+    assert r.status_code == 409
+    assert "devolvió" in r.json()["detail"]
+    assert pasarela.reembolsos == [("REEMBOLSO-1-1", Decimal("95000"))]
+    with sesion() as db:
+        pago = db.query(Pago).one()
+        assert pago.estado == EstadoPago.APROBADO
+        assert pago.reembolsos[0].id_cancelacion is None
+        assert pago.reembolsos[0].estado.value == "PROCESADO"
+    assert original  # (la compra falsa sigue intacta)
+
+
+def test_maximo_de_rechazos_por_compra(client, ana, ventas, pasarela):
+    ventas.agregar(1, ID_ANA)
+    pasarela.aprobar_cobros = False
+    for _ in range(servicio.MAX_RECHAZOS_POR_COMPRA):
+        assert pagar(client, ana).json()["estado"] == "RECHAZADO"
+    r = pagar(client, ana)
+    assert r.status_code == 409
+    assert "máximo de intentos" in r.json()["detail"]
+
+
+def test_post_pagos_tiene_limite_por_usuario(client, ana, ventas, monkeypatch):
+    monkeypatch.setattr(settings, "limitar_intentos", True)
+    for _ in range(10):
+        pagar(client, ana, id_compra=99)  # 404, pero cuenta
+    assert pagar(client, ana, id_compra=99).status_code == 429
 
 
 def test_no_se_paga_dos_veces_la_misma_compra(client, ana, ventas):
@@ -364,6 +469,41 @@ def test_reembolso_fallido_se_reintenta_solo_por_admin(client, ana, admin, venta
     assert r.json()["estado"] == "PROCESADO"
     # ya procesado: no se puede reintentar otra vez
     assert client.post(url, headers=admin).status_code == 409
+    # El reintento usó otra referencia interna (el primer intento fue rechazado).
+    assert [ref for ref, _ in pasarela.reembolsos] == ["REEMBOLSO-1-1", "REEMBOLSO-1-2"]
+
+
+def test_reembolso_sin_respuesta_queda_pendiente_y_se_concilia(client, ana, admin, ventas, sesion, pasarela):
+    """C3: un timeout en el reembolso no lo marca FALLIDO (si no, el reintento
+    devolvería el dinero dos veces)."""
+    ventas.agregar(1, ID_ANA, "100000")
+    id_pago = pagar(client, ana).json()["idPago"]
+    pasarela.fallar_conexion = True
+    pendiente = reembolsar(sesion, pasarela, id_pago, 1, "50000")
+    assert pendiente.estado.value == "PENDIENTE"
+    # Mientras tanto sigue apartando el saldo.
+    with pytest.raises(ReglaNegocioError, match="saldo reembolsable"):
+        reembolsar(sesion, pasarela, id_pago, 2, "60000")
+
+    pasarela.fallar_conexion = False
+    url = f"{URL}/reembolsos/{pendiente.id_reembolso}/conciliar"
+    assert client.post(f"{URL}/reembolsos/{pendiente.id_reembolso}/reintentar", headers=admin).status_code == 409
+    _envejecer_pagos(sesion, minutos=6)
+    r = client.post(url, headers=admin)
+    # Nunca le llegó a la pasarela: FALLIDO, y ya se puede reintentar.
+    assert r.json()["estado"] == "FALLIDO"
+    r = client.post(f"{URL}/reembolsos/{pendiente.id_reembolso}/reintentar", headers=admin)
+    assert r.json()["estado"] == "PROCESADO"
+    assert len(pasarela.reembolsos) == 1  # se devolvió una sola vez
+
+
+def test_la_pasarela_no_reembolsa_dos_veces_la_misma_referencia(client, ana, ventas, sesion, pasarela):
+    ventas.agregar(1, ID_ANA, "100000")
+    id_pago = pagar(client, ana).json()["idPago"]
+    primero = reembolsar(sesion, pasarela, id_pago, 1, "50000")
+    repetido = pasarela.reembolsar("TX-1", Decimal("50000"), servicio.referencia_de_reembolso(primero))
+    assert repetido.referencia == primero.referencia_pasarela
+    assert len(pasarela.reembolsos) == 1
 
 
 def test_reembolso_de_pago_inexistente(sesion, pasarela):
@@ -376,7 +516,9 @@ def test_pasarela_simulada_aprueba_y_rechaza_por_limite():
     p = PasarelaSimulada(limite_aprobacion=Decimal("1000"))
     ok = p.cobrar(Decimal("999"), MetodoPago.PSE, "PAGO-1")
     assert ok.aprobada and ok.referencia.startswith("SIM-")
-    assert p.consultar_transaccion(ok.referencia).aprobada
+    assert p.consultar_transaccion("PAGO-1").aprobada
+    assert p.consultar_transaccion("PAGO-77") is None
+    assert p.cobrar(Decimal("999"), MetodoPago.PSE, "PAGO-1").referencia == ok.referencia  # idempotente
     malo = p.cobrar(Decimal("1001"), MetodoPago.PSE, "PAGO-2")
     assert not malo.aprobada and malo.motivo_rechazo == "Fondos insuficientes"
 

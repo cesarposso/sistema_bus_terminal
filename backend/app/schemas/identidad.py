@@ -27,14 +27,21 @@ def _validar_nombre(v: str) -> str:
     tiquetes: si allí no se escapan, sería una inyección de HTML/XSS.
     """
     v = " ".join(v.split())  # quita espacios repetidos y de los extremos
+    # El largo se vuelve a revisar DESPUÉS de quitar espacios: "  A  " cumplía
+    # min_length=2 por los espacios, pero el nombre real era de 1 letra.
+    if len(v) < 2:
+        raise ValueError("Debe tener al menos 2 letras")
     if not _PATRON_NOMBRE.fullmatch(v):
         raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
     return v
 
 
 def _validar_telefono(v: str) -> str:
+    v = v.strip()
     if not re.fullmatch(r"\+?[0-9 ]+", v):
         raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
+    if sum(c.isdigit() for c in v) < 7:
+        raise ValueError("El teléfono debe tener al menos 7 dígitos")
     return v
 
 
@@ -106,7 +113,7 @@ class SolicitarRecuperacion(BaseSchema):
 
 
 class RestablecerContrasena(BaseSchema):
-    token: str = Field(min_length=20)
+    token: str = Field(min_length=20, max_length=256)
     nueva_contrasena: str = Field(min_length=8, max_length=128)
 
     _contrasena = field_validator("nueva_contrasena")(_validar_contrasena)

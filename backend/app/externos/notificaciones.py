@@ -9,13 +9,19 @@
 import logging
 import re
 import smtplib
+import ssl
 from abc import ABC, abstractmethod
 from collections import deque
 from email.message import EmailMessage
 
 from app.core.config import settings
+from app.core.exceptions import ServicioNoDisponibleError
 
-logger = logging.getLogger("notificaciones")
+# Dos registros distintos: el de los correos simulados (con su prefijo) y el de
+# errores del SMTP real, para que un fallo de producción no salga como
+# "CORREO SIMULADO".
+logger = logging.getLogger("notificaciones.consola")
+logger_smtp = logging.getLogger("notificaciones.smtp")
 # Sin esto el nivel por defecto es WARNING y los "correos" simulados no se ven
 # en la terminal de uvicorn.
 if not logger.handlers:
@@ -45,9 +51,6 @@ class ServicioNotificaciones(ABC):
     def enviar_recuperacion(self, destinatario: str, enlace: str) -> None:
         self.enviar_correo(destinatario, "Recupera tu contraseña", f"Usa este enlace: {enlace}")
 
-    def enviar_reembolso(self, destinatario: str, id_reembolso: int, valor: str) -> None:
-        self.enviar_correo(destinatario, "Reembolso procesado", f"Reembolso #{id_reembolso} por ${valor}")
-
 
 class NotificacionesConsola(ServicioNotificaciones):
     """Implementación de DESARROLLO: no envía nada.
@@ -70,7 +73,12 @@ class NotificacionesConsola(ServicioNotificaciones):
 
 
 class NotificacionesSMTP(ServicioNotificaciones):
-    """Envía correos reales por SMTP con STARTTLS (Gmail, Outlook, SendGrid...)."""
+    """Envía correos reales por SMTP con STARTTLS (Gmail, Outlook, SendGrid...).
+
+    ``starttls`` recibe un contexto SSL por defecto: así se verifica el
+    certificado y el nombre del servidor. Sin contexto, Python cifra pero acepta
+    cualquier certificado y la clave SMTP podría caer en un servidor falso.
+    """
 
     def enviar_correo(self, destinatario: str, asunto: str, cuerpo: str) -> None:
         mensaje = EmailMessage()
@@ -80,13 +88,13 @@ class NotificacionesSMTP(ServicioNotificaciones):
         mensaje.set_content(cuerpo)
         try:
             with smtplib.SMTP(settings.smtp_host, settings.smtp_puerto, timeout=10) as servidor:
-                servidor.starttls()
+                servidor.starttls(context=ssl.create_default_context())
                 if settings.smtp_usuario:
                     servidor.login(settings.smtp_usuario, settings.smtp_clave)
                 servidor.send_message(mensaje)
         except (smtplib.SMTPException, OSError):
             # Nunca se registra el cuerpo: puede llevar el token de recuperación.
-            logger.exception("No se pudo enviar el correo '%s' a %s", asunto, destinatario)
+            logger_smtp.exception("No se pudo enviar el correo '%s' a %s", asunto, destinatario)
 
 
 _consola: NotificacionesConsola | None = None
@@ -99,7 +107,7 @@ def get_notificaciones() -> ServicioNotificaciones:
         return NotificacionesSMTP()
     if not settings.es_desarrollo:
         # validar_configuracion() ya lo impide al arrancar; esto es una segunda barrera.
-        raise RuntimeError("No hay proveedor de correo configurado (SMTP_HOST) fuera de desarrollo")
+        raise ServicioNoDisponibleError("No hay proveedor de correo configurado")
     if _consola is None:
         _consola = NotificacionesConsola()
     return _consola

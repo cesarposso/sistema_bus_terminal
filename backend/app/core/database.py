@@ -27,7 +27,9 @@ def _activar_llaves_foraneas_sqlite(conexion_dbapi, _registro) -> None:
 
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 
-engine = create_engine(settings.database_url, connect_args=connect_args)
+# pool_pre_ping: si PostgreSQL se reinició, la conexión vieja se descarta y se
+# abre otra, en vez de responder 500 en la primera petición.
+engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

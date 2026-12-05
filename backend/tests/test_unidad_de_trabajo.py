@@ -109,10 +109,10 @@ def test_reembolso_pendiente_aparta_el_saldo(client, ana, ventas, sesion, pasare
     vistos: list[Decimal] = []
     original = pasarela.reembolsar
 
-    def reembolsar_y_mirar_saldo(referencia, valor):
+    def reembolsar_y_mirar_saldo(referencia, valor, referencia_interna):
         with sesion() as otra:  # otra petición mira el saldo en ese momento
             vistos.append(otra.get(Pago, id_pago).saldo_reembolsable())
-        return original(referencia, valor)
+        return original(referencia, valor, referencia_interna)
 
     pasarela.reembolsar = reembolsar_y_mirar_saldo
     reembolsar(sesion, pasarela, id_pago, 10, "60000")

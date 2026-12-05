@@ -23,16 +23,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base
-from app.enums import EstadoCompra, EstadoPago, EstadoSilla, EstadoTiquete, Rol
+from app.enums import EstadoCompra, EstadoPago, EstadoSilla, EstadoTiquete, EstadoViaje, Rol
 from app.externos.notificaciones import NotificacionesConsola
 from app.externos.pasarela_pago import get_pasarela
 from app.main import app
 from app.models.pagos import Pago
 from app.models.ventas import LARGO_CODIGO, Cancelacion, Compra, SillaViaje, Tiquete, generar_codigo_tiquete
 from app.services import ventas as servicio
+from app.services import ventas_puertos as puertos
 from app.services.operacion import get_ventas_de_viaje
 from app.services.pagos import get_consulta_compras
-from tests.test_operacion import COL, crear_bus, crear_ciudad, crear_ruta, programar
+from tests.test_operacion import COL, crear_bus, crear_ciudad, crear_conductor, crear_ruta, programar
 from tests.test_pagos import PasarelaFalsa, _crear_usuario
 
 URL = "/api/v1/ventas"
@@ -57,8 +58,8 @@ def client(cliente_bd, sesion, pasarela, correos) -> TestClient:
     """Cliente cuya sesión por defecto es la de un ADMINISTRADOR real (para
     crear rutas, buses y viajes). Los clientes mandan su propio token."""
     app.dependency_overrides[get_pasarela] = lambda: pasarela
-    app.dependency_overrides[get_consulta_compras] = lambda: servicio.ComprasDeVentas(lambda: correos)
-    app.dependency_overrides[get_ventas_de_viaje] = lambda: servicio.TiquetesDeViaje(lambda: pasarela, lambda: correos)
+    app.dependency_overrides[get_consulta_compras] = lambda: puertos.ComprasDeVentas(lambda: correos)
+    app.dependency_overrides[get_ventas_de_viaje] = lambda: puertos.TiquetesDeViaje(lambda: pasarela, lambda: correos)
     cliente_bd.headers.update(_crear_usuario(sesion, "9000", Rol.ADMINISTRADOR))
     return cliente_bd
 
@@ -301,17 +302,37 @@ def test_no_se_modifica_con_un_pago_en_proceso(client, ana, viaje, sesion):
     assert r.status_code == 409 and "pago en proceso" in r.json()["detail"]
 
 
-def test_pasajero_se_reutiliza_solo_con_el_mismo_nombre(client, ana, beto, viaje):
+def test_cada_comprador_tiene_su_libreta_de_pasajeros(client, ana, beto, viaje):
+    """C1: antes la tabla era global. Ana registraba la cédula 52123456 y Beto
+    ya no podía usarla con el nombre real (y probando nombres sabía de quién era)."""
     primera = reservar(client, ana, viaje, 1).json()
     assert poner_pasajeros(client, ana, primera, pasajero(primera["tiquetes"][0]["idTiquete"])).status_code == 200
 
     segunda = reservar(client, beto, viaje, 2).json()
     t = segunda["tiquetes"][0]["idTiquete"]
     r = poner_pasajeros(client, beto, segunda, pasajero(t, nombres="Otra", apellidos="Persona"))
-    assert r.status_code == 409 and "otros nombres" in r.json()["detail"]
-    r = poner_pasajeros(client, beto, segunda, pasajero(t, nombres="LAURA", apellidos="gómez"))
-    assert r.status_code == 200
+    assert r.status_code == 200  # no choca con la libreta de Ana
+    ana_ve = client.get(f"{URL}/pasajeros", params={"tipoDocumento": "CC", "numeroDocumento": "52123456"}, headers=ana)
+    assert ana_ve.json()["nombres"] == "Laura"  # lo de Beto no cambió lo de Ana
+
+
+def test_el_comprador_corrige_el_nombre_si_no_hay_tiquetes_pagados(client, ana, viaje):
+    compra = reservar(client, ana, viaje, 1).json()
+    t = compra["tiquetes"][0]["idTiquete"]
+    poner_pasajeros(client, ana, compra, pasajero(t, nombres="Lara"))
+    r = poner_pasajeros(client, ana, compra, pasajero(t, nombres="Laura"))
+    assert r.status_code == 200 and r.json()["tiquetes"][0]["pasajero"]["nombres"] == "Laura"
     assert r.json()["tiquetes"][0]["pasajero"]["idPasajero"] == 1  # el mismo registro
+
+
+def test_no_se_cambia_el_nombre_de_un_tiquete_ya_pagado(client, ana, viaje):
+    pagada = comprar(client, ana, viaje, 1)
+    documento = pagada["tiquetes"][0]["pasajero"]["numeroDocumento"]
+    otra = reservar(client, ana, viaje, 2).json()
+    r = poner_pasajeros(client, ana, otra, pasajero(otra["tiquetes"][0]["idTiquete"], documento=documento, nombres="Otro"))
+    assert r.status_code == 409 and "otros nombres" in r.json()["detail"]
+    r = poner_pasajeros(client, ana, otra, pasajero(otra["tiquetes"][0]["idTiquete"], documento=documento, nombres="LAURA"))
+    assert r.status_code == 200  # mismo nombre (sin importar mayúsculas): se reutiliza
 
 
 def test_un_pasajero_no_ocupa_dos_sillas(client, ana, viaje):
@@ -441,7 +462,7 @@ def test_sin_pasarela_el_admin_vuelve_a_pedir_el_reembolso(client, ana, viaje, p
     def sin_pasarela():
         raise RuntimeError("pasarela caída")
 
-    app.dependency_overrides[get_ventas_de_viaje] = lambda: servicio.TiquetesDeViaje(sin_pasarela, NotificacionesConsola)
+    app.dependency_overrides[get_ventas_de_viaje] = lambda: puertos.TiquetesDeViaje(sin_pasarela, NotificacionesConsola)
     with caplog.at_level(logging.CRITICAL):
         assert client.post(f"{URL_OPERACION}/viajes/{viaje}/cancelar").status_code == 200
     assert "CONCILIAR" in caplog.text
@@ -456,18 +477,144 @@ def test_sin_pasarela_el_admin_vuelve_a_pedir_el_reembolso(client, ana, viaje, p
 
 
 # ===================================================== puerto con Pagos
-def test_no_se_confirma_si_el_total_cambio(client, ana, viaje, sesion):
+def test_si_no_se_puede_confirmar_la_compra_se_cierra(client, ana, beto, viaje, sesion):
+    """C4: si la compra ya no vale cuando llega la aprobación, se CIERRA y
+    sus sillas quedan libres (Pagos devuelve el dinero)."""
     compra = reservar(client, ana, viaje, 1, 2).json()
+    poner_pasajeros(client, ana, compra, *[pasajero(t["idTiquete"], documento=f"8{i}123456") for i, t in enumerate(compra["tiquetes"])])
     with sesion() as db:
-        assert servicio.ComprasDeVentas().confirmar_compra(db, compra["idCompra"], Decimal("95000")) is False
-        assert servicio.ComprasDeVentas().confirmar_compra(db, compra["idCompra"], Decimal("190000")) is True
+        assert puertos.ComprasDeVentas().confirmar_compra(db, compra["idCompra"], Decimal("95000")) is False
+        db.commit()
+    with sesion() as db:
+        assert db.get(Compra, compra["idCompra"]).estado == EstadoCompra.CANCELADA
+    assert reservar(client, beto, viaje, 1, 2).status_code == 201  # sillas libres otra vez
+
+
+def test_confirmar_exige_todos_los_pasajeros(client, ana, viaje, sesion):
+    compra = reservar(client, ana, viaje, 1).json()
+    with sesion() as db:
+        assert puertos.ComprasDeVentas().confirmar_compra(db, compra["idCompra"], Decimal("95000")) is False
+
+
+def test_pago_aprobado_de_un_viaje_que_ya_salio_se_devuelve(client, ana, viaje, pasarela, sesion):
+    """C2 + C4: el viaje sale mientras el cliente paga. Antes quedaba APROBADO
+    y sin tiquetes; ahora se devuelve todo y se responde 409."""
+    from app.models.operacion import Viaje
+
+    compra = reservar(client, ana, viaje, 1).json()
+    poner_pasajeros(client, ana, compra, pasajero(compra["tiquetes"][0]["idTiquete"]))
+    original = pasarela.cobrar
+
+    def cobrar_mientras_sale_el_bus(*a, **k):
+        with sesion() as db:
+            db.get(Viaje, viaje).estado = EstadoViaje.EN_CURSO
+            db.commit()
+        return original(*a, **k)
+
+    pasarela.cobrar = cobrar_mientras_sale_el_bus
+    r = pagar(client, ana, compra["idCompra"])
+    assert r.status_code == 409 and "devolvió" in r.json()["detail"]
+    assert len(pasarela.reembolsos) == 1 and pasarela.reembolsos[0][1] == Decimal("95000")
+    assert client.get(f"{URL}/compras/{compra['idCompra']}", headers=ana).json()["estado"] == "CANCELADA"
+
+
+def test_no_se_paga_ni_modifica_una_compra_de_un_viaje_que_ya_salio(client, ana, viaje, sesion):
+    from app.models.operacion import Viaje
+
+    compra = reservar(client, ana, viaje, 1, 2).json()
+    poner_pasajeros(client, ana, compra, pasajero(compra["tiquetes"][0]["idTiquete"]))
+    with sesion() as db:
+        db.get(Viaje, viaje).fecha_hora_salida = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    t2 = compra["tiquetes"][1]["idTiquete"]
+    r = poner_pasajeros(client, ana, compra, pasajero(t2, documento="99999999"))
+    assert r.status_code == 409 and "a la venta" in r.json()["detail"]
+    assert pagar(client, ana, compra["idCompra"]).status_code == 409
+
+
+def test_iniciar_el_viaje_vence_las_compras_sin_pagar(client, ana, viaje, sesion):
+    from app.models.operacion import Viaje
+
+    compra = reservar(client, ana, viaje, 1).json()
+    pagada = comprar(client, ana, viaje, 2)
+    with sesion() as db:
+        db.get(Viaje, viaje).fecha_hora_salida = datetime.now(timezone.utc) + timedelta(minutes=1)
+        db.commit()
+    conductor = crear_conductor(client)
+    client.put(f"{URL_OPERACION}/viajes/{viaje}/conductor", json={"idConductor": conductor})
+    assert client.post(f"{URL_OPERACION}/viajes/{viaje}/iniciar").status_code == 200
+    with sesion() as db:
+        assert db.get(Compra, compra["idCompra"]).estado == EstadoCompra.EXPIRADA
+        assert db.get(Compra, pagada["idCompra"]).estado == EstadoCompra.PAGADA
+
+
+def test_cambiar_de_bus_quita_las_sillas_del_bus_anterior(client, ana, viaje, sesion):
+    compra = reservar(client, ana, viaje, 1).json()
+    vencer(sesion, compra["idCompra"])
+    otro_bus = crear_bus(client, "OTR999", "909")
+    assert client.put(f"{URL_OPERACION}/viajes/{viaje}/bus", json={"idBus": otro_bus}).status_code == 200
+    with sesion() as db:
+        restantes = db.scalars(select(SillaViaje).where(SillaViaje.id_viaje == viaje)).all()
+        # Solo queda la que tuvo un tiquete (historia de la reserva vencida).
+        assert [s.estado for s in restantes] == [EstadoSilla.DISPONIBLE]
+        assert db.get(Compra, compra["idCompra"]).estado == EstadoCompra.EXPIRADA
+    assert reservar(client, ana, viaje, 1).status_code == 201  # sillas del bus nuevo
+
+
+def test_no_se_cambia_el_bus_con_un_pago_en_curso(client, ana, viaje, sesion):
+    compra = reservar(client, ana, viaje, 1).json()
+    with sesion() as db:
+        db.add(Pago(id_compra=compra["idCompra"], valor=Decimal("95000"), metodo="PSE", estado=EstadoPago.PENDIENTE))
+        db.commit()
+    vencer(sesion, compra["idCompra"])  # vencida, pero el cobro sigue en la pasarela
+    otro_bus = crear_bus(client, "OTR999", "909")
+    r = client.put(f"{URL_OPERACION}/viajes/{viaje}/bus", json={"idBus": otro_bus})
+    assert r.status_code == 409 and "pagos en curso" in r.json()["detail"]
+
+
+def test_mapa_de_un_viaje_cancelado_solo_para_el_admin(client, ana, viaje, sesion):
+    from app.core.dependencies import usuario_opcional
+    from app.core.security import UsuarioAutenticado
+
+    assert client.post(f"{URL_OPERACION}/viajes/{viaje}/cancelar").status_code == 200
+    app.dependency_overrides[usuario_opcional] = lambda: None
+    assert client.get(f"{URL}/viajes/{viaje}/sillas").status_code == 404
+    app.dependency_overrides[usuario_opcional] = lambda: UsuarioAutenticado(id_usuario=99, rol=Rol.ADMINISTRADOR)
+    r = client.get(f"{URL}/viajes/{viaje}/sillas")
+    assert r.status_code == 200 and {s["estado"] for s in r.json()} == {"BLOQUEADA"}
+
+
+def test_limites_por_usuario_en_pasajeros_y_autocompletar(client, ana, viaje, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "limitar_intentos", True)
+    params = {"tipoDocumento": "CC", "numeroDocumento": "52123456"}
+    for _ in range(30):
+        client.get(f"{URL}/pasajeros", params=params, headers=ana)
+    assert client.get(f"{URL}/pasajeros", params=params, headers=ana).status_code == 429
+
+
+def test_mis_compras_paginadas(client, ana, viaje):
+    reservar(client, ana, viaje, 1)
+    reservar(client, ana, viaje, 2)
+    r = client.get(f"{URL}/compras/mias", params={"limite": 1}, headers=ana)
+    assert len(r.json()) == 1 and r.json()[0]["idCompra"] == 2  # la más nueva primero
+    r = client.get(f"{URL}/compras/mias", params={"limite": 1, "desde": 1}, headers=ana)
+    assert r.json()[0]["idCompra"] == 1
+    assert client.get(f"{URL}/compras/mias", params={"limite": 101}, headers=ana).status_code == 422
+
+
+def test_cancelar_tiquete_devuelve_el_estado_del_reembolso(client, ana, viaje):
+    compra = comprar(client, ana, viaje, 1)
+    r = client.post(f"{URL}/tiquetes/{compra['tiquetes'][0]['idTiquete']}/cancelar", headers=ana)
+    assert r.json()["estadoReembolso"] == "PROCESADO"
 
 
 def test_si_el_correo_falla_la_compra_sigue_pagada(client, ana, viaje, caplog):
     def correo_caido():
         raise RuntimeError("SMTP caído")
 
-    app.dependency_overrides[get_consulta_compras] = lambda: servicio.ComprasDeVentas(correo_caido)
+    app.dependency_overrides[get_consulta_compras] = lambda: puertos.ComprasDeVentas(correo_caido)
     compra = comprar(client, ana, viaje, 1)
     assert compra["estado"] == "PAGADA"
     assert "No se pudo enviar el correo" in caplog.text
@@ -516,12 +663,13 @@ def test_puertos_en_un_solo_sentido() -> None:
 PG_URL = os.getenv("PRUEBAS_POSTGRES_URL")
 
 
-@pytest.mark.skipif(not PG_URL, reason="define PRUEBAS_POSTGRES_URL para probar la carrera en PostgreSQL")
-def test_carrera_por_la_misma_silla_en_postgresql(monkeypatch):
-    """10 clientes piden a la vez las sillas 1 y 2 (en distinto orden): solo uno gana."""
-    from app.core.security import UsuarioAutenticado
+solo_postgresql = pytest.mark.skipif(not PG_URL, reason="define PRUEBAS_POSTGRES_URL para probar carreras en PostgreSQL")
+
+
+@pytest.fixture
+def pg():
+    """Base PostgreSQL vacía con un viaje de 8 sillas. Devuelve (Sesion, id_viaje, ids_silla)."""
     from app.models.operacion import Bus, Ciudad, Ruta, Silla, Viaje
-    from app.schemas.ventas import CompraCrear
 
     engine = create_engine(PG_URL)
     Base.metadata.drop_all(engine)
@@ -530,37 +678,150 @@ def test_carrera_por_la_misma_silla_en_postgresql(monkeypatch):
     with Sesion() as db:
         a, b = Ciudad(nombre="A", departamento="X"), Ciudad(nombre="B", departamento="X")
         ruta = Ruta(ciudad_origen=a, ciudad_destino=b, distancia_km=10, duracion_estimada_min=60, precio_base=1000)
-        bus = Bus(placa="AAA111", numero_interno="1", marca="M", modelo=2022, capacidad=4)
-        bus.sillas = [Silla(numero=n, ubicacion="VENTANA") for n in range(1, 5)]
+        bus = Bus(placa="AAA111", numero_interno="1", marca="M", modelo=2022, capacidad=8)
+        bus.sillas = [Silla(numero=n, ubicacion="VENTANA") for n in range(1, 9)]
         salida = datetime.now(timezone.utc) + timedelta(days=5)
         viaje = Viaje(ruta=ruta, bus=bus, fecha_hora_salida=salida, fecha_hora_llegada_estimada=salida + timedelta(hours=1), precio=1000, id_admin_creador=1)
         db.add(viaje)
         db.commit()
-        id_viaje, ids = viaje.id_viaje, [s.id_silla for s in bus.sillas]
+        datos = (Sesion, viaje.id_viaje, [s.id_silla for s in bus.sillas])
+    yield datos
+    engine.dispose()
+    engine = create_engine(PG_URL)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
 
+
+def _en_paralelo(n: int, tarea) -> list[str]:
+    """Corre ``tarea(i, db)`` en ``n`` hilos que arrancan a la vez; devuelve
+    "ok" o el nombre del error de cada uno."""
+    Sesion = tarea.sesion
     resultados: list[str] = []
-    barrera = threading.Barrier(10)
+    barrera = threading.Barrier(n)
 
-    def intentar(n: int) -> None:
-        orden = [ids[0], ids[1]] if n % 2 else [ids[1], ids[0]]
+    def correr(i: int) -> None:
         with Sesion() as db:
             barrera.wait()
             try:
-                servicio.reservar_sillas(db, CompraCrear(id_viaje=id_viaje, ids_silla=orden), UsuarioAutenticado(100 + n, Rol.CLIENTE))
+                tarea(i, db)
                 resultados.append("ok")
             except Exception as error:  # 409 de negocio, de UNIQUE o de versión
                 resultados.append(type(error).__name__)
 
-    hilos = [threading.Thread(target=intentar, args=(n,)) for n in range(10)]
+    hilos = [threading.Thread(target=correr, args=(i,)) for i in range(n)]
     for h in hilos:
         h.start()
     for h in hilos:
         h.join()
+    return resultados
 
+
+def _reservar_pg(db, id_viaje, ids, id_usuario):
+    from app.core.security import UsuarioAutenticado
+    from app.schemas.ventas import CompraCrear
+
+    return servicio.reservar_sillas(db, CompraCrear(id_viaje=id_viaje, ids_silla=ids), UsuarioAutenticado(id_usuario, Rol.CLIENTE))
+
+
+@solo_postgresql
+def test_carrera_por_la_misma_silla_en_postgresql(pg):
+    """10 clientes piden a la vez las sillas 1 y 2 (en distinto orden): solo uno gana."""
+    Sesion, id_viaje, ids = pg
+
+    def tarea(n, db):
+        orden = [ids[0], ids[1]] if n % 2 else [ids[1], ids[0]]
+        _reservar_pg(db, id_viaje, orden, 100 + n)
+
+    tarea.sesion = Sesion
+    resultados = _en_paralelo(10, tarea)
     assert resultados.count("ok") == 1, resultados
     with Sesion() as db:
         activos = db.scalars(select(Tiquete).where(Tiquete.estado == EstadoTiquete.ACTIVO)).all()
         assert sorted(t.silla_viaje.id_silla for t in activos) == sorted(ids[:2])
-        assert db.scalars(select(Compra).where(Compra.estado == EstadoCompra.PENDIENTE_PAGO)).all().__len__() == 1
-    Base.metadata.drop_all(engine)
-    engine.dispose()
+        assert len(db.scalars(select(Compra).where(Compra.estado == EstadoCompra.PENDIENTE_PAGO)).all()) == 1
+
+
+@solo_postgresql
+def test_el_limite_de_compras_sin_pagar_no_se_salta_en_paralelo(pg):
+    """A2: 8 reservas simultáneas del MISMO cliente (sillas distintas): solo 2 pasan."""
+    Sesion, id_viaje, ids = pg
+
+    def tarea(n, db):
+        _reservar_pg(db, id_viaje, [ids[n]], 500)
+
+    tarea.sesion = Sesion
+    resultados = _en_paralelo(8, tarea)
+    assert resultados.count("ok") == servicio.MAX_COMPRAS_PENDIENTES, resultados
+
+
+@solo_postgresql
+def test_sillas_de_reservas_vencidas_sin_deadlock(pg):
+    """A5: una compra vencida tiene las sillas 1 y 2. Varios clientes piden
+    {1,3} y {2,4} a la vez: al expirarla se tocan sillas de los dos grupos.
+    Sin el orden compras -> sillas había bloqueos mutuos (DeadlockDetected)."""
+    Sesion, id_viaje, ids = pg
+    with Sesion() as db:
+        vieja = _reservar_pg(db, id_viaje, [ids[0], ids[1]], 900)
+        pasado = datetime.now(timezone.utc) - timedelta(minutes=15)
+        vieja.fecha_hora_expiracion = pasado
+        for silla in vieja.sillas_viaje:
+            silla.reservada_hasta = pasado
+        db.commit()
+
+    def tarea(n, db):
+        par = [ids[0], ids[2]] if n % 2 else [ids[3], ids[1]]
+        _reservar_pg(db, id_viaje, par, 200 + n)
+
+    tarea.sesion = Sesion
+    resultados = _en_paralelo(10, tarea)
+    assert "OperationalError" not in resultados and "DBAPIError" not in resultados, resultados
+    assert resultados.count("ok") == 2, resultados  # uno por cada par
+    with Sesion() as db:
+        activos = db.scalars(select(Tiquete).where(Tiquete.estado == EstadoTiquete.ACTIVO)).all()
+        assert sorted(t.silla_viaje.id_silla for t in activos) == sorted(ids[:4])
+
+
+@solo_postgresql
+def test_cancelar_el_viaje_mientras_se_reserva(pg):
+    """A4: el administrador cancela el viaje mientras 6 clientes reservan. Al
+    final no queda ninguna compra pendiente ni tiquete activo de ese viaje."""
+    from app.services import operacion as servicio_operacion
+
+    Sesion, id_viaje, ids = pg
+    ventas = puertos.TiquetesDeViaje(PasarelaFalsa, NotificacionesConsola)
+
+    def tarea(n, db):
+        if n == 0:
+            servicio_operacion.cancelar_viaje(db, id_viaje, ventas)
+        else:
+            _reservar_pg(db, id_viaje, [ids[n]], 300 + n)
+
+    tarea.sesion = Sesion
+    resultados = _en_paralelo(7, tarea)
+    assert "OperationalError" not in resultados, resultados
+    with Sesion() as db:
+        from app.models.operacion import Viaje
+
+        assert db.get(Viaje, id_viaje).estado.value == "CANCELADO"
+        assert not db.scalars(select(Compra).where(Compra.estado == EstadoCompra.PENDIENTE_PAGO)).all()
+        assert not db.scalars(select(Tiquete).where(Tiquete.estado == EstadoTiquete.ACTIVO)).all()
+
+
+@solo_postgresql
+def test_operacion_bloquea_viaje_bus_y_conductor_en_postgresql(pg):
+    """Los FOR UPDATE OF de Operación funcionan con las relaciones "joined"
+    (PostgreSQL no deja bloquear el lado opcional de un LEFT JOIN)."""
+    from app.models.operacion import Bus
+    from app.services import operacion as servicio_operacion
+
+    Sesion, id_viaje, _ = pg
+    with Sesion() as db:
+        otro = Bus(placa="BBB222", numero_interno="2", marca="M", modelo=2022, capacidad=4)
+        otro.generar_sillas()
+        db.add(otro)
+        db.commit()
+        id_otro = otro.id_bus
+    with Sesion() as db:
+        ventas = puertos.TiquetesDeViaje(PasarelaFalsa, NotificacionesConsola)
+        assert servicio_operacion.asignar_bus(db, id_viaje, id_otro, ventas).id_bus == id_otro
+        assert servicio_operacion.cancelar_viaje(db, id_viaje, ventas).estado.value == "CANCELADO"

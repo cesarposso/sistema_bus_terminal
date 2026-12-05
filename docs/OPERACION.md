@@ -13,13 +13,14 @@ regla de negocio, `422` si el JSON no cumple el formato.
 | POST / GET | `/rutas` | Crear / listar rutas (`?incluirInactivas=true` solo ADMINISTRADOR) |
 | GET / PUT | `/rutas/{idRuta}` | Ver / modificar distancia, duración y precio base |
 | POST | `/rutas/{idRuta}/desactivar` | Desactivar (no se puede con viajes pendientes) |
+| POST | `/rutas/{idRuta}/activar` | Volver a habilitar una ruta desactivada |
 | POST / GET | `/buses` | Registrar (crea sus sillas) / listar |
 | GET | `/buses/{idBus}` y `/buses/{idBus}/sillas` | Ver bus / sus sillas |
 | PATCH | `/buses/{idBus}/estado` | `ACTIVO`, `EN_MANTENIMIENTO`, `INACTIVO` |
 | POST / GET | `/conductores` | Registrar / listar |
 | GET / PATCH | `/conductores/{id}` | Ver / actualizar teléfono o vencimiento de licencia |
 | PATCH | `/conductores/{id}/estado` | `ACTIVO`, `SUSPENDIDO`, `RETIRADO` |
-| POST / GET | `/viajes` | Programar / listar (`?estado=` y `?idRuta=` opcionales) |
+| POST / GET | `/viajes` | Programar / listar (`?estado=`, `?idRuta=`, `?limite=` máx. 100 y `?desde=`) |
 | GET | `/viajes/buscar?idOrigen=&idDestino=&fecha=AAAA-MM-DD` | Búsqueda del cliente (día en hora Colombia; solo viajes PROGRAMADOS **con bus** y sin salir) |
 | GET | `/viajes/{idViaje}` | Detalle |
 | GET | `/viajes/{idViaje}/sillas` | Sillas del bus asignado (para la Central de tiquetes) |
@@ -31,10 +32,12 @@ regla de negocio, `422` si el JSON no cumple el formato.
 1. Ciudad única por nombre y departamento. Ruta entre ciudades distintas y sin repetir el par origen-destino.
 2. Solo se programan viajes en rutas activas y con salida futura. Llegada estimada = salida + duración de la ruta. Sin precio, se usa el precio base.
 3. Bus asignado: `ACTIVO` y sin otro viaje que se cruce en horario. Conductor: `ACTIVO`, licencia vigente el día de llegada, categoría C2 o C3, sin cruces.
-4. Estados: `PROGRAMADO -> EN_CURSO -> FINALIZADO`, o `PROGRAMADO -> CANCELADO`. Para iniciar se necesita bus y conductor.
+4. Estados: `PROGRAMADO -> EN_CURSO -> FINALIZADO`, o `PROGRAMADO -> CANCELADO`. Para iniciar se necesita bus y conductor, y se revisa otra vez que el bus siga ACTIVO y la licencia vigente. Al iniciar, las compras sin pagar del viaje vencen.
 5. No se desactiva una ruta ni se saca de servicio un bus o conductor con viajes pendientes.
 6. El buscador público solo muestra lo que se puede vender (lo mismo que `viaje_se_puede_vender`): un viaje sin bus no tiene sillas y no aparece.
-7. No se cambia el bus de un viaje que ya tiene sillas vendidas (409).
+7. No se cambia el bus de un viaje que ya tiene sillas vendidas, reservas vigentes o pagos en curso (409).
+8. No se puede cambiar la fecha de la licencia de un conductor si queda vencida antes de un viaje que ya tiene asignado.
+9. Cada cambio a un viaje lo bloquea (`FOR UPDATE`), y después al bus o conductor. Así dos administradores no asignan el mismo bus a dos viajes que se cruzan.
 
 ## Lo que usa la Central de tiquetes (Ventas)
 
@@ -58,17 +61,21 @@ que lo vigila). Lo que Operación necesita de Ventas está declarado como un
 
 | Método | Cuándo lo llama Operación | Qué debe hacer Ventas |
 |---|---|---|
-| `hay_sillas_vendidas(db, id_viaje)` | Antes de cambiar el bus | `True` si hay tiquetes activos del viaje |
+| `hay_sillas_vendidas(db, id_viaje)` | Antes de cambiar el bus | `True` si hay tiquetes pagados, reservas vigentes o pagos en curso |
+| `al_cambiar_bus(db, id_viaje)` | Al cambiar el bus (sin nada vendido), misma transacción | Cerrar compras vencidas y borrar las sillas del bus anterior |
+| `al_iniciar_viaje(db, id_viaje)` | Al iniciar, misma transacción | Vencer las compras sin pago |
 | `cancelar_tiquetes_del_viaje(db, id_viaje)` | Al cancelar el viaje, **dentro** de la misma transacción | Marcar tiquetes cancelados y registrar las cancelaciones. Sin commit y sin llamar a la pasarela |
-| `despues_de_cancelar_viaje(db, id_viaje)` | Después del commit | Pedir los reembolsos con `services.pagos.solicitar_reembolso` (cada uno hace su propia transacción) |
+| `despues_de_cancelar_viaje(db, id_viaje)` | Después de responder, en segundo plano | Pedir los reembolsos con `services.pagos.solicitar_reembolso` (cada uno hace su propia transacción) y avisar por correo |
 
-Mientras Ventas no exista se usa `SinVentas` (nada vendido). Para conectarla, al
-crear Ventas se agrega en `main.py`:
+`main.py` lo conecta con la implementación de Ventas:
 
 ```python
-from app.services import operacion, ventas
-operacion.configurar_ventas(ventas.VentasDeViajeImpl())
+from app.services import operacion, ventas_puertos
+operacion.configurar_ventas(ventas_puertos.TiquetesDeViaje())
 ```
+
+Si no se conecta, se usa `VentasNoConectadas`, que responde 503 en vez de
+suponer que no hay nada vendido.
 
 ## Aviso para el frontend
 

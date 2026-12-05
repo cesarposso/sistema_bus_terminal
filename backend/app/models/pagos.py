@@ -90,13 +90,18 @@ class Reembolso(Base):
 
     id_reembolso: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_pago: Mapped[int] = mapped_column(ForeignKey("pagos.id_pago"), index=True)
-    id_cancelacion: Mapped[int] = mapped_column(Integer, unique=True)  # REF UK -> ventas.cancelaciones
+    # REF UK -> ventas.cancelaciones. NULL = devolución del pago completo porque la
+    # compra ya no se pudo confirmar (ver regla 13 de services/pagos.py).
+    id_cancelacion: Mapped[int | None] = mapped_column(Integer, unique=True)
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     fecha_solicitud: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora_utc)
     fecha_procesado: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     estado: Mapped[EstadoReembolso] = mapped_column(_enum(EstadoReembolso), default=EstadoReembolso.PENDIENTE)
     referencia_pasarela: Mapped[str | None] = mapped_column(String(64), unique=True)
     motivo_fallo: Mapped[str | None] = mapped_column(String(255))
+    # Cuántas veces se envió a la pasarela. Va en la referencia interna
+    # (REEMBOLSO-<id>-<intento>), que la pasarela usa como clave de idempotencia.
+    intentos: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
     pago: Mapped[Pago] = relationship(back_populates="reembolsos")
 

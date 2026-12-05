@@ -1,7 +1,8 @@
 """Endpoints del dominio Ventas (central de tiquetes). Prefijo final: /api/v1/ventas
 
 Seguridad:
-- El mapa de sillas es público (como el buscador de viajes).
+- El mapa de sillas es público (como el buscador de viajes), pero de un viaje
+  CANCELADO, FINALIZADO o de una ruta inactiva solo lo ve el administrador.
 - Todo lo demás exige sesión. Cada cliente solo ve y cambia SUS compras y
   tiquetes; un id ajeno responde 404.
 - Las ventas por viaje y volver a pedir un reembolso son solo de ADMINISTRADOR.
@@ -18,8 +19,8 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import UsuarioAutenticado, requiere_admin, usuario_actual
-from app.core.limitador import limitar_por_ip
+from app.core.dependencies import UsuarioAutenticado, requiere_admin, usuario_actual, usuario_opcional
+from app.core.limitador import limitar_por_usuario
 from app.enums import TipoDocumento
 from app.externos.pasarela_pago import PasarelaPago, get_pasarela
 from app.schemas.pagos import ReembolsoRespuesta
@@ -37,15 +38,22 @@ from app.services import ventas as servicio
 
 router = APIRouter(prefix="/ventas", tags=["ventas"])
 
-# Freno extra contra quien intente apartar sillas en masa desde una misma IP.
-LIMITE_RESERVAS = limitar_por_ip("reservas", maximo=20, ventana_seg=600)
+# Frenos por USUARIO (después de autenticar; así varios estudiantes detrás de la
+# misma IP no se bloquean entre ellos y las peticiones sin token no gastan cupo).
+LIMITE_RESERVAS = limitar_por_usuario("reservas", maximo=20, ventana_seg=600)
+LIMITE_PASAJEROS = limitar_por_usuario("pasajeros", maximo=30, ventana_seg=600)
+LIMITE_AUTOCOMPLETAR = limitar_por_usuario("autocompletar", maximo=30, ventana_seg=600)
 
 
 # ------------------------------------------------------------ mapa de sillas
 @router.get("/viajes/{id_viaje}/sillas", response_model=list[SillaViajeRespuesta])
-def mapa_de_sillas(id_viaje: int, db: Session = Depends(get_db)):
+def mapa_de_sillas(
+    id_viaje: int,
+    usuario: UsuarioAutenticado | None = Depends(usuario_opcional),
+    db: Session = Depends(get_db),
+):
     """RF-14: sillas con estado DISPONIBLE, RESERVADA, VENDIDA o BLOQUEADA."""
-    return servicio.mapa_de_sillas(db, id_viaje)
+    return servicio.mapa_de_sillas(db, id_viaje, usuario)
 
 
 @router.get("/viajes/{id_viaje}/ventas", response_model=VentasDeViajeRespuesta)
@@ -59,15 +67,10 @@ def ventas_de_viaje(
 
 
 # ------------------------------------------------------------------ compras
-@router.post(
-    "/compras",
-    response_model=CompraRespuesta,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=[LIMITE_RESERVAS],
-)
+@router.post("/compras", response_model=CompraRespuesta, status_code=status.HTTP_201_CREATED)
 def reservar_sillas(
     datos: CompraCrear,
-    usuario: UsuarioAutenticado = Depends(usuario_actual),
+    usuario: UsuarioAutenticado = LIMITE_RESERVAS,
     db: Session = Depends(get_db),
 ):
     """RF-15: reserva de 1 a 5 sillas por 10 minutos. 409 si alguna ya no está libre."""
@@ -75,9 +78,14 @@ def reservar_sillas(
 
 
 @router.get("/compras/mias", response_model=list[CompraRespuesta])
-def mis_compras(usuario: UsuarioAutenticado = Depends(usuario_actual), db: Session = Depends(get_db)):
-    """RF-23: compras del cliente, con tiquetes, cancelaciones y reembolsos."""
-    return servicio.mis_compras(db, usuario)
+def mis_compras(
+    limite: int = Query(50, ge=1, le=100),
+    desde: int = Query(0, ge=0, le=1_000_000),
+    usuario: UsuarioAutenticado = Depends(usuario_actual),
+    db: Session = Depends(get_db),
+):
+    """RF-23: compras del cliente (de la más nueva a la más vieja, de a ``limite``)."""
+    return servicio.mis_compras(db, usuario, limite, desde)
 
 
 @router.get("/compras/{id_compra}", response_model=CompraRespuesta)
@@ -93,7 +101,7 @@ def obtener_compra(
 def asignar_pasajeros(
     id_compra: int,
     datos: PasajerosAsignar,
-    usuario: UsuarioAutenticado = Depends(usuario_actual),
+    usuario: UsuarioAutenticado = LIMITE_PASAJEROS,
     db: Session = Depends(get_db),
 ):
     """RF-16: datos del pasajero de cada tiquete."""
@@ -115,10 +123,10 @@ def quitar_tiquete(
 def buscar_pasajero(
     tipo_documento: TipoDocumento = Query(alias="tipoDocumento"),
     numero_documento: str = Query(alias="numeroDocumento", min_length=5, max_length=30, pattern=r"^[A-Za-z0-9]+$"),
-    usuario: UsuarioAutenticado = Depends(usuario_actual),
+    usuario: UsuarioAutenticado = LIMITE_AUTOCOMPLETAR,
     db: Session = Depends(get_db),
 ):
-    """Autocompletar: solo pasajeros que ya viajaron en compras tuyas (si no, 404)."""
+    """Autocompletar: solo pasajeros de TU libreta (si no, 404)."""
     return servicio.buscar_pasajero(db, tipo_documento, numero_documento, usuario)
 
 

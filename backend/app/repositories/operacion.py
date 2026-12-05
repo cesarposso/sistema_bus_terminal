@@ -6,7 +6,7 @@ negocio: eso lo hace ``services/operacion.py``.
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.enums import EstadoViaje
@@ -19,11 +19,8 @@ from app.models.operacion import (
     Viaje,
 )
 from app.core.tiempo import a_utc
+from app.repositories.comun import guardar  # noqa: F401 - la usan los servicios
 
-
-def guardar(db: Session, entidad: object) -> None:
-    db.add(entidad)
-    db.flush()  # asigna el id sin cerrar la transacción
 
 
 # ---------------------------------------------------------------------- Ciudad
@@ -32,7 +29,12 @@ def obtener_ciudad(db: Session, id_ciudad: int) -> Ciudad | None:
 
 
 def buscar_ciudad(db: Session, nombre: str, departamento: str) -> Ciudad | None:
-    consulta = select(Ciudad).where(Ciudad.nombre.ilike(nombre), Ciudad.departamento.ilike(departamento))
+    """Igual sin importar mayúsculas. Se compara con ``lower`` (no ILIKE): así
+    un "%" o "_" en el nombre no funciona como comodín."""
+    consulta = select(Ciudad).where(
+        func.lower(Ciudad.nombre) == nombre.lower(),
+        func.lower(Ciudad.departamento) == departamento.lower(),
+    )
     return db.scalars(consulta).first()
 
 
@@ -43,6 +45,26 @@ def listar_ciudades(db: Session) -> list[Ciudad]:
 # ------------------------------------------------------------------------ Ruta
 def obtener_ruta(db: Session, id_ruta: int) -> Ruta | None:
     return db.get(Ruta, id_ruta)
+
+
+def _bloquear(db: Session, modelo, condicion, lectura: bool = False):
+    """``SELECT ... FOR UPDATE OF <tabla>`` (``FOR SHARE`` si ``lectura``).
+
+    ``of=modelo``: las relaciones ``lazy="joined"`` usan LEFT JOIN y
+    PostgreSQL no deja bloquear el lado opcional de un LEFT JOIN. SQLite
+    ignora el bloqueo (las pruebas allí corren de a una petición).
+    """
+    consulta = (
+        select(modelo)
+        .where(condicion)
+        .with_for_update(of=modelo, read=lectura)
+        .execution_options(populate_existing=True)
+    )
+    return db.scalars(consulta).unique().first()
+
+
+def obtener_ruta_para_actualizar(db: Session, id_ruta: int) -> Ruta | None:
+    return _bloquear(db, Ruta, Ruta.id_ruta == id_ruta)
 
 
 def buscar_ruta(db: Session, id_origen: int, id_destino: int) -> Ruta | None:
@@ -62,6 +84,10 @@ def obtener_bus(db: Session, id_bus: int) -> Bus | None:
     return db.get(Bus, id_bus)
 
 
+def obtener_bus_para_actualizar(db: Session, id_bus: int) -> Bus | None:
+    return _bloquear(db, Bus, Bus.id_bus == id_bus)
+
+
 def buscar_bus_por_placa_o_numero(db: Session, placa: str, numero_interno: str) -> Bus | None:
     consulta = select(Bus).where((Bus.placa == placa) | (Bus.numero_interno == numero_interno))
     return db.scalars(consulta).first()
@@ -74,6 +100,10 @@ def listar_buses(db: Session) -> list[Bus]:
 # ------------------------------------------------------------------- Conductor
 def obtener_conductor(db: Session, id_conductor: int) -> Conductor | None:
     return db.get(Conductor, id_conductor)
+
+
+def obtener_conductor_para_actualizar(db: Session, id_conductor: int) -> Conductor | None:
+    return _bloquear(db, Conductor, Conductor.id_conductor == id_conductor)
 
 
 def buscar_conductor_por_documento_o_licencia(db: Session, documento: str, licencia: str) -> Conductor | None:
@@ -92,8 +122,30 @@ def obtener_viaje(db: Session, id_viaje: int) -> Viaje | None:
     return db.get(Viaje, id_viaje)
 
 
-def listar_viajes(db: Session, estado: EstadoViaje | None, id_ruta: int | None) -> list[Viaje]:
-    consulta = select(Viaje).order_by(Viaje.fecha_hora_salida)
+def obtener_viaje_para_actualizar(db: Session, id_viaje: int) -> Viaje | None:
+    """Bloqueo exclusivo: lo usan asignar bus/conductor, iniciar, finalizar y cancelar."""
+    return _bloquear(db, Viaje, Viaje.id_viaje == id_viaje)
+
+
+def obtener_viaje_para_vender(db: Session, id_viaje: int) -> Viaje | None:
+    """Bloqueo COMPARTIDO (``FOR SHARE``): varias reservas del mismo viaje
+    pasan a la vez, pero esperan si el administrador está cancelando el viaje
+    o cambiando el bus (y al revés)."""
+    return _bloquear(db, Viaje, Viaje.id_viaje == id_viaje, lectura=True)
+
+
+def conductor_en_viajes_pendientes_hasta(db: Session, id_conductor: int) -> list[Viaje]:
+    """Viajes PROGRAMADOS o EN_CURSO del conductor (para revisar su licencia)."""
+    consulta = select(Viaje).where(
+        Viaje.id_conductor == id_conductor, Viaje.estado.in_(ESTADOS_QUE_OCUPAN)
+    )
+    return list(db.scalars(consulta).unique())
+
+
+def listar_viajes(
+    db: Session, estado: EstadoViaje | None, id_ruta: int | None, limite: int = 100, desde: int = 0
+) -> list[Viaje]:
+    consulta = select(Viaje).order_by(Viaje.fecha_hora_salida, Viaje.id_viaje).limit(limite).offset(desde)
     if estado is not None:
         consulta = consulta.where(Viaje.estado == estado)
     if id_ruta is not None:

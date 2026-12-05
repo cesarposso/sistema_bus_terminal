@@ -69,16 +69,49 @@ en la rama `fix/seguridad-backend`. Pruebas: `cd backend && pytest` (116 pasan).
 
 Lo que estaba pendiente aquí ya está en `services/ventas.py` (ver [VENTAS.md](VENTAS.md)):
 
-1. `ComprasDeVentas` implementa el puerto `ConsultaCompras` de Pagos y `main.py`
-   lo conecta con `configurar_compras(...)`. El total sale de los tiquetes guardados.
+1. `ComprasDeVentas` (`services/ventas_puertos.py`) implementa el puerto
+   `ConsultaCompras` de Pagos y `main.py` lo conecta. El total sale de los tiquetes guardados.
 2. Al aprobarse un pago, Ventas confirma la compra en la MISMA transacción
-   (`confirmar_compra`); si ya no se puede, queda en el log como `CONCILIAR`.
+   (`confirmar_compra`); si ya no se puede, la cierra y Pagos devuelve el dinero (ver abajo).
 3. Al cancelar, Ventas confirma la cancelación y luego llama `solicitar_reembolso`.
 4. Códigos de tiquete con `secrets` (10 caracteres, sin 0/O/1/I/L) y ocultos hasta
    que la compra está PAGADA. Todavía no hay endpoint para validar códigos al abordar;
    cuando se haga, debe llevar `limitar_por_ip`.
 5. Sillas: `SELECT ... FOR UPDATE` en orden fijo + columna `version` + índice único
    parcial `uq_tiquetes_silla_activa`. Probado con 10 clientes a la vez en PostgreSQL.
+
+## Auditoría final (sobre `feature/ventas`)
+
+| # | Problema | Arreglo |
+|---|----------|---------|
+| C1 | La tabla `pasajeros` era global: el primero que registraba una cédula se adueñaba de ella y, probando nombres, se sabía de quién era | Cada comprador tiene su libreta (`pasajeros.id_usuario`, único por comprador). Puede corregir nombres salvo que ya haya tiquetes pagados. Límite por usuario en `PUT /pasajeros` y en el autocompletar |
+| C2 | Se podía pagar una compra de un viaje que ya salió o se canceló; iniciar el viaje no vencía las compras | Pagar, poner pasajeros y confirmar exigen que el viaje siga a la venta. Iniciar el viaje vence las compras sin pago |
+| C3 | Un timeout de la pasarela se guardaba como RECHAZADO (cobro doble) y los reembolsos no tenían clave de idempotencia | Timeout = PENDIENTE + 503 + conciliación del admin. Referencia interna por operación (`PAGO-15`, `REEMBOLSO-3-1`) |
+| C4 | Pago y "quitar pasajero" al mismo tiempo; si la compra no se confirmaba, el cliente recibía APROBADO sin tiquetes | La compra se bloquea al pagar. Si no se puede confirmar se cierra, se devuelve todo y se responde 409 |
+| A1 | SMTP sin verificar certificado; el enlace de recuperación no tenía dominio | `starttls(context=ssl.create_default_context())`; `FRONTEND_URL` |
+| A2 | El límite de 2 compras sin pagar se saltaba con peticiones simultáneas; el límite de reservas era por IP antes de autenticar | Candado por usuario en PostgreSQL; límites por usuario después de autenticar |
+| A3 | El mapa de sillas mostraba viajes cancelados y finalizados | 404 para quien no es admin (misma regla que el detalle del viaje) |
+| A4 | Operación sin bloqueos; cambiar el bus ignoraba pagos en curso y dejaba sillas huérfanas; no se contaban las sillas bloqueadas | `FOR UPDATE` en viaje, bus y conductor; pagos en curso cuentan como vendidas; se borran las sillas del bus anterior; se revisa que se bloquearon todas las sillas pedidas |
+| A5 | Bloqueos mutuos al expirar compras; consultas que respondían 409 falsos | Orden viaje → compras → sillas; consultas con `SKIP LOCKED` |
+| A6 | `/auth/token` sin límites de largo; el limitador crecía sin tope | Largo máximo; `/auth/token` solo en desarrollo; limitador con tope y LRU |
+| A7 | Bloqueo de login solo por correo (cualquiera dejaba por fuera a otro); bloquear un usuario no invalidaba sus enlaces; un bloqueado podía restablecer | Clave IP + correo; restablecer levanta el bloqueo; bloquear invalida tokens y enlaces; solo ACTIVO restablece |
+| A8 | Consultas N+1, listados sin paginar, SMTP y reembolsos dentro de la petición | `selectinload`; `limite`/`desde`; correos y reembolsos en segundo plano |
+| M1 | JWT sin `exp` obligatorio; el tiempo del login delataba correos; recuperar sin espera | `require: exp, sub, ver`; Argon2 también para correos inexistentes; 5 min entre correos de recuperación |
+| M2 | Ids o fechas enormes daban 500; 47,999 h se redondeaba a 48 h; horas negativas al cancelar un viaje que ya debía salir | 400 para datos fuera de rango; años 2020-2100; redondeo hacia abajo; horas mínimas 0 |
+| M3 | Nombres de puros espacios; ILIKE con comodines en ciudades; `token_version` con actualización perdida; `estadoReembolso` nulo al cancelar; confirmar sin pasajeros | Validación tras quitar espacios; `lower()` + índice único funcional; incremento en SQL; se relee el estado; `confirmar` exige pasajeros |
+| M4 | Sin conciliación; sin límite en `POST /pagos`; conexión caída tras reiniciar PostgreSQL; Argon2 sin tope de hilos; pasarela simulada sin candado | Endpoints `/conciliar`; límite por usuario y máximo 5 rechazos por compra; `pool_pre_ping`; semáforo; `Lock` |
+| Bajos | Cabeceras, activar ruta, licencia al iniciar, código muerto | `nosniff` y `no-store`; `POST /rutas/{id}/activar`; se revisan bus y licencia al iniciar y al cambiar la licencia; se quitó `se_cruza_con`, `enviar_reembolso`, `oauth2_opcional` duplicado y copias de `guardar` |
+
+### Lo que cambia para el frontend (auditoría final)
+
+1. **`FRONTEND_URL`** en `backend/.env` (en producción, la dirección https del frontend). El correo de recuperación lleva `<FRONTEND_URL>/restablecer?token=...`: esa página debe leer `token` de la URL.
+2. `POST /pagos` puede responder **503** "quedó en verificación" (no reintentar: mostrar "estamos confirmando tu pago" y consultar la compra en unos minutos) y **409** "se aprobó pero la compra ya no era válida, se devolvió el dinero".
+3. `POST /auth/recuperar` solo manda un correo cada 5 minutos (la respuesta es la misma).
+4. Listados con `limite` (máx. 100) y `desde`: `GET /usuarios`, `GET /operacion/viajes`, `GET /ventas/compras/mias` (por defecto 50).
+5. `GET /ventas/viajes/{id}/sillas` responde 404 a clientes si el viaje está CANCELADO o FINALIZADO.
+6. El autocompletar de pasajeros solo busca en la libreta del cliente; un documento ya usado con otro nombre ya no da 409 (se corrige), salvo que tenga tiquetes pagados.
+7. `/auth/token` (el formulario de Swagger) solo existe en desarrollo; el frontend usa `/auth/login`.
+8. Hay **429** nuevos (límite por usuario) en reservar, pasajeros, autocompletar y pagar.
 
 ## Fuera del código (producción)
 

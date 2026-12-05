@@ -19,9 +19,6 @@ __all__ = ["UsuarioAutenticado", "es_admin", "requiere_admin", "usuario_actual",
 
 # tokenUrl es la ruta que usa el botón "Authorize" de /docs (formulario, no JSON).
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_v1_prefix}/auth/token", auto_error=False)
-# Igual, pero sin token NO responde 401: sirve para endpoints públicos que
-# muestran más datos cuando quien consulta es un administrador.
-oauth2_opcional = OAuth2PasswordBearer(tokenUrl=f"{settings.api_v1_prefix}/auth/token", auto_error=False)
 
 
 def _usuario_del_token(token: str | None, db: Session) -> UsuarioAutenticado | None:
@@ -53,7 +50,7 @@ def usuario_actual(
 
 
 def usuario_opcional(
-    token: str | None = Depends(oauth2_opcional),
+    token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> UsuarioAutenticado | None:
     """Usuario con sesión, o ``None`` si es un visitante (o el token no sirve)."""

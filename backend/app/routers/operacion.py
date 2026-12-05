@@ -5,9 +5,10 @@ schema y llama al servicio. Los errores de dominio (404, 409...) los convierte
 en HTTP el manejador único de ``main.py`` (ver ``app/core/exceptions.py``).
 """
 
+import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -38,19 +39,18 @@ from app.services import operacion as servicio
 from app.services.operacion import VentasDeViaje, get_ventas_de_viaje
 
 router = APIRouter(prefix="/operacion", tags=["operacion"])
+logger = logging.getLogger(__name__)
 
 # Endpoints de escritura y del panel interno: solo ADMINISTRADOR (token Bearer).
 # Quedan públicos: consultar ciudades, rutas y buscar viajes con sus sillas.
 SOLO_ADMIN = Depends(requiere_admin)
 
-# Viajes que un cliente o visitante puede consultar. Los CANCELADOS y FINALIZADOS
-# solo los ve el administrador (antes cualquiera podía recorrer los ids).
-ESTADOS_PUBLICOS = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
-
 
 def _viaje_visible(db: Session, id_viaje: int, usuario: UsuarioAutenticado | None):
+    """Los viajes CANCELADOS, FINALIZADOS o de rutas inactivas solo los ve el
+    administrador (``servicio.viaje_visible_al_publico``)."""
     viaje = servicio.obtener_viaje(db, id_viaje)
-    if not es_admin(usuario) and viaje.estado not in ESTADOS_PUBLICOS:
+    if not es_admin(usuario) and not servicio.viaje_visible_al_publico(viaje):
         # 404 y no 403: al visitante no se le confirma que ese viaje existe.
         raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
     return viaje
@@ -105,6 +105,11 @@ def modificar_ruta(id_ruta: int, datos: RutaModificar, db: Session = Depends(get
 @router.post("/rutas/{id_ruta}/desactivar", response_model=RutaRespuesta, dependencies=[SOLO_ADMIN])
 def desactivar_ruta(id_ruta: int, db: Session = Depends(get_db)):
     return servicio.desactivar_ruta(db, id_ruta)
+
+
+@router.post("/rutas/{id_ruta}/activar", response_model=RutaRespuesta, dependencies=[SOLO_ADMIN])
+def activar_ruta(id_ruta: int, db: Session = Depends(get_db)):
+    return servicio.activar_ruta(db, id_ruta)
 
 
 # ======================================================================= Buses
@@ -178,10 +183,12 @@ def programar_viaje(
 def listar_viajes(
     estado: EstadoViaje | None = None,
     id_ruta: int | None = Query(default=None, alias="idRuta", gt=0),
+    limite: int = Query(100, ge=1, le=100),
+    desde: int = Query(0, ge=0, le=1_000_000),
     db: Session = Depends(get_db),
 ):
-    """Listado para el panel del administrador (filtros opcionales)."""
-    return servicio.listar_viajes(db, estado, id_ruta)
+    """Listado para el panel del administrador (filtros opcionales, de a 100)."""
+    return servicio.listar_viajes(db, estado, id_ruta, limite, desde)
 
 
 # OJO: esta ruta va ANTES de /viajes/{id_viaje}; si no, FastAPI intentaría
@@ -241,8 +248,13 @@ def asignar_conductor(id_viaje: int, datos: AsignarConductor, db: Session = Depe
 
 
 @router.post("/viajes/{id_viaje}/iniciar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
-def iniciar_viaje(id_viaje: int, db: Session = Depends(get_db)):
-    return servicio.iniciar_viaje(db, id_viaje)
+def iniciar_viaje(
+    id_viaje: int,
+    db: Session = Depends(get_db),
+    ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
+):
+    """Revisa otra vez bus y licencia, y vence las compras sin pagar del viaje."""
+    return servicio.iniciar_viaje(db, id_viaje, ventas)
 
 
 @router.post("/viajes/{id_viaje}/finalizar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
@@ -253,7 +265,21 @@ def finalizar_viaje(id_viaje: int, db: Session = Depends(get_db)):
 @router.post("/viajes/{id_viaje}/cancelar", response_model=ViajeRespuesta, dependencies=[SOLO_ADMIN])
 def cancelar_viaje(
     id_viaje: int,
+    tareas: BackgroundTasks,
     db: Session = Depends(get_db),
     ventas: VentasDeViaje = Depends(get_ventas_de_viaje),
 ):
-    return servicio.cancelar_viaje(db, id_viaje, ventas)
+    """Cancela el viaje y sus tiquetes. Los reembolsos (100 %) y los correos
+    salen en segundo plano, después de responder."""
+    viaje = servicio.cancelar_viaje(db, id_viaje, ventas)
+    tareas.add_task(_despues_de_cancelar_viaje, db.get_bind(), ventas, id_viaje)
+    return viaje
+
+
+def _despues_de_cancelar_viaje(conexion, ventas: VentasDeViaje, id_viaje: int) -> None:
+    # Sesión propia: la de la petición ya se cerró cuando corre esta tarea.
+    try:
+        with Session(bind=conexion) as db:
+            ventas.despues_de_cancelar_viaje(db, id_viaje)
+    except Exception:
+        logger.critical("CONCILIAR: falló el cierre del viaje cancelado %s (reembolsos/correos)", id_viaje, exc_info=True)

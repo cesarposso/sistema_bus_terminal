@@ -31,8 +31,13 @@ from app.core.exceptions import (
     ReglaNegocioError,
     SolicitudInvalidaError,
 )
-from app.core.security import contrasena_hash, crear_token_acceso, verificar_contrasena
-from app.externos.notificaciones import ServicioNotificaciones
+from app.core.config import settings
+from app.core.security import (
+    contrasena_hash,
+    crear_token_acceso,
+    gastar_tiempo_como_verificacion,
+    verificar_contrasena,
+)
 from app.core.tiempo import a_utc
 from app.models.identidad import EstadoUsuario, Rol, TokenRecuperacion, Usuario
 from app.repositories import identidad as repo
@@ -40,6 +45,9 @@ from app.schemas.identidad import UsuarioActualizarPerfil, UsuarioRegistrar
 
 MENSAJE_CREDENCIALES = "Credenciales inválidas"
 MINUTOS_VIGENCIA_RECUPERACION = 30
+# Un correo solo puede pedir un enlace nuevo cada 5 minutos. Si no, cualquiera
+# podría llenarle el buzón a otro, o anular su enlace bueno pidiendo otro.
+MINUTOS_ENTRE_RECUPERACIONES = 5
 
 
 # ------------------------------------------------------------------ usuarios
@@ -87,8 +95,8 @@ def obtener_correo(db: Session, id_usuario: int) -> str | None:
     return usuario.correo if usuario is not None else None
 
 
-def listar_usuarios(db: Session) -> list[Usuario]:
-    return repo.listar_usuarios(db)
+def listar_usuarios(db: Session, limite: int = 100, desde: int = 0) -> list[Usuario]:
+    return repo.listar_usuarios(db, limite, desde)
 
 
 def actualizar_perfil(db: Session, id_usuario: int, datos: UsuarioActualizarPerfil) -> Usuario:
@@ -113,6 +121,8 @@ def cambiar_estado(db: Session, id_usuario: int, estado: EstadoUsuario, id_admin
     usuario.estado = estado
     if estado != EstadoUsuario.ACTIVO:
         usuario.revocar_sesiones()
+        # Un enlace de recuperación pedido antes del bloqueo ya no sirve.
+        repo.invalidar_tokens_pendientes(db, usuario.id_usuario)
     confirmar(db)
     return usuario
 
@@ -121,11 +131,12 @@ def cambiar_estado(db: Session, id_usuario: int, estado: EstadoUsuario, id_admin
 def iniciar_sesion(db: Session, correo: str, contrasena: str) -> str:
     """Devuelve el JWT. Regla 3: un solo mensaje para cualquier fallo."""
     usuario = repo.buscar_usuario_por_correo(db, correo)
-    if (
-        usuario is None
-        or not verificar_contrasena(contrasena, usuario.contrasena_hash)
-        or usuario.estado != EstadoUsuario.ACTIVO
-    ):
+    if usuario is None:
+        # Mismo trabajo (Argon2) que con un correo real: por el tiempo de
+        # respuesta no se puede saber si el correo está registrado.
+        gastar_tiempo_como_verificacion(contrasena)
+        raise NoAutenticadoError(MENSAJE_CREDENCIALES)
+    if not verificar_contrasena(contrasena, usuario.contrasena_hash) or usuario.estado != EstadoUsuario.ACTIVO:
         raise NoAutenticadoError(MENSAJE_CREDENCIALES)
     return crear_token_acceso(usuario.id_usuario, usuario.rol.value, usuario.token_version)
 
@@ -137,31 +148,42 @@ def cerrar_sesion(db: Session, id_usuario: int) -> None:
 
 
 # ------------------------------------------------- recuperar la contraseña
-def solicitar_recuperacion(db: Session, notificaciones: ServicioNotificaciones, correo: str) -> None:
+def solicitar_recuperacion(db: Session, correo: str) -> tuple[str, str] | None:
+    """Genera el enlace de recuperación y devuelve ``(destinatario, enlace)``.
+
+    NO envía el correo: el router lo manda en segundo plano (BackgroundTasks)
+    después de responder. Así la respuesta tarda lo mismo exista o no el correo
+    (si el envío fuera aquí, un correo real tardaría lo que tarda el SMTP).
+    Devuelve ``None`` si no hay que enviar nada; el cliente no se entera.
+    """
     usuario = repo.buscar_usuario_por_correo(db, correo)
-    # No se avisa si el correo existe o no: evita enumerar usuarios
     if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
-        return
+        return None
+    # Un token creado hace menos de 5 min vence dentro de más de 25 min (vale 30).
+    vence_despues_de = datetime.now(timezone.utc) + timedelta(
+        minutes=MINUTOS_VIGENCIA_RECUPERACION - MINUTOS_ENTRE_RECUPERACIONES
+    )
+    if repo.hay_token_que_vence_despues(db, usuario.id_usuario, vence_despues_de):
+        return None  # ya se envió uno hace poco: el enlace anterior sigue sirviendo
     token = _generar_token_recuperacion(db, usuario.id_usuario)
     destinatario = usuario.correo
-    # Primero se confirma y DESPUÉS se envía el correo: el envío (lento,
-    # externo) no deja abierta la transacción, y nunca sale un enlace con un
-    # token que no quedó guardado.
+    # Primero se confirma: nunca sale un enlace con un token que no quedó guardado.
     confirmar(db)
-    # TODO: cuando exista el frontend, usar la URL real de la pantalla de restablecer
-    notificaciones.enviar_recuperacion(destinatario, f"/restablecer?token={token}")
+    return destinatario, f"{settings.frontend_url.rstrip('/')}/restablecer?token={token}"
 
 
-def restablecer_contrasena(db: Session, token: str, nueva_contrasena: str) -> None:
+def restablecer_contrasena(db: Session, token: str, nueva_contrasena: str) -> str:
     """Gastar el token y cambiar la contraseña es UNA sola transacción: si el
-    cambio falla, el token no queda quemado y se puede volver a usar."""
+    cambio falla, el token no queda quemado y se puede volver a usar.
+    Devuelve el correo de la cuenta (el router limpia sus intentos fallidos)."""
     try:
         id_usuario = consumir_token_recuperacion(db, token)
-        _aplicar_contrasena(db, id_usuario, nueva_contrasena)
+        correo = _aplicar_contrasena(db, id_usuario, nueva_contrasena)
     except Exception:
         db.rollback()
         raise
     confirmar(db)
+    return correo
 
 
 def consumir_token_recuperacion(db: Session, token_plano: str) -> int:
@@ -195,10 +217,13 @@ def _generar_token_recuperacion(db: Session, id_usuario: int) -> str:
     return token_plano
 
 
-def _aplicar_contrasena(db: Session, id_usuario: int, nueva_contrasena: str) -> None:
+def _aplicar_contrasena(db: Session, id_usuario: int, nueva_contrasena: str) -> str:
     usuario = repo.obtener_usuario(db, id_usuario)
-    if usuario is None:
+    # Una cuenta bloqueada o inactiva no puede "desbloquearse" cambiando la contraseña.
+    if usuario is None or usuario.estado != EstadoUsuario.ACTIVO:
         raise SolicitudInvalidaError("Token inválido o expirado")
     usuario.contrasena_hash = contrasena_hash(nueva_contrasena)
     usuario.revocar_sesiones()  # un token robado antes del cambio ya no sirve
+    correo = usuario.correo
     db.flush()
+    return correo

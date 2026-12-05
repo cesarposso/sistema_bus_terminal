@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AwareDatetime, BeforeValidator, Field, PlainSerializer
+from pydantic import AwareDatetime, BeforeValidator, Field, PlainSerializer, field_validator
 
 from app.enums import (
     CategoriaLicencia,
@@ -142,6 +142,14 @@ class ViajeCrear(BaseSchema):
     precio: Dinero | None = Field(default=None, description="Si no se envía se usa el precio base de la ruta")
     id_bus: int | None = Field(default=None, gt=0)
     id_conductor: int | None = Field(default=None, gt=0)
+
+    @field_validator("fecha_hora_salida")
+    @classmethod
+    def anio_razonable(cls, v):
+        # Un año 9999 hacía fallar el cálculo de la llegada con error 500.
+        if not 2020 <= v.year <= 2100:
+            raise ValueError("La fecha de salida debe estar entre 2020 y 2100")
+        return v
 
 
 class AsignarBus(BaseSchema):
