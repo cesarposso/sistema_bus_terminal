@@ -19,7 +19,7 @@ uvicorn app.main:app --reload --port 8000
 
 Endpoints iniciales disponibles:
 - `GET http://localhost:8000/health`
-- `GET http://localhost:8000/docs`
+- `GET http://localhost:8000/docs` (solo con `ENTORNO=desarrollo`; en producción `/docs`, `/redoc` y `/openapi.json` están apagados)
 - `GET http://localhost:8000/api/v1/operacion/viajes` (ejemplo mínimo en `camelCase`)
 
 ## Migraciones con Alembic
