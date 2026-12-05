@@ -2,17 +2,16 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bus,
-  Lock,
   MapPin,
   Pencil,
   Plus,
-  Radio,
   Trash2,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createPortal } from 'react-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViajesAdmin } from '@/hooks/useViajes';
@@ -44,38 +43,6 @@ const ESTADO_BADGE: Record<EstadoViaje, string> = {
   FINALIZADO: 'bg-muted text-muted-foreground',
   CANCELADO: 'bg-destructive/15 text-destructive',
 };
-
-// Eventos de bloqueos WebSocket y alertas simuladas hasta conectar el stream real.
-const EVENTOS_WS_MOCK = [
-  {
-    id: 'ws-1',
-    titulo: 'Cupo crítico · Bucaramanga → Bogotá',
-    detalle: 'Bus TRN-901 · 2 sillas VIP restantes',
-    tiempo: 'Ahora',
-    critico: true,
-  },
-  {
-    id: 'ws-2',
-    titulo: 'Cupo crítico · Barranquilla → Cartagena',
-    detalle: 'Bus WEX-518 · 3 sillas libres',
-    tiempo: 'Hace 2m',
-    critico: true,
-  },
-  {
-    id: 'ws-3',
-    titulo: 'Bloqueo temporal WS · Sillas 12A, 12B',
-    detalle: 'TTL 07:40 · Corredor Bogotá → Medellín',
-    tiempo: 'Hace 4m',
-    critico: false,
-  },
-  {
-    id: 'ws-4',
-    titulo: 'Andén 04 habilitado para abordaje',
-    detalle: 'Bus WEX-412 · 67% ocupación',
-    tiempo: 'Hace 9m',
-    critico: false,
-  },
-] as const;
 
 interface ViajeFormState {
   origen: string;
@@ -520,7 +487,7 @@ function FleetGeoMap({
 
 export function Panel() {
   const reduceMotion = Boolean(useReducedMotion());
-  const { data: viajes = [], isLoading } = useViajesAdmin();
+  const { data: viajes = [], isLoading, isError, refetch } = useViajesAdmin();
   const [filtro, setFiltro] = useState<FiltroFlota>('TODOS');
 
   // shortcut: CRUD persiste en estado local hasta conectar mutaciones del backend
@@ -570,6 +537,16 @@ export function Panel() {
       viajesLista.length > 0
         ? Math.round((criticos.length / viajesLista.length) * 100)
         : 0;
+    const programadosCount = viajesLista.filter(
+      (v) => v.estado === 'PROGRAMADO',
+    ).length;
+    const enCursoCount = viajesLista.filter(
+      (v) => v.estado === 'EN_CURSO',
+    ).length;
+    const programadosPct =
+      viajesLista.length > 0
+        ? Math.round((programadosCount / viajesLista.length) * 100)
+        : 0;
 
     return {
       ocupadas,
@@ -577,6 +554,9 @@ export function Panel() {
       ocupacionPct,
       criticosCount: criticos.length,
       criticosPct,
+      programadosCount,
+      enCursoCount,
+      programadosPct,
     };
   }, [viajesLista]);
 
@@ -693,9 +673,12 @@ export function Panel() {
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
-          <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Telemetría activa · Demo local</span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
+          <Bus className="h-3.5 w-3.5 text-primary dark:text-[#84A98C]" aria-hidden="true" />
+          <span className="tabular-nums">
+            {viajesLista.length}{' '}
+            {viajesLista.length === 1 ? 'viaje registrado' : 'viajes registrados'}
+          </span>
         </span>
       </div>
 
@@ -710,17 +693,17 @@ export function Panel() {
           reduceMotion={reduceMotion}
         />
         <SpeedometerGauge
-          label="Bloqueos WS activos"
-          valueText="14"
-          subtitle="Reservas en curso · TTL prom. 06:20"
-          percent={35}
+          label="Viajes programados"
+          valueText={String(metricas.programadosCount)}
+          subtitle={`${metricas.enCursoCount} en curso · ${viajesLista.length} totales`}
+          percent={metricas.programadosPct}
           reduceMotion={reduceMotion}
         />
         <SpeedometerGauge
           label="Salidas en cupo crítico"
           valueText={String(metricas.criticosCount)}
           subtitle={`<= 4 sillas libres (${metricas.criticosPct}% de la flota)`}
-          percent={Math.max(18, metricas.criticosPct * 2)}
+          percent={Math.max(0, metricas.criticosPct * 2)}
           critical={metricas.criticosCount > 0}
           reduceMotion={reduceMotion}
         />
@@ -785,10 +768,36 @@ export function Panel() {
           <p className="py-6 text-sm text-muted-foreground">
             Cargando programación de flota...
           </p>
+        ) : isError ? (
+          <EmptyState
+            icon={AlertTriangle}
+            tone="danger"
+            eyebrow="Error de consulta"
+            title="No pudimos cargar la flota"
+            description="Verifica tu sesion de administrador e intenta consultar nuevamente."
+            action={{ label: 'Reintentar', onClick: () => void refetch() }}
+            className="border-dashed shadow-none"
+          />
         ) : viajesVisibles.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">
-            No hay viajes registrados para este filtro.
-          </p>
+          <EmptyState
+            icon={Bus}
+            title={
+              filtro === 'TODOS'
+                ? 'Aun no hay viajes registrados'
+                : 'Sin salidas para este filtro'
+            }
+            description={
+              filtro === 'TODOS'
+                ? 'Programa la primera salida de flota desde el boton Nuevo Viaje.'
+                : 'Cambia el filtro de alerta para ver el resto de la programacion.'
+            }
+            action={
+              filtro === 'TODOS'
+                ? { label: 'Nuevo Viaje', onClick: openCreateModal }
+                : { label: 'Ver todas', onClick: () => setFiltro('TODOS') }
+            }
+            className="border-dashed shadow-none"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[660px] text-left text-sm">
@@ -898,52 +907,6 @@ export function Panel() {
             </table>
           </div>
         )}
-      </BentoCard>
-
-      {/* Bloqueos y alertas en vivo */}
-      <BentoCard
-        data-tour="panel-alertas"
-        className="space-y-4 p-5 sm:p-6"
-      >
-        <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
-          <Lock
-            className="h-4 w-4 text-primary dark:text-[#84A98C]"
-            aria-hidden="true"
-          />
-          <span>Bloqueos y alertas en vivo</span>
-        </h2>
-
-        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {EVENTOS_WS_MOCK.map((evento) => (
-            <li
-              key={evento.id}
-              className={cn(
-                'rounded-md border p-3.5',
-                evento.critico
-                  ? 'border-destructive/40 bg-destructive/10'
-                  : 'border-border bg-background/50',
-              )}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  {evento.critico && (
-                    <AlertTriangle
-                      className="h-3.5 w-3.5 shrink-0 text-destructive"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>{evento.titulo}</span>
-                </p>
-                <span className="tabular-nums shrink-0 text-[11px] text-muted-foreground">
-                  {evento.tiempo}
-                </span>
-              </div>
-              <p className="tabular-nums mt-1 text-xs text-muted-foreground">
-                {evento.detalle}
-              </p>
-            </li>
-          ))}
-        </ul>
       </BentoCard>
 
       {/* Mapa en vivo de ancho completo */}

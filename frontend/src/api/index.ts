@@ -20,6 +20,12 @@ export {
   unwrapApiResponse,
 } from './client';
 export {
+  ventasApi,
+  type CompraRespuesta,
+  type SillaViajeRespuesta,
+  type TiqueteRespuesta,
+} from './ventas.api';
+export {
   viajesApi,
   type BuscarViajesParams,
   type ListarViajesAdminParams,

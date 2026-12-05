@@ -6,8 +6,11 @@ import {
   useState,
 } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
+  Bus,
+  CalendarX2,
   Clock,
   Filter,
   MapPin,
@@ -18,6 +21,7 @@ import { motion, useInView, useReducedMotion, type Variants } from 'motion/react
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useOnboardingStore } from '@/features/onboarding/onboarding.store';
@@ -38,6 +42,7 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const BUSCAR_INTRO_SESSION_KEY = 'transp-buscar-intro-seen';
 const BUS_DURATION_MS = 950;
 const TITLE_TRIGGER_MS = 320;
+const MAX_PASAJEROS = 5;
 const CONTENT_TRIGGER_MS = 580;
 const CARD_OFFSET_PX = 20;
 
@@ -375,21 +380,11 @@ export function Buscar() {
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
 
-  const hasSearchQuery =
-    searchParams.has('origen') ||
-    searchParams.has('destino') ||
-    searchParams.has('fecha');
-  const initialOrigen = hasSearchQuery
-    ? (searchParams.get('origen') ?? '')
-    : 'Bogotá';
-  const initialDestino = hasSearchQuery
-    ? (searchParams.get('destino') ?? '')
-    : 'Medellín';
-  const initialFecha = hasSearchQuery
-    ? (searchParams.get('fecha') ?? '')
-    : mananaIso;
+  const initialOrigen = searchParams.get('origen') ?? '';
+  const initialDestino = searchParams.get('destino') ?? '';
+  const initialFecha = searchParams.get('fecha') ?? '';
   const initialPasajeros = Math.min(
-    6,
+    MAX_PASAJEROS,
     Math.max(1, Number(searchParams.get('pasajeros')) || 1),
   );
   const initialClase = (searchParams.get('clase') ?? 'Todas') as
@@ -421,9 +416,12 @@ export function Buscar() {
       : undefined;
   }, [ciudades, destino]);
 
-  const searchReady = Boolean(idOrigen && idDestino && fecha.trim());
-
-  const { data: viajes = [], isLoading, isError } = useBuscarViajes({
+  const {
+    data: viajes = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useBuscarViajes({
     idOrigen,
     idDestino,
     fecha: fecha.trim() || undefined,
@@ -471,21 +469,6 @@ export function Buscar() {
     setClase('Todas');
     setOrden('salida-asc');
     setSearchParams(new URLSearchParams(), { replace: true });
-  };
-
-  const handleLoadDefaultRoute = () => {
-    setOrigen('Bogotá');
-    setDestino('Medellín');
-    setFecha(mananaIso);
-    setFranja('todos');
-    setClase('Todas');
-    setOrden('salida-asc');
-    syncQuery({
-      origen: 'Bogotá',
-      destino: 'Medellín',
-      fecha: mananaIso,
-      clase: 'Todas',
-    });
   };
 
   const viajesFiltrados = useMemo<Viaje[]>(() => {
@@ -843,7 +826,7 @@ export function Buscar() {
                   type="button"
                   aria-label="Aumentar pasajeros"
                   onClick={() => {
-                    const next = Math.min(6, pasajeros + 1);
+                    const next = Math.min(MAX_PASAJEROS, pasajeros + 1);
                     setPasajeros(next);
                     syncQuery({ pasajeros: next });
                   }}
@@ -974,81 +957,64 @@ export function Buscar() {
         )}
       </motion.div>
 
-      {!searchReady && (
-        <BentoCard
-          data-tour="buscar-resultados"
-          className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center"
-        >
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-semibold">
-              Completa origen, destino y fecha
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Selecciona una ciudad de origen, un destino y la fecha de viaje
-              para consultar salidas disponibles.
-            </p>
-          </div>
-          <Button variant="outline" onClick={handleLoadDefaultRoute}>
-            Ver Bogotá -&gt; Medellín (mañana)
-          </Button>
-        </BentoCard>
-      )}
+      <div data-tour="buscar-resultados">
+        {isLoading && (
+          <BentoCard className="p-8 text-sm text-muted-foreground">
+            Consultando salidas programadas...
+          </BentoCard>
+        )}
 
-      {searchReady && isLoading && (
-        <BentoCard
-          data-tour="buscar-resultados"
-          className="p-8 text-sm text-muted-foreground"
-        >
-          Consultando salidas programadas...
-        </BentoCard>
-      )}
+        {isError && (
+          <EmptyState
+            icon={AlertTriangle}
+            tone="danger"
+            eyebrow="Error de consulta"
+            title="No pudimos consultar los viajes"
+            description="Ocurrio un problema al conectar con el servidor de rutas. Intenta nuevamente."
+            action={{ label: 'Reintentar', onClick: () => void refetch() }}
+          />
+        )}
 
-      {searchReady && isError && (
-        <BentoCard
-          data-tour="buscar-resultados"
-          className="border-destructive/40 p-8 text-sm text-destructive"
-        >
-          No pudimos consultar los viajes disponibles. Intenta nuevamente.
-        </BentoCard>
-      )}
+        {!isLoading && !isError && viajesFiltrados.length === 0 && (
+          <EmptyState
+            icon={
+              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+                ? CalendarX2
+                : Bus
+            }
+            title={
+              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+                ? 'Sin salidas con esos filtros'
+                : 'No hay salidas programadas por ahora'
+            }
+            description={
+              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+                ? 'Prueba otra fecha, cambia la franja horaria o limpia los filtros para ver todo el catalogo.'
+                : 'No encontramos viajes activos disponibles en este momento. Vuelve a intentarlo en unos segundos.'
+            }
+            action={
+              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+                ? { label: 'Mostrar todas las salidas', onClick: handleClearFilters }
+                : { label: 'Actualizar catalogo', onClick: () => void refetch() }
+            }
+          />
+        )}
 
-      {searchReady && !isLoading && !isError && viajesFiltrados.length === 0 && (
-        <BentoCard
-          data-tour="buscar-resultados"
-          className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center"
-        >
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-semibold">
-              Sin salidas con esos filtros
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Prueba otra fecha, cambia la franja horaria o limpia los filtros
-              para ajustar tu búsqueda.
-            </p>
-          </div>
-          <Button variant="outline" onClick={handleLoadDefaultRoute}>
-            Ver Bogotá -&gt; Medellín (mañana)
-          </Button>
-        </BentoCard>
-      )}
-
-      {searchReady && !isLoading && !isError && viajesFiltrados.length > 0 && (
-        <ul
-          data-tour="buscar-resultados"
-          className="space-y-4 overflow-x-clip"
-        >
-          {viajesFiltrados.map((viaje, index) => (
-            <ViajeCard
-              key={viaje.idViaje}
-              viaje={viaje}
-              index={index}
-              pasajeros={pasajeros}
-              showBlocks={showBlocks}
-              reduceMotion={reduceMotion}
-            />
-          ))}
-        </ul>
-      )}
+        {!isLoading && !isError && viajesFiltrados.length > 0 && (
+          <ul className="space-y-4 overflow-x-clip">
+            {viajesFiltrados.map((viaje, index) => (
+              <ViajeCard
+                key={viaje.idViaje}
+                viaje={viaje}
+                index={index}
+                pasajeros={pasajeros}
+                showBlocks={showBlocks}
+                reduceMotion={reduceMotion}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

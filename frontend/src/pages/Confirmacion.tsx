@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   ArrowRight,
   Clock,
   Printer,
@@ -17,12 +19,19 @@ import {
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
+import { viajesApi } from '@/api';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
+import { useMisCompras } from '@/hooks/useVentas';
+import {
+  computeDurationMinutes,
+  formatDuration,
+  formatTimeShort,
+} from '@/lib/date';
 import { printTicketPdf } from '@/lib/printTicket';
 import { cn } from '@/lib/utils';
-import type { ClaseServicio, Tiquete } from '@/types';
+import type { ClaseServicio, Tiquete, Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const CARD_OFFSET_PX = 18;
@@ -46,90 +55,6 @@ interface TiqueteVista extends Omit<Tiquete, 'estado'> {
   anden: string;
   precio: number;
 }
-
-const HOY = getLocalDateIso(0);
-const MANANA = getLocalDateIso(1);
-const AYER = getLocalDateIso(-1);
-
-// Mock temporal hasta conectar el endpoint de tiquetes emitidos.
-const TIQUETES_MOCK: readonly TiqueteVista[] = [
-  {
-    idTiquete: 5001,
-    idCompra: 9101,
-    idSillaViaje: 310,
-    idPasajero: 701,
-    codigoQr: 'TP-2612-8492',
-    estado: 'ACTIVO',
-    origen: 'Bucaramanga',
-    destino: 'Bogotá',
-    fechaSalida: `${HOY}T21:30:00`,
-    duracionMin: 465,
-    silla: '12A',
-    placaBus: 'TRN-901',
-    claseServicio: 'VIP Diamante',
-    pasajero: 'Laura Mendoza',
-    documento: 'CC 1.098.742.310',
-    anden: 'Andén 04',
-    precio: 128000,
-  },
-  {
-    idTiquete: 5002,
-    idCompra: 9102,
-    idSillaViaje: 418,
-    idPasajero: 701,
-    codigoQr: 'TP-2612-7315',
-    estado: 'ACTIVO',
-    origen: 'Barranquilla',
-    destino: 'Cartagena',
-    fechaSalida: `${MANANA}T06:30:00`,
-    duracionMin: 135,
-    silla: '08B',
-    placaBus: 'WEX-412',
-    claseServicio: 'Clásico',
-    pasajero: 'Laura Mendoza',
-    documento: 'CC 1.098.742.310',
-    anden: 'Andén 02',
-    precio: 38000,
-  },
-  {
-    idTiquete: 5003,
-    idCompra: 9044,
-    idSillaViaje: 205,
-    idPasajero: 701,
-    codigoQr: 'TP-2611-4108',
-    estado: 'ABORDADO',
-    origen: 'Bucaramanga',
-    destino: 'Bogotá',
-    fechaSalida: `${AYER}T07:45:00`,
-    duracionMin: 480,
-    silla: '05A',
-    placaBus: 'TRN-804',
-    claseServicio: 'Preferencial',
-    pasajero: 'Laura Mendoza',
-    documento: 'CC 1.098.742.310',
-    anden: 'Andén 07',
-    precio: 92000,
-  },
-  {
-    idTiquete: 5004,
-    idCompra: 9012,
-    idSillaViaje: 119,
-    idPasajero: 701,
-    codigoQr: 'TP-2611-2904',
-    estado: 'CANCELADO',
-    origen: 'Montería',
-    destino: 'Medellín',
-    fechaSalida: `${AYER}T13:20:00`,
-    duracionMin: 420,
-    silla: '14C',
-    placaBus: 'TRN-612',
-    claseServicio: 'Preferencial',
-    pasajero: 'Laura Mendoza',
-    documento: 'CC 1.098.742.310',
-    anden: 'Andén 01',
-    precio: 108000,
-  },
-];
 
 const FILTROS_ESTADO: { id: FiltroEstado; label: string }[] = [
   { id: 'TODOS', label: 'Todos' },
@@ -436,10 +361,93 @@ function TiqueteCardItem({
 
 export function Confirmacion() {
   const reduceMotion = Boolean(useReducedMotion());
+  const { data: compras = [], isLoading, isError, refetch } = useMisCompras();
   const [query, setQuery] = useState('');
   const [estado, setEstado] = useState<FiltroEstado>('TODOS');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const uniqueViajeIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const compra of compras) {
+      if (compra.idViaje !== null && compra.idViaje > 0) {
+        ids.add(compra.idViaje);
+      }
+    }
+    return Array.from(ids);
+  }, [compras]);
+
+  const viajeQueries = useQueries({
+    queries: uniqueViajeIds.map((idViaje) => ({
+      queryKey: ['viajes', 'detalle', idViaje],
+      queryFn: () => viajesApi.obtener(idViaje),
+      retry: false,
+    })),
+  });
+
+  const viajesById = useMemo(() => {
+    const map = new Map<number, Viaje>();
+    uniqueViajeIds.forEach((idViaje, idx) => {
+      const data = viajeQueries[idx]?.data;
+      if (data) map.set(idViaje, data);
+    });
+    return map;
+  }, [uniqueViajeIds, viajeQueries]);
+
+  const tiquetesReales = useMemo<TiqueteVista[]>(() => {
+    const list: TiqueteVista[] = [];
+    for (const compra of compras) {
+      const viaje =
+        compra.idViaje !== null ? viajesById.get(compra.idViaje) : undefined;
+      const fechaSalida = viaje?.fechaHoraSalida ?? compra.fechaHoraCreacion;
+      const duracionMin =
+        viaje?.duracionMin ??
+        (viaje
+          ? (computeDurationMinutes(
+              viaje.fechaHoraSalida,
+              viaje.fechaHoraLlegadaEstimada,
+            ) ?? 0)
+          : 0);
+
+      for (const t of compra.tiquetes) {
+        const estadoVista: EstadoTiquete =
+          t.estado === 'USADO'
+            ? 'ABORDADO'
+            : t.estado === 'CANCELADO'
+              ? 'CANCELADO'
+              : 'ACTIVO';
+        const nombrePasajero = t.pasajero
+          ? `${t.pasajero.nombres} ${t.pasajero.apellidos}`.trim()
+          : 'Pasajero sin asignar';
+        const documento = t.pasajero
+          ? `${t.pasajero.tipoDocumento} ${t.pasajero.numeroDocumento}`
+          : 'Sin documento';
+
+        list.push({
+          idTiquete: t.idTiquete,
+          idCompra: compra.idCompra,
+          idSillaViaje: t.numeroSilla,
+          idPasajero: t.pasajero?.idPasajero ?? 0,
+          codigoQr: t.codigo ?? `RES-${compra.idCompra}-${t.idTiquete}`,
+          estado: estadoVista,
+          origen:
+            viaje?.origen ??
+            (compra.idViaje ? `Viaje #${compra.idViaje}` : 'Ruta programada'),
+          destino: viaje?.destino ?? 'Destino confirmado',
+          fechaSalida,
+          duracionMin,
+          silla: String(t.numeroSilla).padStart(2, '0'),
+          placaBus: viaje?.placaBus ?? 'Por asignar',
+          claseServicio: viaje?.claseServicio ?? 'Clásico',
+          pasajero: nombrePasajero,
+          documento,
+          anden: 'Por confirmar en terminal',
+          precio: t.valor,
+        });
+      }
+    }
+    return list;
+  }, [compras, viajesById]);
 
   const closeDetail = () => {
     setMobileOpen(false);
@@ -492,7 +500,7 @@ export function Confirmacion() {
 
   const tiquetesFiltrados = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return TIQUETES_MOCK.filter((tiquete) => {
+    return tiquetesReales.filter((tiquete) => {
       if (estado !== 'TODOS' && tiquete.estado !== estado) return false;
       if (!q) return true;
       return (
@@ -502,7 +510,7 @@ export function Confirmacion() {
         tiquete.pasajero.toLowerCase().includes(q)
       );
     });
-  }, [estado, query]);
+  }, [estado, query, tiquetesReales]);
 
   const tiqueteActivo =
     selectedId === null
@@ -526,160 +534,170 @@ export function Confirmacion() {
         </p>
       </div>
 
-      {/* Barra Bento de búsqueda y filtros */}
-      <BentoCard
-        data-tour="tiquetes-filtros"
-        className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6"
-      >
-        <label
-          htmlFor="buscar-tiquete"
-          className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs"
-        >
-          <Search
-            className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            id="buscar-tiquete"
-            name="buscar-tiquete"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por código, ruta o pasajero"
-            className="h-9 w-full rounded-sm border border-border bg-background/60 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </label>
+      {isLoading ? (
+        <BentoCard className="p-8 text-sm text-muted-foreground">
+          Consultando tus compras y tiquetes emitidos...
+        </BentoCard>
+      ) : isError ? (
+        <EmptyState
+          icon={AlertTriangle}
+          tone="danger"
+          eyebrow="Error de consulta"
+          title="No pudimos cargar tus tiquetes"
+          description="Ocurrio un problema al consultar tu historial de compras. Intenta nuevamente."
+          action={{ label: 'Reintentar', onClick: () => void refetch() }}
+          secondaryAction={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      ) : tiquetesReales.length === 0 ? (
+        <EmptyState
+          icon={Ticket}
+          title="Aun no tienes tiquetes emitidos"
+          description="Cuando compres un pasaje aparecera aqui con su codigo QR y los detalles de tu salida."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      ) : (
+        <>
+          {/* Barra Bento de búsqueda y filtros */}
+          <BentoCard
+            data-tour="tiquetes-filtros"
+            className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6"
+          >
+            <label
+              htmlFor="buscar-tiquete"
+              className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs"
+            >
+              <Search
+                className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                id="buscar-tiquete"
+                name="buscar-tiquete"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar por código, ruta o pasajero"
+                className="h-9 w-full rounded-sm border border-border bg-background/60 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
 
-        <div
-          role="group"
-          aria-label="Filtrar tiquetes por estado"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {FILTROS_ESTADO.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setEstado(item.id)}
+            <div
+              role="group"
+              aria-label="Filtrar tiquetes por estado"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {FILTROS_ESTADO.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setEstado(item.id)}
+                  className={cn(
+                    'cursor-pointer touch-manipulation rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                    estado === item.id
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted/70 text-foreground/85 hover:bg-muted',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </BentoCard>
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              {tiquetesFiltrados.length}{' '}
+              {tiquetesFiltrados.length === 1
+                ? 'tiquete encontrado'
+                : 'tiquetes encontrados'}
+            </span>
+            {(query || estado !== 'TODOS') && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="cursor-pointer font-medium text-foreground underline-offset-4 hover:underline dark:text-secondary"
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+
+          {tiquetesFiltrados.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="Sin tiquetes con esos filtros"
+              description="Prueba otro codigo o limpia los filtros para ver todos tus pasajes."
+              action={{ label: 'Mostrar todos', onClick: handleClearFilters }}
+              secondaryAction={{ label: 'Buscar rutas', to: '/buscar' }}
+            />
+          ) : (
+            <div
               className={cn(
-                'cursor-pointer touch-manipulation rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
-                estado === item.id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted/70 text-foreground/85 hover:bg-muted',
+                'grid lg:items-start lg:transition-[grid-template-columns,gap] lg:duration-[280ms] lg:ease-[var(--ease-out)]',
+                tiqueteActivo
+                  ? 'lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6'
+                  : 'lg:grid-cols-[minmax(0,1fr)_0px] lg:gap-0',
               )}
             >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </BentoCard>
+              {/* Lista de tiquetes */}
+              <ul
+                data-tour="tiquetes-lista"
+                className="min-w-0 space-y-4 overflow-x-clip"
+              >
+                {tiquetesFiltrados.map((tiquete, index) => (
+                  <TiqueteCardItem
+                    key={tiquete.idTiquete}
+                    tiquete={tiquete}
+                    index={index}
+                    isSelected={tiqueteActivo?.idTiquete === tiquete.idTiquete}
+                    reduceMotion={reduceMotion}
+                    onSelect={handleSelectTicket}
+                  />
+                ))}
+              </ul>
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span className="tabular-nums">
-          {tiquetesFiltrados.length}{' '}
-          {tiquetesFiltrados.length === 1
-            ? 'tiquete encontrado'
-            : 'tiquetes encontrados'}
-        </span>
-        {(query || estado !== 'TODOS') && (
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            className="cursor-pointer font-medium text-foreground underline-offset-4 hover:underline dark:text-secondary"
-          >
-            Limpiar filtros
-          </button>
-        )}
-      </div>
-
-      {tiquetesFiltrados.length === 0 ? (
-        <BentoCard className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-semibold">
-              Sin tiquetes con esos filtros
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Prueba otro código o limpia los filtros para ver todos tus
-              tiquetes emitidos.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={handleClearFilters}>
-              Mostrar todos
-            </Button>
-            <Link to="/buscar">
-              <Button className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
-                <span>Buscar rutas</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </Link>
-          </div>
-        </BentoCard>
-      ) : (
-        <div
-          className={cn(
-            'grid lg:items-start lg:transition-[grid-template-columns,gap] lg:duration-[280ms] lg:ease-[var(--ease-out)]',
-            tiqueteActivo
-              ? 'lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6'
-              : 'lg:grid-cols-[minmax(0,1fr)_0px] lg:gap-0',
-          )}
-        >
-          {/* Lista de tiquetes */}
-          <ul
-            data-tour="tiquetes-lista"
-            className="min-w-0 space-y-4 overflow-x-clip"
-          >
-            {tiquetesFiltrados.map((tiquete, index) => (
-              <TiqueteCardItem
-                key={tiquete.idTiquete}
-                tiquete={tiquete}
-                index={index}
-                isSelected={tiqueteActivo?.idTiquete === tiquete.idTiquete}
-                reduceMotion={reduceMotion}
-                onSelect={handleSelectTicket}
-              />
-            ))}
-          </ul>
-
-          {/* Panel lateral solo en escritorio; en móvil se abre al tocar el tiquete */}
-          <div
-            aria-hidden={!tiqueteActivo}
-            className={cn(
-              'hidden min-w-0 overflow-x-clip lg:sticky lg:top-24 lg:block',
-              !tiqueteActivo && 'pointer-events-none',
-            )}
-          >
-            <div className="w-[380px]">
-              <AnimatePresence mode="wait">
-                {tiqueteActivo && (
-                  <motion.div
-                    key={tiqueteActivo.idTiquete}
-                    data-tour="tiquetes-detalle"
-                    initial={
-                      reduceMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, x: 24, scale: 0.97 }
-                    }
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    exit={
-                      reduceMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, x: 20, scale: 0.97 }
-                    }
-                    transition={{
-                      duration: reduceMotion ? 0.12 : 0.22,
-                      ease: EASE_OUT,
-                    }}
-                  >
-                    <PaseAbordajeCard
-                      tiquete={tiqueteActivo}
-                      onClose={() => setSelectedId(null)}
-                    />
-                  </motion.div>
+              {/* Panel lateral solo en escritorio; en móvil se abre al tocar el tiquete */}
+              <div
+                aria-hidden={!tiqueteActivo}
+                className={cn(
+                  'hidden min-w-0 overflow-x-clip lg:sticky lg:top-24 lg:block',
+                  !tiqueteActivo && 'pointer-events-none',
                 )}
-              </AnimatePresence>
+              >
+                <div className="w-[380px]">
+                  <AnimatePresence mode="wait">
+                    {tiqueteActivo && (
+                      <motion.div
+                        key={tiqueteActivo.idTiquete}
+                        data-tour="tiquetes-detalle"
+                        initial={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, x: 24, scale: 0.97 }
+                        }
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, x: 20, scale: 0.97 }
+                        }
+                        transition={{
+                          duration: reduceMotion ? 0.12 : 0.22,
+                          ease: EASE_OUT,
+                        }}
+                      >
+                        <PaseAbordajeCard
+                          tiquete={tiqueteActivo}
+                          onClose={() => setSelectedId(null)}
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+        </>
       )}
 
       {typeof document !== 'undefined' &&

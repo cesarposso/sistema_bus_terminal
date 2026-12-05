@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Clock,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViaje } from '@/hooks/useViajes';
@@ -21,11 +23,10 @@ import {
   sanitizeDigits,
   sanitizeLetters,
 } from '@/lib/inputValidation';
-import { cn } from '@/lib/utils';
+import { cn, parseSeatSelection } from '@/lib/utils';
 
 type MetodoPago = 'tarjeta' | 'pse' | 'billetera';
 
-const FALLBACK_PRICE = 65_000;
 const HOLD_SECONDS = 10 * 60;
 
 const METODOS: {
@@ -80,17 +81,15 @@ export function Pago() {
   const parsedId = idViaje ? Number(idViaje) : NaN;
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-  const { data: viaje } = useViaje(idViajeNum);
+  const { data: viaje, isLoading, isError } = useViaje(idViajeNum);
   const rawSillas = searchParams.get('sillas') ?? '';
-  const sillas = useMemo(() => {
-    const parsed = rawSillas
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return parsed.length > 0 ? parsed : ['12'];
-  }, [rawSillas]);
+  const sillasParsed = useMemo(
+    () => parseSeatSelection(rawSillas),
+    [rawSillas],
+  );
+  const sillas = sillasParsed ?? [];
 
-  const price = viaje?.precio ?? FALLBACK_PRICE;
+  const price = viaje?.precio ?? 0;
   const total = sillas.length * price;
 
   const [metodo, setMetodo] = useState<MetodoPago>('tarjeta');
@@ -139,9 +138,9 @@ export function Pago() {
 
   const metodoActual = METODOS.find((m) => m.id === metodo) ?? METODOS[0];
 
-  const compraUrl = idViaje
-    ? `/compra?viaje=${idViaje}&sillas=${sillas.join(',')}`
-    : `/compra?sillas=${sillas.join(',')}`;
+  const compraUrl = idViajeNum
+    ? `/compra?viaje=${idViajeNum}&sillas=${sillas.join(',')}`
+    : '/buscar';
 
   const holdCritical = secondsLeft <= 120;
   const maskedDigits = cardNumber.replace(/\D/g, '').slice(0, 16);
@@ -149,6 +148,42 @@ export function Pago() {
   const cardPreview = maskedDigits
     ? maskedDigits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim()
     : '•••• •••• •••• ••••';
+
+  if (!idViajeNum || !sillasParsed) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={CreditCard}
+          title="No hay una reserva activa para pagar"
+          description="Selecciona primero una salida y entre 1 y 5 sillas antes de acceder a la pasarela."
+          action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <BentoCard className="p-8 text-sm text-muted-foreground">
+        Preparando resumen de pago...
+      </BentoCard>
+    );
+  }
+
+  if (isError || !viaje) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={AlertTriangle}
+          tone="danger"
+          eyebrow="Viaje no disponible"
+          title="No pudimos validar la salida para el pago"
+          description="Vuelve al catalogo para iniciar una nueva reserva."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -696,21 +731,13 @@ export function Pago() {
               <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Resumen del pago
               </p>
-              {viaje ? (
-                <>
-                  <p className="font-display text-lg font-semibold">
-                    {viaje.origen} → {viaje.destino}
-                  </p>
-                  <p className="tabular-nums text-xs text-muted-foreground">
-                    Salida {formatTimeShort(viaje.fechaHoraSalida)}
-                    {viaje.placaBus && ` · Bus ${viaje.placaBus}`}
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Reserva demo · tarifa base {formatCop(FALLBACK_PRICE)}
-                </p>
-              )}
+              <p className="font-display text-lg font-semibold">
+                {viaje.origen} → {viaje.destino}
+              </p>
+              <p className="tabular-nums text-xs text-muted-foreground">
+                Salida {formatTimeShort(viaje.fechaHoraSalida)}
+                {viaje.placaBus && ` · Bus ${viaje.placaBus}`}
+              </p>
             </div>
 
             <dl className="space-y-1.5 border-t border-border pt-4 text-sm">

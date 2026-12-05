@@ -3,9 +3,9 @@ import type { Ciudad, EstadoViaje, Viaje } from '@/types';
 import { apiClient, unwrapApiResponse } from './client';
 
 export interface BuscarViajesParams {
-  idOrigen: number;
-  idDestino: number;
-  fecha: string;
+  idOrigen?: number;
+  idDestino?: number;
+  fecha?: string;
 }
 
 export interface ListarViajesAdminParams {
@@ -14,28 +14,21 @@ export interface ListarViajesAdminParams {
 }
 
 export const viajesApi = {
-  async buscar(params: BuscarViajesParams): Promise<Viaje[]> {
-    const fecha = params.fecha.trim();
-    if (
-      !Number.isInteger(params.idOrigen) ||
-      params.idOrigen <= 0 ||
-      !Number.isInteger(params.idDestino) ||
-      params.idDestino <= 0 ||
-      !fecha
-    ) {
-      throw new Error(
-        'Debes indicar idOrigen, idDestino y fecha para buscar viajes.',
-      );
+  async buscar(params: BuscarViajesParams = {}): Promise<Viaje[]> {
+    const query: BuscarViajesParams = {};
+    if (Number.isInteger(params.idOrigen) && (params.idOrigen ?? 0) > 0) {
+      query.idOrigen = params.idOrigen;
+    }
+    if (Number.isInteger(params.idDestino) && (params.idDestino ?? 0) > 0) {
+      query.idDestino = params.idDestino;
+    }
+    const fecha = params.fecha?.trim();
+    if (fecha) {
+      query.fecha = fecha;
     }
 
     const res = await apiClient.GET('/api/v1/operacion/viajes/buscar', {
-      params: {
-        query: {
-          idOrigen: params.idOrigen,
-          idDestino: params.idDestino,
-          fecha,
-        },
-      },
+      params: { query },
     });
     return unwrapApiResponse(res, 'Error al buscar viajes');
   },

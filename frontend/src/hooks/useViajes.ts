@@ -16,9 +16,8 @@ export function useCiudades() {
   });
 }
 
-export function useBuscarViajes(params: UseBuscarViajesParams) {
+export function useBuscarViajes(params: UseBuscarViajesParams = {}) {
   const fecha = params.fecha?.trim() ?? '';
-  const listo = Boolean(params.idOrigen && params.idDestino && fecha);
 
   return useQuery({
     queryKey: [
@@ -28,12 +27,11 @@ export function useBuscarViajes(params: UseBuscarViajesParams) {
       params.idDestino ?? null,
       fecha || null,
     ],
-    enabled: listo,
     queryFn: () =>
       viajesApi.buscar({
-        idOrigen: params.idOrigen!,
-        idDestino: params.idDestino!,
-        fecha,
+        idOrigen: params.idOrigen,
+        idDestino: params.idDestino,
+        fecha: fecha || undefined,
       }),
   });
 }

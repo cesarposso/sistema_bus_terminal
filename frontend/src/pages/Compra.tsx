@@ -1,7 +1,16 @@
 import { type FormEvent, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Mail, Phone, User } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Mail,
+  Phone,
+  Ticket,
+  User,
+} from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useViaje } from '@/hooks/useViajes';
@@ -15,9 +24,9 @@ import {
   sanitizePassport,
   validateEmailOnBlur,
 } from '@/lib/inputValidation';
+import { parseSeatSelection } from '@/lib/utils';
 
-const FALLBACK_PRICE = 65_000;
-const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'Pasaporte'] as const;
+const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'PASAPORTE', 'PPT'] as const;
 
 type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
 
@@ -43,19 +52,16 @@ export function Compra() {
   const parsedId = idViaje ? Number(idViaje) : NaN;
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-  const { data: viaje } = useViaje(idViajeNum);
+  const { data: viaje, isLoading, isError } = useViaje(idViajeNum);
   const rawSillas = searchParams.get('sillas') ?? '';
 
-  const sillasSeleccionadas = useMemo(() => {
-    const parsed = rawSillas
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean);
-    return parsed.length > 0 ? parsed : ['12'];
-  }, [rawSillas]);
+  const sillasParsed = useMemo(
+    () => parseSeatSelection(rawSillas),
+    [rawSillas],
+  );
+  const sillasSeleccionadas = sillasParsed ?? [];
 
-  const esDemo = rawSillas.trim().length === 0;
-  const price = viaje?.precio ?? FALLBACK_PRICE;
+  const price = viaje?.precio ?? 0;
   const total = sillasSeleccionadas.length * price;
 
   const arrival = viaje?.fechaHoraLlegadaEstimada
@@ -95,7 +101,7 @@ export function Compra() {
   const handleTipoDocChange = (silla: string, nextTipo: TipoDocumento) => {
     const current = pasajeros[silla] ?? EMPTY_PASAJERO;
     const res =
-      nextTipo === 'Pasaporte'
+      nextTipo === 'PASAPORTE'
         ? sanitizePassport(current.numeroDocumento)
         : sanitizeDigits(current.numeroDocumento, 12);
     setFieldWarning(`doc-${silla}`, res.warning);
@@ -112,7 +118,7 @@ export function Compra() {
   const handleDocChange = (silla: string, raw: string) => {
     const current = pasajeros[silla] ?? EMPTY_PASAJERO;
     const res =
-      current.tipoDocumento === 'Pasaporte'
+      current.tipoDocumento === 'PASAPORTE'
         ? sanitizePassport(raw)
         : sanitizeDigits(raw, 12);
     setFieldWarning(`doc-${silla}`, res.warning);
@@ -141,7 +147,48 @@ export function Compra() {
     navigate(`/pago?${params.toString()}`);
   };
 
-  const asientosUrl = idViaje ? `/asientos?viaje=${idViaje}` : '/asientos';
+  const asientosUrl = idViajeNum ? `/asientos?viaje=${idViajeNum}` : '/buscar';
+
+  if (!idViajeNum || !sillasParsed) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={Ticket}
+          title="Seleccion de viaje incompleta"
+          description="Debes elegir una salida disponible y entre 1 y 5 sillas antes de ingresar los datos de pasajeros."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+          secondaryAction={
+            idViajeNum
+              ? { label: 'Elegir sillas', to: `/asientos?viaje=${idViajeNum}` }
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <BentoCard className="p-8 text-sm text-muted-foreground">
+        Cargando detalles del viaje...
+      </BentoCard>
+    );
+  }
+
+  if (isError || !viaje) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={AlertTriangle}
+          tone="danger"
+          eyebrow="Viaje no disponible"
+          title="No pudimos validar la salida seleccionada"
+          description="Regresa al catalogo para elegir un viaje activo disponible."
+          action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -164,21 +211,6 @@ export function Compra() {
         </div>
       </div>
 
-      {esDemo && (
-        <BentoCard className="flex flex-wrap items-center justify-between gap-3 border-dashed px-5 py-3.5 text-xs text-muted-foreground">
-          <span>
-            Vista previa sin sillas seleccionadas (usando asiento 12 de
-            ejemplo).
-          </span>
-          <Link
-            to="/asientos"
-            className="font-medium text-foreground underline-offset-4 hover:underline dark:text-secondary"
-          >
-            Elegir sillas reales
-          </Link>
-        </BentoCard>
-      )}
-
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         {/* Formularios de pasajeros y contacto */}
         <form id="form-compra" onSubmit={handleSubmit} className="space-y-4">
@@ -186,7 +218,7 @@ export function Compra() {
             const datos = pasajeros[silla] ?? EMPTY_PASAJERO;
             const nombreWarn = warnings[`nombre-${silla}`];
             const docWarn = warnings[`doc-${silla}`];
-            const esPasaporte = datos.tipoDocumento === 'Pasaporte';
+            const esPasaporte = datos.tipoDocumento === 'PASAPORTE';
 
             return (
               <BentoCard
@@ -395,22 +427,14 @@ export function Compra() {
               <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Resumen de compra
               </p>
-              {viaje ? (
-                <>
-                  <p className="tabular-nums font-display text-lg font-semibold">
-                    {formatTimeShort(viaje.fechaHoraSalida)}
-                    {arrival && ` → ${arrival}`}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {viaje.origen} → {viaje.destino}
-                    {viaje.placaBus && ` · Bus ${viaje.placaBus}`}
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Viaje no seleccionado · tarifa base {formatCop(FALLBACK_PRICE)}
-                </p>
-              )}
+              <p className="tabular-nums font-display text-lg font-semibold">
+                {formatTimeShort(viaje.fechaHoraSalida)}
+                {arrival && ` → ${arrival}`}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {viaje.origen} → {viaje.destino}
+                {viaje.placaBus && ` · Bus ${viaje.placaBus}`}
+              </p>
             </div>
 
             <div className="space-y-2 border-t border-border pt-4">

@@ -1,31 +1,17 @@
-import { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, ArrowRight, Bus } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { SeatMap, type OccupiedSeats } from '@/features/asientos/SeatMap';
+import { useMapaSillas } from '@/hooks/useVentas';
 import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 
 const MAX_SEATS = 5; // RN-01
-const FALLBACK_PRICE = 65_000;
-
-// Mock: sillas ya vendidas/reservadas hasta conectar el endpoint de sillas.
-const OCCUPIED_MOCK: OccupiedSeats = {
-  3: 'vendida',
-  4: 'vendida',
-  6: 'reservada',
-  9: 'vendida',
-  14: 'vendida',
-  15: 'vendida',
-  18: 'reservada',
-  22: 'vendida',
-  25: 'reservada',
-  27: 'vendida',
-  31: 'vendida',
-};
 
 const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
 
@@ -126,8 +112,33 @@ export function SeatSelectionPage() {
   const parsedId = idViaje ? Number(idViaje) : NaN;
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-  const { data: viaje } = useViaje(idViajeNum);
-  const price = viaje?.precio ?? FALLBACK_PRICE;
+  const {
+    data: viaje,
+    isLoading: loadingViaje,
+    isError: errorViaje,
+    refetch: refetchViaje,
+  } = useViaje(idViajeNum);
+  const { data: sillasMapa = [], isLoading: loadingSillas } =
+    useMapaSillas(idViajeNum);
+
+  const occupied = useMemo<OccupiedSeats>(() => {
+    const map: OccupiedSeats = {};
+    for (const s of sillasMapa) {
+      if (s.estado === 'VENDIDA') map[s.numero] = 'vendida';
+      else if (s.estado === 'RESERVADA') map[s.numero] = 'reservada';
+      else if (s.estado === 'BLOQUEADA') map[s.numero] = 'ocupada';
+    }
+    return map;
+  }, [sillasMapa]);
+
+  const availableSeats = useMemo(() => {
+    if (sillasMapa.length > 0) {
+      return sillasMapa.filter((s) => s.estado === 'DISPONIBLE').length;
+    }
+    return viaje?.cuposDisponibles;
+  }, [sillasMapa, viaje?.cuposDisponibles]);
+
+  const price = viaje?.precio ?? 0;
   const total = selected.length * price;
   const isFull = selected.length >= MAX_SEATS;
 
@@ -143,7 +154,7 @@ export function SeatSelectionPage() {
       : null;
 
   const handleToggle = (seat: number) => {
-    if (OCCUPIED_MOCK[seat]) return;
+    if (occupied[seat]) return;
     setSelected((prev) => {
       if (prev.includes(seat)) return prev.filter((n) => n !== seat);
       if (prev.length >= MAX_SEATS) return prev;
@@ -152,10 +163,53 @@ export function SeatSelectionPage() {
   };
 
   const handleContinue = () => {
-    const params = new URLSearchParams({ sillas: selected.join(',') });
-    if (idViaje) params.set('viaje', idViaje);
+    if (!idViajeNum || selected.length === 0) return;
+    const params = new URLSearchParams({
+      viaje: String(idViajeNum),
+      sillas: selected.join(','),
+    });
     navigate(`/compra?${params.toString()}`);
   };
+
+  if (!idViajeNum) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={Bus}
+          title="Selecciona un viaje primero"
+          description="Elige una salida disponible del catalogo antes de seleccionar tus sillas."
+          action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
+
+  if (loadingViaje || loadingSillas) {
+    return (
+      <BentoCard className="p-8 text-sm text-muted-foreground">
+        Cargando disponibilidad de sillas...
+      </BentoCard>
+    );
+  }
+
+  if (errorViaje || !viaje) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={AlertTriangle}
+          tone="danger"
+          eyebrow="Viaje no disponible"
+          title="No pudimos cargar esta salida"
+          description="El viaje solicitado no existe o ya no esta disponible para la venta."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+          secondaryAction={{
+            label: 'Reintentar',
+            onClick: () => void refetchViaje(),
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <motion.div
@@ -170,10 +224,10 @@ export function SeatSelectionPage() {
             Selección de asientos
           </h1>
           <SeatMap
-            occupied={OCCUPIED_MOCK}
+            occupied={occupied}
             selected={selected}
             locked={isFull}
-            availableSeats={viaje?.cuposDisponibles}
+            availableSeats={availableSeats}
             onToggle={handleToggle}
           />
         </BentoCard>
@@ -185,21 +239,13 @@ export function SeatSelectionPage() {
           <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
             Tu viaje
           </p>
-          {viaje ? (
-            <>
-              <p className="tabular-nums font-display text-lg font-semibold">
-                {formatTimeShort(viaje.fechaHoraSalida)}
-                {arrival && ` → ${arrival}`}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {viaje.origen} a {viaje.destino}
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Viaje no seleccionado · tarifa base {formatCop(FALLBACK_PRICE)}
-            </p>
-          )}
+          <p className="tabular-nums font-display text-lg font-semibold">
+            {formatTimeShort(viaje.fechaHoraSalida)}
+            {arrival && ` → ${arrival}`}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {viaje.origen} a {viaje.destino}
+          </p>
         </div>
 
         <div className="space-y-2 border-t border-border pt-4">
@@ -231,29 +277,6 @@ export function SeatSelectionPage() {
             </p>
           )}
         </div>
-
-        <motion.div
-          initial={
-            shouldReduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, y: 10, scale: 0.96 }
-          }
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={
-            shouldReduceMotion
-              ? { duration: 0.14 }
-              : { type: 'spring', duration: 0.5, bounce: 0.28, delay: 0.2 }
-          }
-          className="inline-flex w-fit items-center gap-2 rounded-full border border-[#84A98C]/35 bg-[#84A98C]/10 px-3 py-1.5 text-xs font-medium text-foreground"
-        >
-          <span className="relative flex h-2 w-2 items-center justify-center">
-            {!shouldReduceMotion && (
-              <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-[#84A98C] opacity-75" />
-            )}
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#84A98C]" />
-          </span>
-          <span>3 personas están mirando este viaje</span>
-        </motion.div>
 
         <dl className="space-y-1 border-t border-border pt-4 text-sm">
           <div className="flex justify-between text-muted-foreground">
