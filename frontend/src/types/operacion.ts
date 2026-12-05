@@ -9,12 +9,18 @@ export type Silla = components['schemas']['SillaRespuesta'];
 export type EstadoViaje = components['schemas']['EstadoViaje'];
 export type UbicacionSilla = components['schemas']['UbicacionSilla'];
 
-// Campos opcionales de UI mientras el endpoint de viajes incorpora metadatos de flota/cupos.
-export type Viaje = components['schemas']['ViajeRespuesta'] & {
-  claseServicio?: ClaseServicio;
-  cuposDisponibles?: number;
-  capacidadTotal?: number;
-  duracionMin?: number;
-  placaBus?: string;
-  amenidades?: string[];
-};
+// Campos opcionales de admin/UI: las rutas públicas devuelven ViajePublico (sin idBus/idConductor).
+export type Viaje = components['schemas']['ViajePublico'] &
+  Partial<
+    Pick<
+      components['schemas']['ViajeRespuesta'],
+      'idBus' | 'idConductor' | 'idAdminCreador'
+    >
+  > & {
+    claseServicio?: ClaseServicio;
+    cuposDisponibles?: number;
+    capacidadTotal?: number;
+    duracionMin?: number;
+    placaBus?: string;
+    amenidades?: string[];
+  };

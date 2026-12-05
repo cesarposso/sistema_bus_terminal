@@ -33,7 +33,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description Cierra la sesión de verdad: el token deja de servir en el acto.
+         *
+         *     Se cierran TODAS las sesiones del usuario (todos sus dispositivos), porque
+         *     el JWT no se guarda en la base; lo que cambia es ``usuarios.token_version``.
+         */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -169,7 +175,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Listar Rutas */
+        /**
+         * Listar Rutas
+         * @description Rutas activas. ``incluirInactivas=true`` solo para ADMINISTRADOR.
+         */
         get: operations["listar_rutas_api_v1_operacion_rutas_get"];
         put?: never;
         /** Crear Ruta */
@@ -393,7 +402,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Obtener Viaje */
+        /**
+         * Obtener Viaje
+         * @description El administrador ve el viaje completo; los demás, la vista pública
+         *     (sin bus, conductor ni creador) y solo si está PROGRAMADO o EN_CURSO.
+         */
         get: operations["obtener_viaje_api_v1_operacion_viajes__id_viaje__get"];
         put?: never;
         post?: never;
@@ -508,6 +521,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ventas/viajes/{id_viaje}/sillas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mapa De Sillas
+         * @description RF-14: sillas con estado DISPONIBLE, RESERVADA, VENDIDA o BLOQUEADA.
+         */
+        get: operations["mapa_de_sillas_api_v1_ventas_viajes__id_viaje__sillas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/viajes/{id_viaje}/ventas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ventas De Viaje
+         * @description RF-28 (solo ADMINISTRADOR): sillas vendidas, recaudo y pasajeros.
+         */
+        get: operations["ventas_de_viaje_api_v1_ventas_viajes__id_viaje__ventas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/compras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reservar Sillas
+         * @description RF-15: reserva de 1 a 5 sillas por 10 minutos. 409 si alguna ya no está libre.
+         */
+        post: operations["reservar_sillas_api_v1_ventas_compras_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/compras/mias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mis Compras
+         * @description RF-23: compras del cliente, con tiquetes, cancelaciones y reembolsos.
+         */
+        get: operations["mis_compras_api_v1_ventas_compras_mias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/compras/{id_compra}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Obtener Compra */
+        get: operations["obtener_compra_api_v1_ventas_compras__id_compra__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/compras/{id_compra}/pasajeros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Asignar Pasajeros
+         * @description RF-16: datos del pasajero de cada tiquete.
+         */
+        put: operations["asignar_pasajeros_api_v1_ventas_compras__id_compra__pasajeros_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/compras/{id_compra}/tiquetes/{id_tiquete}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Quitar Tiquete
+         * @description RF-16: quita el pasajero y libera su silla.
+         */
+        delete: operations["quitar_tiquete_api_v1_ventas_compras__id_compra__tiquetes__id_tiquete__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/pasajeros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Buscar Pasajero
+         * @description Autocompletar: solo pasajeros que ya viajaron en compras tuyas (si no, 404).
+         */
+        get: operations["buscar_pasajero_api_v1_ventas_pasajeros_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/tiquetes/{id_tiquete}/cancelacion/simular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Simular Cancelacion
+         * @description RF-24: muestra el porcentaje y el valor a devolver ANTES de cancelar.
+         */
+        get: operations["simular_cancelacion_api_v1_ventas_tiquetes__id_tiquete__cancelacion_simular_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/tiquetes/{id_tiquete}/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar Tiquete
+         * @description RF-24 y RF-25: cancela, libera la silla y pide el reembolso a Pagos.
+         */
+        post: operations["cancelar_tiquete_api_v1_ventas_tiquetes__id_tiquete__cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ventas/cancelaciones/{id_cancelacion}/reembolso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Volver A Pedir Reembolso
+         * @description Solo ADMINISTRADOR: para una cancelación que se quedó sin reembolso.
+         */
+        post: operations["volver_a_pedir_reembolso_api_v1_ventas_cancelaciones__id_cancelacion__reembolso_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pagos": {
         parameters: {
             query?: never;
@@ -517,13 +747,15 @@ export interface paths {
         };
         /**
          * Listar Pagos
-         * @description Lista los intentos de pago de una compra.
+         * @description Intentos de pago de una compra (el cliente solo ve los suyos).
          */
         get: operations["listar_pagos_api_v1_pagos_get"];
         put?: never;
         /**
          * Procesar Pago
-         * @description Cobra una compra. Responde 201 con estado APROBADO o RECHAZADO.
+         * @description Cobra una compra propia. El valor se toma de la compra, no del JSON.
+         *
+         *     Responde 201 con estado APROBADO o RECHAZADO.
          */
         post: operations["procesar_pago_api_v1_pagos_post"];
         delete?: never;
@@ -560,7 +792,7 @@ export interface paths {
         put?: never;
         /**
          * Reintentar Reembolso
-         * @description Vuelve a enviar a la pasarela un reembolso FALLIDO.
+         * @description Vuelve a enviar a la pasarela un reembolso FALLIDO (solo ADMINISTRADOR).
          */
         post: operations["reintentar_reembolso_api_v1_pagos_reembolsos__id_reembolso__reintentar_post"];
         delete?: never;
@@ -580,26 +812,6 @@ export interface paths {
         get: operations["obtener_pago_api_v1_pagos__id_pago__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pagos/{id_pago}/reembolsos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Solicitar Reembolso
-         * @description Devuelve dinero de un pago aprobado por una cancelación (la llama Ventas).
-         */
-        post: operations["solicitar_reembolso_api_v1_pagos__id_pago__reembolsos_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -677,6 +889,26 @@ export interface components {
         CambiarEstadoConductor: {
             estado: components["schemas"]["EstadoConductor"];
         };
+        /** CancelacionRespuesta */
+        CancelacionRespuesta: {
+            /** Idcancelacion */
+            idCancelacion: number;
+            /** Idtiquete */
+            idTiquete: number;
+            /**
+             * Fechahora
+             * Format: date-time
+             */
+            fechaHora: string;
+            /** Horasanticipacion */
+            horasAnticipacion: number;
+            /** Porcentajereembolso */
+            porcentajeReembolso: number;
+            /** Valorreembolso */
+            valorReembolso: number;
+            /** Estadoreembolso */
+            estadoReembolso?: string | null;
+        };
         /**
          * CategoriaLicencia
          * @enum {string}
@@ -697,6 +929,40 @@ export interface components {
             nombre: string;
             /** Departamento */
             departamento: string;
+        };
+        /**
+         * CompraCrear
+         * @description Reservar sillas (RF-15). El precio NO viene del cliente: sale del viaje.
+         */
+        CompraCrear: {
+            /** Idviaje */
+            idViaje: number;
+            /** Idssilla */
+            idsSilla: number[];
+        };
+        /** CompraRespuesta */
+        CompraRespuesta: {
+            /** Idcompra */
+            idCompra: number;
+            /** Idviaje */
+            idViaje: number | null;
+            estado: components["schemas"]["EstadoCompra"];
+            /** Valortotal */
+            valorTotal: number;
+            /**
+             * Fechahoracreacion
+             * Format: date-time
+             */
+            fechaHoraCreacion: string;
+            /**
+             * Fechahoraexpiracion
+             * Format: date-time
+             */
+            fechaHoraExpiracion: string;
+            /** Listaparapagar */
+            listaParaPagar: boolean;
+            /** Tiquetes */
+            tiquetes: components["schemas"]["TiqueteRespuesta"][];
         };
         /** ConductorActualizar */
         ConductorActualizar: {
@@ -754,6 +1020,11 @@ export interface components {
          */
         EstadoBus: "ACTIVO" | "EN_MANTENIMIENTO" | "INACTIVO";
         /**
+         * EstadoCompra
+         * @enum {string}
+         */
+        EstadoCompra: "PENDIENTE_PAGO" | "PAGADA" | "EXPIRADA" | "CANCELADA";
+        /**
          * EstadoConductor
          * @enum {string}
          */
@@ -768,6 +1039,16 @@ export interface components {
          * @enum {string}
          */
         EstadoReembolso: "PENDIENTE" | "PROCESADO" | "FALLIDO";
+        /**
+         * EstadoSilla
+         * @enum {string}
+         */
+        EstadoSilla: "DISPONIBLE" | "RESERVADA" | "VENDIDA" | "BLOQUEADA";
+        /**
+         * EstadoTiquete
+         * @enum {string}
+         */
+        EstadoTiquete: "ACTIVO" | "CANCELADO" | "USADO";
         /**
          * EstadoUsuario
          * @enum {string}
@@ -793,12 +1074,17 @@ export interface components {
          * @enum {string}
          */
         MetodoPago: "TARJETA_CREDITO" | "TARJETA_DEBITO" | "PSE" | "BILLETERA_DIGITAL";
-        /** PagoCrear */
+        /**
+         * PagoCrear
+         * @description Lo que manda el cliente para pagar.
+         *
+         *     NO lleva ``valor``: el total se toma de la compra guardada en Ventas. Si el
+         *     frontend lo sigue enviando, se rechaza con 422 (``extra="forbid"``) para que
+         *     nadie crea que ese valor se usa.
+         */
         PagoCrear: {
             /** Idcompra */
             idCompra: number;
-            /** Valor */
-            valor: number | string;
             metodo: components["schemas"]["MetodoPago"];
         };
         /** PagoRespuesta */
@@ -828,12 +1114,53 @@ export interface components {
              */
             reembolsos: components["schemas"]["ReembolsoRespuesta"][];
         };
-        /** ReembolsoCrear */
-        ReembolsoCrear: {
-            /** Idcancelacion */
-            idCancelacion: number;
+        /** PasajeroDeTiquete */
+        PasajeroDeTiquete: {
+            tipoDocumento: components["schemas"]["TipoDocumento"];
+            /** Numerodocumento */
+            numeroDocumento: string;
+            /** Nombres */
+            nombres: string;
+            /** Apellidos */
+            apellidos: string;
+            /** Idtiquete */
+            idTiquete: number;
+        };
+        /** PasajeroRespuesta */
+        PasajeroRespuesta: {
+            /** Idpasajero */
+            idPasajero: number;
+            tipoDocumento: components["schemas"]["TipoDocumento"];
+            /** Numerodocumento */
+            numeroDocumento: string;
+            /** Nombres */
+            nombres: string;
+            /** Apellidos */
+            apellidos: string;
+        };
+        /** PasajeroVendido */
+        PasajeroVendido: {
+            /** Numerosilla */
+            numeroSilla: number;
+            /** Codigo */
+            codigo: string;
             /** Valor */
-            valor: number | string;
+            valor: number;
+            tipoDocumento: components["schemas"]["TipoDocumento"];
+            /** Numerodocumento */
+            numeroDocumento: string;
+            /** Nombres */
+            nombres: string;
+            /** Apellidos */
+            apellidos: string;
+        };
+        /**
+         * PasajerosAsignar
+         * @description Un pasajero por tiquete (RF-16). Se pueden mandar todos o solo algunos.
+         */
+        PasajerosAsignar: {
+            /** Pasajeros */
+            pasajeros: components["schemas"]["PasajeroDeTiquete"][];
         };
         /** ReembolsoRespuesta */
         ReembolsoRespuesta: {
@@ -919,6 +1246,36 @@ export interface components {
             numero: number;
             ubicacion: components["schemas"]["UbicacionSilla"];
         };
+        /**
+         * SillaViajeRespuesta
+         * @description Una silla del mapa (RF-14).
+         */
+        SillaViajeRespuesta: {
+            /** Idsilla */
+            idSilla: number;
+            /** Numero */
+            numero: number;
+            ubicacion: components["schemas"]["UbicacionSilla"];
+            estado: components["schemas"]["EstadoSilla"];
+        };
+        /**
+         * SimulacionCancelacion
+         * @description Lo que se muestra ANTES de cancelar (RF-24).
+         */
+        SimulacionCancelacion: {
+            /** Idtiquete */
+            idTiquete: number;
+            /** Puedecancelarse */
+            puedeCancelarse: boolean;
+            /** Motivo */
+            motivo: string | null;
+            /** Horasanticipacion */
+            horasAnticipacion: number;
+            /** Porcentajereembolso */
+            porcentajeReembolso: number;
+            /** Valorreembolso */
+            valorReembolso: number;
+        };
         /** SolicitarRecuperacion */
         SolicitarRecuperacion: {
             /**
@@ -933,6 +1290,25 @@ export interface components {
          * @enum {string}
          */
         TipoDocumento: "CC" | "CE" | "TI" | "PASAPORTE" | "PPT";
+        /** TiqueteRespuesta */
+        TiqueteRespuesta: {
+            /** Idtiquete */
+            idTiquete: number;
+            /** Codigo */
+            codigo: string | null;
+            /** Numerosilla */
+            numeroSilla: number;
+            /** Valor */
+            valor: number;
+            estado: components["schemas"]["EstadoTiquete"];
+            /**
+             * Fechaemision
+             * Format: date-time
+             */
+            fechaEmision: string;
+            pasajero: components["schemas"]["PasajeroRespuesta"] | null;
+            cancelacion: components["schemas"]["CancelacionRespuesta"] | null;
+        };
         /** TokenAcceso */
         TokenAcceso: {
             /** Accesstoken */
@@ -1026,6 +1402,22 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * VentasDeViajeRespuesta
+         * @description RF-28: ventas de un viaje para el administrador.
+         */
+        VentasDeViajeRespuesta: {
+            /** Idviaje */
+            idViaje: number;
+            /** Capacidad */
+            capacidad: number;
+            /** Sillasvendidas */
+            sillasVendidas: number;
+            /** Recaudo */
+            recaudo: number;
+            /** Pasajeros */
+            pasajeros: components["schemas"]["PasajeroVendido"][];
+        };
         /** ViajeCrear */
         ViajeCrear: {
             /** Idruta */
@@ -1045,18 +1437,15 @@ export interface components {
             /** Idconductor */
             idConductor?: number | null;
         };
-        /** ViajeRespuesta */
-        ViajeRespuesta: {
+        /**
+         * ViajePublico
+         * @description Lo que ve un cliente o visitante: sin datos internos de la operación.
+         */
+        ViajePublico: {
             /** Idviaje */
             idViaje: number;
             /** Idruta */
             idRuta: number;
-            /** Idbus */
-            idBus: number | null;
-            /** Idconductor */
-            idConductor: number | null;
-            /** Idadmincreador */
-            idAdminCreador: number;
             /** Origen */
             origen: string;
             /** Destino */
@@ -1074,6 +1463,39 @@ export interface components {
             /** Precio */
             precio: number;
             estado: components["schemas"]["EstadoViaje"];
+        };
+        /**
+         * ViajeRespuesta
+         * @description Vista completa del administrador (panel): incluye bus, conductor y creador.
+         */
+        ViajeRespuesta: {
+            /** Idviaje */
+            idViaje: number;
+            /** Idruta */
+            idRuta: number;
+            /** Origen */
+            origen: string;
+            /** Destino */
+            destino: string;
+            /**
+             * Fechahorasalida
+             * Format: date-time
+             */
+            fechaHoraSalida: string;
+            /**
+             * Fechahorallegadaestimada
+             * Format: date-time
+             */
+            fechaHoraLlegadaEstimada: string;
+            /** Precio */
+            precio: number;
+            estado: components["schemas"]["EstadoViaje"];
+            /** Idbus */
+            idBus: number | null;
+            /** Idconductor */
+            idConductor: number | null;
+            /** Idadmincreador */
+            idAdminCreador: number;
         };
     };
     responses: never;
@@ -1947,7 +2369,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViajeRespuesta"][];
+                    "application/json": components["schemas"]["ViajePublico"][];
                 };
             };
             /** @description Validation Error */
@@ -1978,7 +2400,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViajeRespuesta"];
+                    "application/json": components["schemas"]["ViajeRespuesta"] | components["schemas"]["ViajePublico"];
                 };
             };
             /** @description Validation Error */
@@ -2186,6 +2608,344 @@ export interface operations {
             };
         };
     };
+    mapa_de_sillas_api_v1_ventas_viajes__id_viaje__sillas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_viaje: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SillaViajeRespuesta"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ventas_de_viaje_api_v1_ventas_viajes__id_viaje__ventas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_viaje: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VentasDeViajeRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reservar_sillas_api_v1_ventas_compras_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompraCrear"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompraRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mis_compras_api_v1_ventas_compras_mias_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompraRespuesta"][];
+                };
+            };
+        };
+    };
+    obtener_compra_api_v1_ventas_compras__id_compra__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_compra: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompraRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    asignar_pasajeros_api_v1_ventas_compras__id_compra__pasajeros_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_compra: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasajerosAsignar"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompraRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quitar_tiquete_api_v1_ventas_compras__id_compra__tiquetes__id_tiquete__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_compra: number;
+                id_tiquete: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompraRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    buscar_pasajero_api_v1_ventas_pasajeros_get: {
+        parameters: {
+            query: {
+                tipoDocumento: components["schemas"]["TipoDocumento"];
+                numeroDocumento: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasajeroRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simular_cancelacion_api_v1_ventas_tiquetes__id_tiquete__cancelacion_simular_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_tiquete: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulacionCancelacion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_tiquete_api_v1_ventas_tiquetes__id_tiquete__cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_tiquete: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelacionRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    volver_a_pedir_reembolso_api_v1_ventas_cancelaciones__id_cancelacion__reembolso_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_cancelacion: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReembolsoRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listar_pagos_api_v1_pagos_get: {
         parameters: {
             query: {
@@ -2330,41 +3090,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagoRespuesta"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    solicitar_reembolso_api_v1_pagos__id_pago__reembolsos_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id_pago: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReembolsoCrear"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReembolsoRespuesta"];
                 };
             };
             /** @description Validation Error */
