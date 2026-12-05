@@ -20,6 +20,12 @@ export {
   unwrapApiResponse,
 } from './client';
 export {
+  pagosApi,
+  type MetodoPagoApi,
+  type PagoCrear,
+  type PagoRespuesta,
+} from './pagos.api';
+export {
   ventasApi,
   type CompraCrear,
   type CompraRespuesta,

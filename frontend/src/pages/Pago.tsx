@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { ApiError, type MetodoPagoApi } from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { useProcesarPago } from '@/hooks/usePagos';
 import { useCompra } from '@/hooks/useVentas';
 import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
@@ -24,11 +26,15 @@ import {
   sanitizeDigits,
   sanitizeLetters,
 } from '@/lib/inputValidation';
-import { cn, parseSeatSelection } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 
 type MetodoPago = 'tarjeta' | 'pse' | 'billetera';
 
-const HOLD_SECONDS = 10 * 60;
+const METODO_API_MAP: Record<MetodoPago, MetodoPagoApi> = {
+  tarjeta: 'TARJETA_CREDITO',
+  pse: 'PSE',
+  billetera: 'BILLETERA_DIGITAL',
+};
 
 const METODOS: {
   id: MetodoPago;
@@ -88,31 +94,20 @@ export function Pago() {
     isError: errorCompra,
   } = useCompra(idCompraNum);
 
-  const idViaje = searchParams.get('viaje');
-  const parsedId = idViaje ? Number(idViaje) : NaN;
-  const idViajeNum =
-    Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-  const effectiveViajeId = compra?.idViaje ?? idViajeNum;
+  const effectiveViajeId = compra?.idViaje ?? null;
   const {
     data: viaje,
     isLoading: loadingViaje,
     isError: errorViaje,
   } = useViaje(effectiveViajeId);
+  const procesarPago = useProcesarPago();
 
-  const rawSillas = searchParams.get('sillas') ?? '';
-  const sillasParsed = useMemo(
-    () => parseSeatSelection(rawSillas),
-    [rawSillas],
-  );
   const sillas = useMemo(
-    () =>
-      compra
-        ? compra.tiquetes.map((t) => String(t.numeroSilla))
-        : (sillasParsed ?? []),
-    [compra, sillasParsed],
+    () => (compra ? compra.tiquetes.map((t) => String(t.numeroSilla)) : []),
+    [compra],
   );
 
-  const total = compra ? compra.valorTotal : sillas.length * (viaje?.precio ?? 0);
+  const total = compra?.valorTotal ?? 0;
   const price =
     compra && sillas.length > 0
       ? Math.round(compra.valorTotal / sillas.length)
@@ -120,8 +115,11 @@ export function Pago() {
 
   const [metodo, setMetodo] = useState<MetodoPago>('tarjeta');
   const [mobileStep, setMobileStep] = useState<1 | 2 | 3>(1);
-  const [fallbackEndMs] = useState(() => Date.now() + HOLD_SECONDS * 1000);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [paymentError, setPaymentError] = useState<{
+    title: string;
+    detail: string;
+  } | null>(null);
 
   // Estado del formulario según método
   const [cardNumber, setCardNumber] = useState('');
@@ -152,14 +150,17 @@ export function Pago() {
 
   const expMs = compra?.fechaHoraExpiracion
     ? new Date(compra.fechaHoraExpiracion).getTime()
-    : fallbackEndMs;
-  const secondsLeft = Number.isFinite(expMs)
-    ? Math.max(0, Math.floor((expMs - nowMs) / 1000))
     : 0;
+  const secondsLeft =
+    expMs > 0 && Number.isFinite(expMs)
+      ? Math.max(0, Math.floor((expMs - nowMs) / 1000))
+      : 0;
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!compra || procesarPago.isPending || secondsLeft === 0) return;
     if (metodo === 'tarjeta' && warnings.cardExpiry) return;
+
     const isMobile =
       typeof window !== 'undefined' &&
       !window.matchMedia('(min-width: 1024px)').matches;
@@ -167,7 +168,47 @@ export function Pago() {
       setMobileStep(3);
       return;
     }
-    navigate('/confirmacion');
+
+    setPaymentError(null);
+    try {
+      const pago = await procesarPago.mutateAsync({
+        idCompra: compra.idCompra,
+        metodo: METODO_API_MAP[metodo],
+      });
+
+      if (pago.estado === 'APROBADO') {
+        navigate('/confirmacion', { replace: true });
+        return;
+      }
+
+      setPaymentError({
+        title: 'Pago rechazado por la pasarela',
+        detail:
+          pago.motivoRechazo ||
+          'La entidad rechazo la transaccion. Puedes cambiar de metodo o reintentar mientras tu reserva siga activa.',
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 503) {
+        setPaymentError({
+          title: 'Pasarela temporalmente no disponible',
+          detail:
+            'El servicio de pagos no respondio a tiempo (503). Tu reserva sigue activa; intenta nuevamente en unos segundos.',
+        });
+        return;
+      }
+      if (error instanceof ApiError) {
+        setPaymentError({
+          title: 'No pudimos completar el pago',
+          detail: error.message,
+        });
+        return;
+      }
+      setPaymentError({
+        title: 'Error de conexion',
+        detail:
+          'No pudimos comunicarnos con el servidor de pagos. Verifica tu conexion e intenta de nuevo.',
+      });
+    }
   };
 
   const metodoActual = METODOS.find((m) => m.id === metodo) ?? METODOS[0];
@@ -183,15 +224,13 @@ export function Pago() {
     ? maskedDigits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim()
     : '•••• •••• •••• ••••';
 
-  const hasValidParams = Boolean(idCompraNum || (idViajeNum && sillasParsed));
-
-  if (!hasValidParams) {
+  if (!idCompraNum) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
           icon={CreditCard}
           title="No hay una reserva activa para pagar"
-          description="Selecciona primero una salida y entre 1 y 5 sillas antes de acceder a la pasarela."
+          description="Selecciona primero una salida, elige tus sillas y registra los pasajeros antes de iniciar el pago."
           action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
         />
       </div>
@@ -206,7 +245,7 @@ export function Pago() {
     );
   }
 
-  if (idCompraNum && (errorCompra || !compra)) {
+  if (errorCompra || !compra) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
@@ -251,6 +290,21 @@ export function Pago() {
     );
   }
 
+  if (secondsLeft === 0) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={Clock}
+          tone="warning"
+          eyebrow="Reserva expirada"
+          title="El tiempo de reserva expiro"
+          description="Las sillas apartadas se liberaron automaticamente. Selecciona nuevamente tu salida y tus sillas."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
+
   if (errorViaje || !viaje) {
     return (
       <div className="mx-auto max-w-xl py-8">
@@ -275,7 +329,7 @@ export function Pago() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Volver a datos de compra</span>
+            <span>Volver a selección de asientos</span>
           </Link>
           <div className="space-y-1">
             <h1 className="font-display text-3xl font-bold tracking-tight">
@@ -321,6 +375,36 @@ export function Pago() {
         <li aria-hidden="true">→</li>
         <li className="rounded-full bg-muted/40 px-3 py-1">4. Tiquetes</li>
       </ol>
+
+      {paymentError && (
+        <BentoCard
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-4 border-destructive/40 bg-destructive/10 px-5 py-4 text-sm text-destructive"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0"
+              aria-hidden="true"
+            />
+            <div className="space-y-0.5">
+              <p className="font-semibold">{paymentError.title}</p>
+              <p className="text-xs text-destructive/90">
+                {paymentError.detail}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="submit"
+            form="form-pago"
+            size="sm"
+            variant="outline"
+            disabled={procesarPago.isPending || secondsLeft === 0}
+            className="border-destructive/40 bg-card text-foreground hover:bg-muted"
+          >
+            Reintentar pago
+          </Button>
+        </BentoCard>
+      )}
 
       {/* Pasos internos del pago solo en móvil */}
       <ol
@@ -390,7 +474,10 @@ export function Pago() {
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => setMetodo(item.id)}
+                    onClick={() => {
+                      setMetodo(item.id);
+                      if (paymentError) setPaymentError(null);
+                    }}
                     className={cn(
                       'flex cursor-pointer items-center gap-3 rounded-md border p-3.5 text-left transition-[border-color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98]',
                       active
@@ -857,10 +944,14 @@ export function Pago() {
                 type="submit"
                 form="form-pago"
                 size="lg"
-                disabled={secondsLeft === 0}
+                disabled={secondsLeft === 0 || procesarPago.isPending}
                 className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
               >
-                <span>Pagar {formatCop(total)}</span>
+                <span>
+                  {procesarPago.isPending
+                    ? 'Procesando pago...'
+                    : `Pagar ${formatCop(total)}`}
+                </span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
