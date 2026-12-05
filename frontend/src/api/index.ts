@@ -38,6 +38,12 @@ export {
 } from './ventas.api';
 export {
   viajesApi,
+  type AsignarBus,
+  type AsignarConductor,
   type BuscarViajesParams,
+  type BusRespuesta,
+  type ConductorRespuesta,
   type ListarViajesAdminParams,
+  type RutaRespuesta,
+  type ViajeCrear,
 } from './viajes.api';

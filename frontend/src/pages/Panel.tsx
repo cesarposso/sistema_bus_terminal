@@ -1,20 +1,31 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
   Bus,
   MapPin,
   Pencil,
   Plus,
-  Trash2,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createPortal } from 'react-dom';
 
+import { ApiError, type BusRespuesta, type ConductorRespuesta } from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { useViajesAdmin } from '@/hooks/useViajes';
+import {
+  type AccionEstadoViaje,
+  useAsignarBus,
+  useAsignarConductor,
+  useBuses,
+  useCambiarEstadoViaje,
+  useConductores,
+  useCrearViaje,
+  useRutas,
+  useViajesAdmin,
+} from '@/hooks/useViajes';
 import { formatTimeShort, getLocalDateIso } from '@/lib/date';
 import {
   CIUDADES_COLOMBIA,
@@ -30,13 +41,6 @@ type FiltroFlota = 'TODOS' | 'CRITICOS' | 'NORMALES';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
-const ESTADOS_VIAJE: readonly EstadoViaje[] = [
-  'PROGRAMADO',
-  'EN_CURSO',
-  'FINALIZADO',
-  'CANCELADO',
-];
-
 const ESTADO_BADGE: Record<EstadoViaje, string> = {
   PROGRAMADO: 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
   EN_CURSO: 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]',
@@ -45,34 +49,57 @@ const ESTADO_BADGE: Record<EstadoViaje, string> = {
 };
 
 interface ViajeFormState {
-  origen: string;
-  destino: string;
+  idRuta: string;
+  fechaSalida: string;
   horaSalida: string;
   precio: string;
-  placaBus: string;
-  cuposDisponibles: string;
+  idBus: string;
+  idConductor: string;
   estado: EstadoViaje;
 }
 
-const EMPTY_FORM: ViajeFormState = {
-  origen: 'Bogotá',
-  destino: 'Medellín',
-  horaSalida: '09:30',
-  precio: '98000',
-  placaBus: 'TRP-405',
-  cuposDisponibles: '18',
-  estado: 'PROGRAMADO',
-};
+interface FormFeedback {
+  message: string;
+  isConflict: boolean;
+}
 
-function buildIsoFromTime(hora: string): { salida: string; llegada: string } {
-  const hoy = getLocalDateIso(0);
-  const safeHora = /^\d{2}:\d{2}$/.test(hora) ? hora : '08:00';
-  const salida = `${hoy}T${safeHora}:00-05:00`;
-  const ms = new Date(salida).getTime();
-  const llegada = Number.isNaN(ms)
-    ? salida
-    : new Date(ms + 240 * 60_000).toISOString();
-  return { salida, llegada };
+function getAllowedStates(current: EstadoViaje): readonly EstadoViaje[] {
+  if (current === 'PROGRAMADO') return ['PROGRAMADO', 'EN_CURSO', 'CANCELADO'];
+  if (current === 'EN_CURSO') return ['EN_CURSO', 'FINALIZADO'];
+  return [current];
+}
+
+function classifyOperationError(error: unknown, fallback: string): FormFeedback {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      return {
+        message: `Conflicto de programacion: ${error.message}`,
+        isConflict: true,
+      };
+    }
+    if (error.status === 422) {
+      return {
+        message: `Datos invalidos: ${error.message}`,
+        isConflict: false,
+      };
+    }
+    return { message: error.message, isConflict: false };
+  }
+  return {
+    message: error instanceof Error ? error.message : fallback,
+    isConflict: false,
+  };
+}
+
+function formatDateBogota(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return 'Fecha no valida';
+  return parsed.toLocaleDateString('es-CO', {
+    timeZone: 'America/Bogota',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 function computeTripProgress(
@@ -488,35 +515,83 @@ function FleetGeoMap({
 export function Panel() {
   const reduceMotion = Boolean(useReducedMotion());
   const { data: viajes = [], isLoading, isError, refetch } = useViajesAdmin();
-  const [filtro, setFiltro] = useState<FiltroFlota>('TODOS');
+  const { data: rutas = [] } = useRutas();
+  const { data: buses = [] } = useBuses();
+  const { data: conductores = [] } = useConductores();
 
-  // shortcut: CRUD persiste en estado local hasta conectar mutaciones del backend
-  const [addedViajes, setAddedViajes] = useState<Viaje[]>([]);
-  const [editedViajes, setEditedViajes] = useState<Record<number, Viaje>>({});
-  const [deletedIds, setDeletedIds] = useState<number[]>([]);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const crearViaje = useCrearViaje();
+  const asignarBus = useAsignarBus();
+  const asignarConductor = useAsignarConductor();
+  const cambiarEstado = useCambiarEstadoViaje();
+
+  const [filtro, setFiltro] = useState<FiltroFlota>('TODOS');
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+  const [panelFeedback, setPanelFeedback] = useState<{
+    message: string;
+    tone: 'success' | 'danger' | 'warning';
+  } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState<ViajeFormState>(EMPTY_FORM);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [editingViaje, setEditingViaje] = useState<Viaje | null>(null);
+  const [form, setForm] = useState<ViajeFormState>(() => ({
+    idRuta: '',
+    fechaSalida: getLocalDateIso(1),
+    horaSalida: '09:00',
+    precio: '',
+    idBus: '',
+    idConductor: '',
+    estado: 'PROGRAMADO',
+  }));
+  const [formError, setFormError] = useState<FormFeedback | null>(null);
+
+  const isMutating =
+    crearViaje.isPending ||
+    asignarBus.isPending ||
+    asignarConductor.isPending ||
+    cambiarEstado.isPending;
 
   useEffect(() => {
     if (!modalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setModalOpen(false);
+      if (event.key === 'Escape' && !isMutating) {
+        setModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen]);
+  }, [isMutating, modalOpen]);
+
+  const busesById = useMemo(() => {
+    const map = new Map<number, BusRespuesta>();
+    for (const b of buses) map.set(b.idBus, b);
+    return map;
+  }, [buses]);
+
+  const conductoresById = useMemo(() => {
+    const map = new Map<number, ConductorRespuesta>();
+    for (const c of conductores) map.set(c.idConductor, c);
+    return map;
+  }, [conductores]);
+
+  const busesActivos = useMemo(
+    () => buses.filter((b) => b.estado === 'ACTIVO'),
+    [buses],
+  );
+  const conductoresActivos = useMemo(
+    () => conductores.filter((c) => c.estado === 'ACTIVO'),
+    [conductores],
+  );
 
   const viajesLista = useMemo(() => {
-    const deleted = new Set(deletedIds);
-    const merged = [...addedViajes, ...viajes]
-      .filter((v) => !deleted.has(v.idViaje))
-      .map((v) => editedViajes[v.idViaje] ?? v);
-    return merged;
-  }, [addedViajes, deletedIds, editedViajes, viajes]);
+    return viajes.map((v) => {
+      const bus = v.idBus ? busesById.get(v.idBus) : undefined;
+      return {
+        ...v,
+        placaBus: bus?.placa ?? v.placaBus,
+        capacidadTotal: bus?.capacidad ?? v.capacidadTotal ?? 40,
+      };
+    });
+  }, [busesById, viajes]);
 
   const metricas = useMemo(() => {
     const totalCapacidad = viajesLista.reduce(
@@ -570,94 +645,170 @@ export function Panel() {
   }, [filtro, viajesLista]);
 
   const openCreateModal = () => {
-    setEditingId(null);
-    setForm(EMPTY_FORM);
+    const firstRuta = rutas[0];
+    setEditingViaje(null);
+    setForm({
+      idRuta: firstRuta ? String(firstRuta.idRuta) : '',
+      fechaSalida: getLocalDateIso(1),
+      horaSalida: '09:00',
+      precio: firstRuta ? String(firstRuta.precioBase) : '',
+      idBus: busesActivos[0] ? String(busesActivos[0].idBus) : '',
+      idConductor: conductoresActivos[0]
+        ? String(conductoresActivos[0].idConductor)
+        : '',
+      estado: 'PROGRAMADO',
+    });
     setFormError(null);
     setModalOpen(true);
   };
 
   const openEditModal = (viaje: Viaje) => {
-    setEditingId(viaje.idViaje);
+    setEditingViaje(viaje);
     setForm({
-      origen: viaje.origen,
-      destino: viaje.destino,
+      idRuta: String(viaje.idRuta),
+      fechaSalida: getLocalDateIso(1),
       horaSalida: formatTimeShort(viaje.fechaHoraSalida),
       precio: String(viaje.precio),
-      placaBus: viaje.placaBus ?? '',
-      cuposDisponibles: String(viaje.cuposDisponibles ?? 10),
+      idBus: viaje.idBus ? String(viaje.idBus) : '',
+      idConductor: viaje.idConductor ? String(viaje.idConductor) : '',
       estado: viaje.estado,
     });
     setFormError(null);
     setModalOpen(true);
   };
 
-  const handleSaveViaje = (event: FormEvent<HTMLFormElement>) => {
+  const handleSaveViaje = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const origen = form.origen.trim();
-    const destino = form.destino.trim();
-    const precio = Number(form.precio);
-    const cupos = Number(form.cuposDisponibles);
+    if (isMutating) return;
+    setFormError(null);
 
-    if (!origen || !destino || origen.toLowerCase() === destino.toLowerCase()) {
-      setFormError('Ingresa un origen y un destino distintos.');
-      return;
-    }
-    if (!Number.isFinite(precio) || precio <= 0) {
-      setFormError('La tarifa debe ser mayor a cero.');
-      return;
-    }
-    if (!Number.isInteger(cupos) || cupos < 0 || cupos > 60) {
-      setFormError('Los cupos disponibles deben estar entre 0 y 60.');
-      return;
-    }
-
-    const { salida, llegada } = buildIsoFromTime(form.horaSalida);
-    const placaBus = form.placaBus.trim().toUpperCase() || 'TRP-100';
-
-    if (editingId !== null) {
-      const base = viajesLista.find((v) => v.idViaje === editingId);
-      if (base) {
-        const updated: Viaje = {
-          ...base,
-          origen,
-          destino,
-          fechaHoraSalida: salida,
-          fechaHoraLlegadaEstimada: llegada,
-          precio,
-          placaBus,
-          cuposDisponibles: cupos,
-          estado: form.estado,
-        };
-        setEditedViajes((prev) => ({ ...prev, [editingId]: updated }));
+    if (editingViaje === null) {
+      const idRuta = Number(form.idRuta);
+      const precio = Number(form.precio);
+      if (!Number.isInteger(idRuta) || idRuta <= 0) {
+        setFormError({
+          message: 'Selecciona una ruta valida para programar el viaje.',
+          isConflict: false,
+        });
+        return;
       }
-    } else {
-      const nextId =
-        Math.max(1000, ...viajesLista.map((v) => v.idViaje)) + 1;
-      const created: Viaje = {
-        idViaje: nextId,
-        idRuta: 10,
-        idBus: 200 + (nextId % 90),
-        idConductor: null,
-        idAdminCreador: 1,
-        origen,
-        destino,
-        fechaHoraSalida: salida,
-        fechaHoraLlegadaEstimada: llegada,
-        precio,
-        estado: form.estado,
-        placaBus,
-        cuposDisponibles: cupos,
-        capacidadTotal: 40,
-      };
-      setAddedViajes((prev) => [created, ...prev]);
+      if (!form.fechaSalida || !/^\d{2}:\d{2}$/.test(form.horaSalida)) {
+        setFormError({
+          message: 'Indica fecha y hora de salida validas.',
+          isConflict: false,
+        });
+        return;
+      }
+      if (!Number.isFinite(precio) || precio <= 0) {
+        setFormError({
+          message: 'La tarifa debe ser mayor a cero.',
+          isConflict: false,
+        });
+        return;
+      }
+
+      const idBusNum = form.idBus ? Number(form.idBus) : null;
+      const idConductorNum = form.idConductor ? Number(form.idConductor) : null;
+      const fechaHoraSalida = `${form.fechaSalida}T${form.horaSalida}:00-05:00`;
+
+      try {
+        await crearViaje.mutateAsync({
+          idRuta,
+          fechaHoraSalida,
+          precio,
+          idBus: idBusNum,
+          idConductor: idConductorNum,
+        });
+        setModalOpen(false);
+        setPanelFeedback({
+          message: 'Viaje programado correctamente en la base de datos.',
+          tone: 'success',
+        });
+      } catch (error) {
+        setFormError(
+          classifyOperationError(error, 'No pudimos programar el viaje.'),
+        );
+      }
+      return;
     }
 
-    setModalOpen(false);
+    const nextBusId = form.idBus ? Number(form.idBus) : null;
+    const nextConductorId = form.idConductor ? Number(form.idConductor) : null;
+    const busChanged =
+      editingViaje.estado === 'PROGRAMADO' &&
+      nextBusId !== null &&
+      nextBusId !== (editingViaje.idBus ?? null);
+    const conductorChanged =
+      editingViaje.estado === 'PROGRAMADO' &&
+      nextConductorId !== null &&
+      nextConductorId !== (editingViaje.idConductor ?? null);
+    const estadoChanged = form.estado !== editingViaje.estado;
+
+    if (!busChanged && !conductorChanged && !estadoChanged) {
+      setModalOpen(false);
+      return;
+    }
+
+    try {
+      if (busChanged) {
+        await asignarBus.mutateAsync({
+          idViaje: editingViaje.idViaje,
+          idBus: nextBusId,
+        });
+      }
+      if (conductorChanged) {
+        await asignarConductor.mutateAsync({
+          idViaje: editingViaje.idViaje,
+          idConductor: nextConductorId,
+        });
+      }
+      if (estadoChanged) {
+        const accionMap: Partial<Record<EstadoViaje, AccionEstadoViaje>> = {
+          EN_CURSO: 'iniciar',
+          FINALIZADO: 'finalizar',
+          CANCELADO: 'cancelar',
+        };
+        const accion = accionMap[form.estado];
+        if (accion) {
+          await cambiarEstado.mutateAsync({
+            idViaje: editingViaje.idViaje,
+            accion,
+          });
+        }
+      }
+      setModalOpen(false);
+      setPanelFeedback({
+        message: `Viaje #${editingViaje.idViaje} actualizado correctamente.`,
+        tone: 'success',
+      });
+    } catch (error) {
+      setFormError(
+        classifyOperationError(error, 'No pudimos actualizar el viaje.'),
+      );
+    }
   };
 
-  const handleDeleteViaje = (idViaje: number) => {
-    setDeletedIds((prev) => (prev.includes(idViaje) ? prev : [...prev, idViaje]));
-    setConfirmDeleteId(null);
+  const handleCancelViaje = async (idViaje: number) => {
+    if (isMutating) return;
+    setPanelFeedback(null);
+    try {
+      await cambiarEstado.mutateAsync({ idViaje, accion: 'cancelar' });
+      setConfirmCancelId(null);
+      setPanelFeedback({
+        message: `Viaje #${idViaje} cancelado correctamente.`,
+        tone: 'success',
+      });
+    } catch (error) {
+      setConfirmCancelId(null);
+      const parsed = classifyOperationError(
+        error,
+        'No pudimos cancelar este viaje.',
+      );
+      setPanelFeedback({
+        message: parsed.message,
+        tone: parsed.isConflict ? 'warning' : 'danger',
+      });
+    }
   };
 
   return (
@@ -764,6 +915,31 @@ export function Panel() {
           </div>
         </div>
 
+        {panelFeedback && (
+          <div
+            role={panelFeedback.tone === 'success' ? 'status' : 'alert'}
+            className={cn(
+              'flex items-center justify-between gap-3 rounded-sm border px-4 py-2.5 text-xs',
+              panelFeedback.tone === 'success' &&
+                'border-[#84A98C]/40 bg-[#84A98C]/12 text-foreground',
+              panelFeedback.tone === 'warning' &&
+                'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]',
+              panelFeedback.tone === 'danger' &&
+                'border-destructive/40 bg-destructive/10 text-destructive',
+            )}
+          >
+            <span>{panelFeedback.message}</span>
+            <button
+              type="button"
+              aria-label="Cerrar aviso"
+              onClick={() => setPanelFeedback(null)}
+              className="cursor-pointer rounded-full p-0.5 hover:bg-foreground/10"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {isLoading ? (
           <p className="py-6 text-sm text-muted-foreground">
             Cargando programación de flota...
@@ -815,7 +991,13 @@ export function Panel() {
                 {viajesVisibles.map((viaje) => {
                   const libres = viaje.cuposDisponibles ?? 10;
                   const critico = libres <= 4;
-                  const confirming = confirmDeleteId === viaje.idViaje;
+                  const confirming = confirmCancelId === viaje.idViaje;
+                  const conductor = viaje.idConductor
+                    ? conductoresById.get(viaje.idConductor)
+                    : undefined;
+                  const conductorLabel = conductor
+                    ? `${conductor.nombres} ${conductor.apellidos}`
+                    : 'Sin conductor';
 
                   return (
                     <tr
@@ -827,11 +1009,15 @@ export function Panel() {
                           {viaje.origen} → {viaje.destino}
                         </p>
                         <p className="tabular-nums text-xs text-muted-foreground">
-                          Bus {viaje.placaBus ?? `ID-${viaje.idViaje}`}
+                          Bus {viaje.placaBus ?? 'Sin asignar'} ·{' '}
+                          {conductorLabel}
                         </p>
                       </td>
                       <td className="tabular-nums px-3 py-3 text-foreground/90">
-                        {formatTimeShort(viaje.fechaHoraSalida)}
+                        <div>{formatTimeShort(viaje.fechaHoraSalida)}</div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {formatDateBogota(viaje.fechaHoraSalida)}
+                        </div>
                       </td>
                       <td className="tabular-nums px-3 py-3 font-medium">
                         ${viaje.precio.toLocaleString('es-CO')}
@@ -864,15 +1050,19 @@ export function Panel() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteViaje(viaje.idViaje)}
-                                className="cursor-pointer rounded-full bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.96]"
+                                disabled={isMutating}
+                                onClick={() =>
+                                  void handleCancelViaje(viaje.idViaje)
+                                }
+                                className="cursor-pointer rounded-full bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.96] disabled:opacity-50"
                               >
                                 Confirmar
                               </button>
                               <button
                                 type="button"
-                                aria-label="Cancelar eliminación"
-                                onClick={() => setConfirmDeleteId(null)}
+                                aria-label="Volver"
+                                disabled={isMutating}
+                                onClick={() => setConfirmCancelId(null)}
                                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-white/10 hover:text-foreground"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -888,14 +1078,22 @@ export function Panel() {
                               >
                                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
-                              <button
-                                type="button"
-                                aria-label={`Eliminar viaje ${viaje.origen} a ${viaje.destino}`}
-                                onClick={() => setConfirmDeleteId(viaje.idViaje)}
-                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-destructive/15 hover:text-destructive active:scale-[0.95]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
+                              {viaje.estado === 'PROGRAMADO' && (
+                                <button
+                                  type="button"
+                                  aria-label={`Cancelar viaje ${viaje.origen} a ${viaje.destino}`}
+                                  title="Cancelar viaje"
+                                  onClick={() =>
+                                    setConfirmCancelId(viaje.idViaje)
+                                  }
+                                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-destructive/15 hover:text-destructive active:scale-[0.95]"
+                                >
+                                  <Ban
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -924,13 +1122,13 @@ export function Panel() {
                 role="dialog"
                 aria-modal="true"
                 aria-label={
-                  editingId !== null ? 'Editar viaje' : 'Nuevo viaje'
+                  editingViaje !== null ? 'Gestionar viaje' : 'Nuevo viaje'
                 }
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
-                onClick={() => setModalOpen(false)}
+                onClick={() => !isMutating && setModalOpen(false)}
                 className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
               >
                 <motion.div
@@ -953,117 +1151,178 @@ export function Panel() {
                   <BentoCard className="space-y-4 p-6">
                     <div className="flex items-center justify-between">
                       <h3 className="font-display text-lg font-semibold">
-                        {editingId !== null ? 'Editar viaje' : 'Nuevo Viaje'}
+                        {editingViaje !== null
+                          ? `Gestionar viaje #${editingViaje.idViaje}`
+                          : 'Nuevo Viaje'}
                       </h3>
                       <button
                         type="button"
                         aria-label="Cerrar modal"
+                        disabled={isMutating}
                         onClick={() => setModalOpen(false)}
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </div>
 
-                    <form onSubmit={handleSaveViaje} className="space-y-3.5">
-                      <div className="grid grid-cols-2 gap-3">
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Origen</span>
-                          <input
-                            type="text"
-                            required
-                            value={form.origen}
-                            onChange={(e) =>
-                              setForm((f) => ({ ...f, origen: e.target.value }))
-                            }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Destino</span>
-                          <input
-                            type="text"
-                            required
-                            value={form.destino}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                destino: e.target.value,
-                              }))
-                            }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                      </div>
+                    <form
+                      onSubmit={(e) => void handleSaveViaje(e)}
+                      className="space-y-3.5"
+                    >
+                      {editingViaje === null ? (
+                        <>
+                          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                            <span>Ruta</span>
+                            <select
+                              required
+                              value={form.idRuta}
+                              onChange={(e) => {
+                                const idRuta = e.target.value;
+                                const ruta = rutas.find(
+                                  (r) => String(r.idRuta) === idRuta,
+                                );
+                                setForm((f) => ({
+                                  ...f,
+                                  idRuta,
+                                  precio: ruta
+                                    ? String(ruta.precioBase)
+                                    : f.precio,
+                                }));
+                              }}
+                              className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <option value="">Selecciona una ruta</option>
+                              {rutas.map((ruta) => (
+                                <option key={ruta.idRuta} value={ruta.idRuta}>
+                                  {ruta.ciudadOrigen.nombre} →{' '}
+                                  {ruta.ciudadDestino.nombre}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                              <span>Fecha de salida</span>
+                              <input
+                                type="date"
+                                required
+                                min={getLocalDateIso(0)}
+                                value={form.fechaSalida}
+                                onChange={(e) =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    fechaSalida: e.target.value,
+                                  }))
+                                }
+                                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                            </label>
+                            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                              <span>Hora de salida</span>
+                              <input
+                                type="time"
+                                required
+                                value={form.horaSalida}
+                                onChange={(e) =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    horaSalida: e.target.value,
+                                  }))
+                                }
+                                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                            <span>Tarifa (COP)</span>
+                            <input
+                              type="number"
+                              min={1000}
+                              step={500}
+                              required
+                              value={form.precio}
+                              onChange={(e) =>
+                                setForm((f) => ({
+                                  ...f,
+                                  precio: e.target.value,
+                                }))
+                              }
+                              className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          </label>
+                        </>
+                      ) : (
+                        <div className="space-y-1 rounded-md border border-border bg-background/50 p-3 text-xs">
+                          <p className="font-display text-sm font-semibold text-foreground">
+                            {editingViaje.origen} → {editingViaje.destino}
+                          </p>
+                          <p className="tabular-nums text-muted-foreground">
+                            {formatDateBogota(editingViaje.fechaHoraSalida)} ·{' '}
+                            {formatTimeShort(editingViaje.fechaHoraSalida)} · $
+                            {editingViaje.precio.toLocaleString('es-CO')} COP
+                          </p>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-2 gap-3">
                         <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Hora de salida</span>
-                          <input
-                            type="time"
-                            required
-                            value={form.horaSalida}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                horaSalida: e.target.value,
-                              }))
-                            }
-                            className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Tarifa (COP)</span>
-                          <input
-                            type="number"
-                            min={1000}
-                            step={500}
-                            required
-                            value={form.precio}
-                            onChange={(e) =>
-                              setForm((f) => ({ ...f, precio: e.target.value }))
-                            }
-                            className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-3">
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Placa</span>
-                          <input
-                            type="text"
-                            maxLength={10}
-                            value={form.placaBus}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                placaBus: e.target.value,
-                              }))
-                            }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm uppercase text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Cupos</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={60}
-                            required
-                            value={form.cuposDisponibles}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                cuposDisponibles: e.target.value,
-                              }))
-                            }
-                            className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Estado</span>
+                          <span>Bus asignado</span>
                           <select
+                            disabled={
+                              editingViaje !== null &&
+                              editingViaje.estado !== 'PROGRAMADO'
+                            }
+                            value={form.idBus}
+                            onChange={(e) =>
+                              setForm((f) => ({ ...f, idBus: e.target.value }))
+                            }
+                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                          >
+                            <option value="">Sin asignar</option>
+                            {busesActivos.map((bus) => (
+                              <option key={bus.idBus} value={bus.idBus}>
+                                {bus.placa} ({bus.capacidad} sillas)
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                          <span>Conductor</span>
+                          <select
+                            disabled={
+                              editingViaje !== null &&
+                              editingViaje.estado !== 'PROGRAMADO'
+                            }
+                            value={form.idConductor}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                idConductor: e.target.value,
+                              }))
+                            }
+                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                          >
+                            <option value="">Sin asignar</option>
+                            {conductoresActivos.map((c) => (
+                              <option key={c.idConductor} value={c.idConductor}>
+                                {c.nombres} {c.apellidos}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {editingViaje !== null && (
+                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                          <span>Estado operativo</span>
+                          <select
+                            disabled={
+                              getAllowedStates(editingViaje.estado).length <= 1
+                            }
                             value={form.estado}
                             onChange={(e) =>
                               setForm((f) => ({
@@ -1071,41 +1330,54 @@ export function Panel() {
                                 estado: e.target.value as EstadoViaje,
                               }))
                             }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                           >
-                            {ESTADOS_VIAJE.map((est) => (
+                            {getAllowedStates(editingViaje.estado).map((est) => (
                               <option key={est} value={est}>
                                 {est}
                               </option>
                             ))}
                           </select>
                         </label>
-                      </div>
+                      )}
 
                       {formError && (
-                        <p
+                        <div
                           role="alert"
-                          className="text-xs font-medium text-destructive"
+                          className={cn(
+                            'flex items-start gap-2 rounded-sm border px-3 py-2 text-xs',
+                            formError.isConflict
+                              ? 'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]'
+                              : 'border-destructive/40 bg-destructive/10 text-destructive',
+                          )}
                         >
-                          {formError}
-                        </p>
+                          <AlertTriangle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{formError.message}</span>
+                        </div>
                       )}
 
                       <div className="flex justify-end gap-2 pt-2">
                         <Button
                           type="button"
                           variant="outline"
+                          disabled={isMutating}
                           onClick={() => setModalOpen(false)}
                         >
                           Cancelar
                         </Button>
                         <Button
                           type="submit"
+                          disabled={isMutating}
                           className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
                         >
-                          {editingId !== null
-                            ? 'Guardar cambios'
-                            : 'Crear viaje'}
+                          {isMutating
+                            ? 'Guardando...'
+                            : editingViaje !== null
+                              ? 'Guardar cambios'
+                              : 'Crear viaje'}
                         </Button>
                       </div>
                     </form>
