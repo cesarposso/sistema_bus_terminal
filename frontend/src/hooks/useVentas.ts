@@ -73,3 +73,28 @@ export function useAsignarPasajeros() {
     },
   });
 }
+
+export function useSimulacionCancelacion(idTiquete: number | null) {
+  return useQuery({
+    queryKey: ['ventas', 'cancelacion', 'simular', idTiquete],
+    queryFn: () => ventasApi.simularCancelacion(idTiquete!),
+    enabled: idTiquete !== null && idTiquete > 0,
+    retry: false,
+  });
+}
+
+export function useCancelarTiquete() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (idTiquete: number) => ventasApi.cancelarTiquete(idTiquete),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ['ventas', 'compras', 'mias'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['ventas', 'sillas'],
+      });
+    },
+  });
+}

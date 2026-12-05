@@ -27,11 +27,13 @@ export {
 } from './pagos.api';
 export {
   ventasApi,
+  type CancelacionRespuesta,
   type CompraCrear,
   type CompraRespuesta,
   type PasajeroDeTiquete,
   type PasajerosAsignar,
   type SillaViajeRespuesta,
+  type SimulacionCancelacion,
   type TiqueteRespuesta,
 } from './ventas.api';
 export {

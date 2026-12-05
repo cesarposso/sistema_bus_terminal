@@ -3,6 +3,7 @@ import { useQueries } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowRight,
+  Ban,
   Clock,
   Printer,
   QrCode,
@@ -19,11 +20,19 @@ import {
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
-import { viajesApi } from '@/api';
+import {
+  type CancelacionRespuesta,
+  type CompraRespuesta,
+  viajesApi,
+} from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-import { useMisCompras } from '@/hooks/useVentas';
+import {
+  useCancelarTiquete,
+  useMisCompras,
+  useSimulacionCancelacion,
+} from '@/hooks/useVentas';
 import {
   computeDurationMinutes,
   formatDuration,
@@ -43,6 +52,8 @@ type FiltroEstado = 'TODOS' | EstadoTiquete;
 
 interface TiqueteVista extends Omit<Tiquete, 'estado'> {
   estado: EstadoTiquete;
+  estadoCompra: CompraRespuesta['estado'];
+  cancelacion: CancelacionRespuesta | null;
   origen: string;
   destino: string;
   fechaSalida: string;
@@ -107,12 +118,225 @@ function formatCop(value: number): string {
   return `$${value.toLocaleString('es-CO')} COP`;
 }
 
+function calcularReembolsoEstimado(
+  fechaSalida: string,
+  valor: number,
+  ahoraMs: number,
+) {
+  const salidaMs = new Date(fechaSalida).getTime();
+  const horasAnticipacion = Number.isFinite(salidaMs)
+    ? Math.max(0, (salidaMs - ahoraMs) / 3_600_000)
+    : 0;
+  const porcentajeReembolso =
+    horasAnticipacion > 24 ? 90 : horasAnticipacion >= 2 ? 50 : 0;
+  return {
+    horasAnticipacion: Math.round(horasAnticipacion * 10) / 10,
+    porcentajeReembolso,
+    valorReembolso: Math.round((valor * porcentajeReembolso) / 100),
+    puedeCancelarse: true,
+    motivo: null as string | null,
+  };
+}
+
+const REGLAS_REEMBOLSO = [
+  { porcentaje: 90, etiqueta: 'Mas de 24 horas antes de la salida' },
+  { porcentaje: 50, etiqueta: 'Entre 24 y 2 horas antes de la salida' },
+  { porcentaje: 0, etiqueta: 'Menos de 2 horas antes (no reembolsable)' },
+] as const;
+
+function CancelacionModal({
+  tiquete,
+  reduceMotion,
+  onClose,
+  onSuccess,
+}: {
+  tiquete: TiqueteVista;
+  reduceMotion: boolean;
+  onClose: () => void;
+  onSuccess: (respuesta: CancelacionRespuesta, tiquete: TiqueteVista) => void;
+}) {
+  const [ahoraMs] = useState(() => Date.now());
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { data: simulacion, isLoading: loadingSimulacion } =
+    useSimulacionCancelacion(tiquete.idTiquete);
+  const cancelarMutation = useCancelarTiquete();
+
+  const estimado = useMemo(
+    () =>
+      calcularReembolsoEstimado(tiquete.fechaSalida, tiquete.precio, ahoraMs),
+    [ahoraMs, tiquete.fechaSalida, tiquete.precio],
+  );
+  const calculo = simulacion ?? estimado;
+  const puedeConfirmar =
+    calculo.puedeCancelarse && !cancelarMutation.isPending && !loadingSimulacion;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !cancelarMutation.isPending) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cancelarMutation.isPending, onClose]);
+
+  const handleConfirm = async () => {
+    if (!puedeConfirmar) return;
+    setErrorMsg(null);
+    try {
+      const res = await cancelarMutation.mutateAsync(tiquete.idTiquete);
+      onSuccess(res, tiquete);
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error
+          ? error.message
+          : 'No pudimos cancelar el tiquete. Intenta nuevamente.',
+      );
+    }
+  };
+
+  return (
+    <motion.div
+      key="cancelacion-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirmar cancelacion de tiquete"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
+      onClick={() => !cancelarMutation.isPending && onClose()}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+    >
+      <motion.div
+        initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
+        transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-md"
+      >
+        <BentoCard className="space-y-5 p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <span className="inline-flex items-center rounded-full border border-[#C5A880]/35 bg-[#C5A880]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#856033] dark:text-[#C5A880]">
+                Politica de cancelacion
+              </span>
+              <h2 className="font-display text-xl font-bold tracking-tight">
+                Cancelar pasaje · Silla {tiquete.silla}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {tiquete.origen} a {tiquete.destino} · {tiquete.pasajero}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar ventana"
+              disabled={cancelarMutation.isPending}
+              onClick={onClose}
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="space-y-2 rounded-md border border-border bg-background/50 p-4 text-sm">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>Anticipacion estimada</span>
+              <span className="tabular-nums font-medium text-foreground">
+                {loadingSimulacion
+                  ? 'Calculando...'
+                  : `${calculo.horasAnticipacion.toFixed(1)} horas`}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>Porcentaje aplicable</span>
+              <span className="tabular-nums font-semibold text-foreground">
+                {calculo.porcentajeReembolso}%
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2.5">
+              <span className="font-medium">Reembolso esperado</span>
+              <span className="tabular-nums font-display text-xl font-bold text-[#354F52] dark:text-[#84A98C]">
+                {formatCop(calculo.valorReembolso)}
+              </span>
+            </div>
+          </div>
+
+          <ul className="space-y-1.5 text-xs">
+            {REGLAS_REEMBOLSO.map((regla) => {
+              const activa = calculo.porcentajeReembolso === regla.porcentaje;
+              return (
+                <li
+                  key={regla.porcentaje}
+                  className={cn(
+                    'flex items-center justify-between rounded-sm border px-3 py-2',
+                    activa
+                      ? 'border-[#84A98C]/45 bg-[#84A98C]/12 font-medium text-foreground'
+                      : 'border-border/60 text-muted-foreground',
+                  )}
+                >
+                  <span>{regla.etiqueta}</span>
+                  <span className="tabular-nums font-semibold">
+                    {regla.porcentaje}%
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          {!calculo.puedeCancelarse && (
+            <p
+              role="alert"
+              className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {calculo.motivo || 'Este tiquete ya no puede ser cancelado.'}
+            </p>
+          )}
+
+          {errorMsg && (
+            <p
+              role="alert"
+              className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {errorMsg}
+            </p>
+          )}
+
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={cancelarMutation.isPending}
+              onClick={onClose}
+            >
+              Mantener tiquete
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!puedeConfirmar}
+              onClick={() => void handleConfirm()}
+            >
+              {cancelarMutation.isPending
+                ? 'Cancelando...'
+                : 'Confirmar cancelacion'}
+            </Button>
+          </div>
+        </BentoCard>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 function PaseAbordajeCard({
   tiquete,
   onClose,
+  onRequestCancel,
 }: {
   tiquete: TiqueteVista;
   onClose?: () => void;
+  onRequestCancel?: (tiquete: TiqueteVista) => void;
 }) {
   const estadoStyle = ESTADO_STYLE[tiquete.estado];
 
@@ -197,9 +421,27 @@ function PaseAbordajeCard({
             {formatCop(tiquete.precio)}
           </dd>
         </div>
+        {tiquete.estado === 'CANCELADO' && tiquete.cancelacion && (
+          <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2.5 text-xs">
+            <dt className="text-muted-foreground">Reembolso</dt>
+            <dd className="tabular-nums font-medium text-foreground">
+              {tiquete.cancelacion.porcentajeReembolso}% ·{' '}
+              {formatCop(tiquete.cancelacion.valorReembolso)}
+            </dd>
+          </div>
+        )}
       </dl>
 
       <div className="flex flex-col gap-2 pt-1">
+        {tiquete.estado === 'ACTIVO' &&
+          tiquete.estadoCompra === 'PENDIENTE_PAGO' && (
+            <Link to={`/pago?compra=${tiquete.idCompra}`} className="w-full">
+              <Button className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
+                <span>Completar pago</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </Link>
+          )}
         <Button
           type="button"
           className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
@@ -208,6 +450,19 @@ function PaseAbordajeCard({
           <Printer className="h-4 w-4" aria-hidden="true" />
           <span>Descargar / Imprimir PDF</span>
         </Button>
+        {tiquete.estado === 'ACTIVO' &&
+          tiquete.estadoCompra === 'PAGADA' &&
+          onRequestCancel && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onRequestCancel(tiquete)}
+              className="w-full border-destructive/35 text-destructive hover:bg-destructive/10"
+            >
+              <Ban className="h-4 w-4" aria-hidden="true" />
+              <span>Cancelar tiquete</span>
+            </Button>
+          )}
         <Link to="/buscar" onClick={onClose} className="w-full">
           <Button variant="outline" className="w-full">
             <span>Comprar otro viaje</span>
@@ -366,6 +621,8 @@ export function Confirmacion() {
   const [estado, setEstado] = useState<FiltroEstado>('TODOS');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<TiqueteVista | null>(null);
+  const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
 
   const uniqueViajeIds = useMemo(() => {
     const ids = new Set<number>();
@@ -430,6 +687,8 @@ export function Confirmacion() {
           idPasajero: t.pasajero?.idPasajero ?? 0,
           codigoQr: t.codigo ?? `RES-${compra.idCompra}-${t.idTiquete}`,
           estado: estadoVista,
+          estadoCompra: compra.estado,
+          cancelacion: t.cancelacion ?? null,
           origen:
             viaje?.origen ??
             (compra.idViaje ? `Viaje #${compra.idViaje}` : 'Ruta programada'),
@@ -455,7 +714,7 @@ export function Confirmacion() {
   };
 
   useEffect(() => {
-    if (selectedId === null && !mobileOpen) return;
+    if (cancelTarget !== null || (selectedId === null && !mobileOpen)) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -466,7 +725,7 @@ export function Confirmacion() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileOpen, selectedId]);
+  }, [cancelTarget, mobileOpen, selectedId]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -522,6 +781,21 @@ export function Confirmacion() {
     setEstado('TODOS');
   };
 
+  const handleRequestCancel = (tiquete: TiqueteVista) => {
+    setMobileOpen(false);
+    setCancelTarget(tiquete);
+  };
+
+  const handleCancelSuccess = (
+    respuesta: CancelacionRespuesta,
+    tiquete: TiqueteVista,
+  ) => {
+    setCancelTarget(null);
+    setCancelFeedback(
+      `Tiquete silla ${tiquete.silla} cancelado. Reembolso calculado: ${respuesta.porcentajeReembolso}% (${formatCop(respuesta.valorReembolso)}).`,
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="space-y-1">
@@ -533,6 +807,23 @@ export function Confirmacion() {
           cada salida.
         </p>
       </div>
+
+      {cancelFeedback && (
+        <BentoCard
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 border-[#84A98C]/40 bg-[#84A98C]/12 px-5 py-3.5 text-sm text-foreground"
+        >
+          <span>{cancelFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setCancelFeedback(null)}
+            aria-label="Cerrar aviso"
+            className="cursor-pointer rounded-full p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </BentoCard>
+      )}
 
       {isLoading ? (
         <BentoCard className="p-8 text-sm text-muted-foreground">
@@ -689,6 +980,7 @@ export function Confirmacion() {
                         <PaseAbordajeCard
                           tiquete={tiqueteActivo}
                           onClose={() => setSelectedId(null)}
+                          onRequestCancel={handleRequestCancel}
                         />
                       </motion.div>
                     )}
@@ -732,9 +1024,25 @@ export function Confirmacion() {
                   <PaseAbordajeCard
                     tiquete={tiqueteActivo}
                     onClose={closeDetail}
+                    onRequestCancel={handleRequestCancel}
                   />
                 </motion.div>
               </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
+
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {cancelTarget && (
+              <CancelacionModal
+                tiquete={cancelTarget}
+                reduceMotion={reduceMotion}
+                onClose={() => setCancelTarget(null)}
+                onSuccess={handleCancelSuccess}
+              />
             )}
           </AnimatePresence>,
           document.body,
