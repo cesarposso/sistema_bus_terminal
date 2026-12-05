@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Bus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bus, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
@@ -104,9 +104,15 @@ const cardVariants = {
 
 export function SeatSelectionPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const shouldReduceMotion = useReducedMotion();
   const [searchParams] = useSearchParams();
   const [selected, setSelected] = useState<number[]>([]);
+  const [conflictAlert, setConflictAlert] = useState<string | null>(
+    () =>
+      (location.state as { conflictMessage?: string } | null)
+        ?.conflictMessage ?? null,
+  );
 
   const idViaje = searchParams.get('viaje');
   const parsedId = idViaje ? Number(idViaje) : NaN;
@@ -155,6 +161,7 @@ export function SeatSelectionPage() {
 
   const handleToggle = (seat: number) => {
     if (occupied[seat]) return;
+    if (conflictAlert) setConflictAlert(null);
     setSelected((prev) => {
       if (prev.includes(seat)) return prev.filter((n) => n !== seat);
       if (prev.length >= MAX_SEATS) return prev;
@@ -223,6 +230,28 @@ export function SeatSelectionPage() {
           <h1 className="mb-6 font-display text-2xl font-semibold">
             Selección de asientos
           </h1>
+          {conflictAlert && (
+            <div
+              role="alert"
+              className="mb-5 flex items-start justify-between gap-3 rounded-sm border border-[#C5A880]/45 bg-[#C5A880]/15 px-4 py-3 text-xs text-[#856033] dark:text-[#C5A880]"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{conflictAlert}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar aviso"
+                onClick={() => setConflictAlert(null)}
+                className="cursor-pointer rounded-full p-0.5 hover:bg-foreground/10"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <SeatMap
             occupied={occupied}
             selected={selected}

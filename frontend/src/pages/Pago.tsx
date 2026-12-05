@@ -15,6 +15,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { useCompra } from '@/hooks/useVentas';
 import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import {
@@ -77,24 +78,50 @@ export function Pago() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  const compraParam = searchParams.get('compra');
+  const parsedCompra = compraParam ? Number(compraParam) : NaN;
+  const idCompraNum =
+    Number.isInteger(parsedCompra) && parsedCompra > 0 ? parsedCompra : null;
+  const {
+    data: compra,
+    isLoading: loadingCompra,
+    isError: errorCompra,
+  } = useCompra(idCompraNum);
+
   const idViaje = searchParams.get('viaje');
   const parsedId = idViaje ? Number(idViaje) : NaN;
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-  const { data: viaje, isLoading, isError } = useViaje(idViajeNum);
+  const effectiveViajeId = compra?.idViaje ?? idViajeNum;
+  const {
+    data: viaje,
+    isLoading: loadingViaje,
+    isError: errorViaje,
+  } = useViaje(effectiveViajeId);
+
   const rawSillas = searchParams.get('sillas') ?? '';
   const sillasParsed = useMemo(
     () => parseSeatSelection(rawSillas),
     [rawSillas],
   );
-  const sillas = sillasParsed ?? [];
+  const sillas = useMemo(
+    () =>
+      compra
+        ? compra.tiquetes.map((t) => String(t.numeroSilla))
+        : (sillasParsed ?? []),
+    [compra, sillasParsed],
+  );
 
-  const price = viaje?.precio ?? 0;
-  const total = sillas.length * price;
+  const total = compra ? compra.valorTotal : sillas.length * (viaje?.precio ?? 0);
+  const price =
+    compra && sillas.length > 0
+      ? Math.round(compra.valorTotal / sillas.length)
+      : (viaje?.precio ?? 0);
 
   const [metodo, setMetodo] = useState<MetodoPago>('tarjeta');
   const [mobileStep, setMobileStep] = useState<1 | 2 | 3>(1);
-  const [secondsLeft, setSecondsLeft] = useState(HOLD_SECONDS);
+  const [fallbackEndMs] = useState(() => Date.now() + HOLD_SECONDS * 1000);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Estado del formulario según método
   const [cardNumber, setCardNumber] = useState('');
@@ -118,10 +145,17 @@ export function Pago() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const expMs = compra?.fechaHoraExpiracion
+    ? new Date(compra.fechaHoraExpiracion).getTime()
+    : fallbackEndMs;
+  const secondsLeft = Number.isFinite(expMs)
+    ? Math.max(0, Math.floor((expMs - nowMs) / 1000))
+    : 0;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -138,8 +172,8 @@ export function Pago() {
 
   const metodoActual = METODOS.find((m) => m.id === metodo) ?? METODOS[0];
 
-  const compraUrl = idViajeNum
-    ? `/compra?viaje=${idViajeNum}&sillas=${sillas.join(',')}`
+  const compraUrl = effectiveViajeId
+    ? `/asientos?viaje=${effectiveViajeId}`
     : '/buscar';
 
   const holdCritical = secondsLeft <= 120;
@@ -149,7 +183,9 @@ export function Pago() {
     ? maskedDigits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim()
     : '•••• •••• •••• ••••';
 
-  if (!idViajeNum || !sillasParsed) {
+  const hasValidParams = Boolean(idCompraNum || (idViajeNum && sillasParsed));
+
+  if (!hasValidParams) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
@@ -162,7 +198,7 @@ export function Pago() {
     );
   }
 
-  if (isLoading) {
+  if (loadingCompra || loadingViaje) {
     return (
       <BentoCard className="p-8 text-sm text-muted-foreground">
         Preparando resumen de pago...
@@ -170,7 +206,52 @@ export function Pago() {
     );
   }
 
-  if (isError || !viaje) {
+  if (idCompraNum && (errorCompra || !compra)) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={AlertTriangle}
+          tone="danger"
+          eyebrow="Reserva no encontrada"
+          title="No pudimos cargar tu reserva"
+          description="Es posible que la reserva haya expirado o no pertenezca a tu sesion actual."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
+
+  if (compra?.estado === 'PAGADA') {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={ShieldCheck}
+          title="Esta compra ya fue pagada"
+          description="Tus tiquetes ya estan emitidos y disponibles en Mis Tiquetes."
+          action={{ label: 'Ir a Mis Tiquetes', to: '/confirmacion' }}
+        />
+      </div>
+    );
+  }
+
+  if (
+    compra &&
+    (compra.estado === 'EXPIRADA' || compra.estado === 'CANCELADA')
+  ) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={Clock}
+          tone="warning"
+          title="Tu reserva ya no esta activa"
+          description="El tiempo limite de reserva vencio o la compra fue cancelada. Selecciona nuevamente tus sillas."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+        />
+      </div>
+    );
+  }
+
+  if (errorViaje || !viaje) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState

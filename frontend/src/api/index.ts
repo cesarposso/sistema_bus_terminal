@@ -21,7 +21,10 @@ export {
 } from './client';
 export {
   ventasApi,
+  type CompraCrear,
   type CompraRespuesta,
+  type PasajeroDeTiquete,
+  type PasajerosAsignar,
   type SillaViajeRespuesta,
   type TiqueteRespuesta,
 } from './ventas.api';

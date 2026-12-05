@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -10,9 +10,19 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import {
+  ApiError,
+  type CompraRespuesta,
+  type PasajeroDeTiquete,
+} from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import {
+  useAsignarPasajeros,
+  useCrearReserva,
+  useMapaSillas,
+} from '@/hooks/useVentas';
 import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import {
@@ -25,6 +35,7 @@ import {
   validateEmailOnBlur,
 } from '@/lib/inputValidation';
 import { parseSeatSelection } from '@/lib/utils';
+import { useAuthStore } from '@/store/auth.store';
 
 const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'PASAPORTE', 'PPT'] as const;
 
@@ -44,15 +55,32 @@ const EMPTY_PASAJERO: PasajeroForm = {
 
 const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
 
+function splitNombreCompleto(
+  raw: string,
+): { nombres: string; apellidos: string } | null {
+  const parts = raw.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  if (parts.length < 2) return null;
+  const apellidos = parts.slice(-1)[0];
+  const nombres = parts.slice(0, -1).join(' ');
+  if (nombres.length < 2 || apellidos.length < 2) return null;
+  return { nombres, apellidos };
+}
+
 export function Compra() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const user = useAuthStore((s) => s.user);
 
   const idViaje = searchParams.get('viaje');
   const parsedId = idViaje ? Number(idViaje) : NaN;
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
   const { data: viaje, isLoading, isError } = useViaje(idViajeNum);
+  const { data: sillasMapa = [], isLoading: loadingSillas } =
+    useMapaSillas(idViajeNum);
+  const crearReserva = useCrearReserva();
+  const asignarPasajeros = useAsignarPasajeros();
+
   const rawSillas = searchParams.get('sillas') ?? '';
 
   const sillasParsed = useMemo(
@@ -76,9 +104,27 @@ export function Compra() {
       : null;
 
   const [pasajeros, setPasajeros] = useState<Record<string, PasajeroForm>>({});
-  const [correo, setCorreo] = useState('');
-  const [telefono, setTelefono] = useState('');
+  const [correo, setCorreo] = useState(() => user?.correo ?? '');
+  const [telefono, setTelefono] = useState(() => user?.telefono ?? '');
   const [warnings, setWarnings] = useState<Record<string, string | null>>({});
+  const [reservaActiva, setReservaActiva] = useState<CompraRespuesta | null>(
+    null,
+  );
+  const [submitError, setSubmitError] = useState<{
+    message: string;
+    isConflict: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!submitError?.isConflict || !idViajeNum) return;
+    const timer = window.setTimeout(() => {
+      navigate(`/asientos?viaje=${idViajeNum}`, {
+        replace: true,
+        state: { conflictMessage: submitError.message },
+      });
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [idViajeNum, navigate, submitError]);
 
   const setFieldWarning = (key: string, warning: string | null) => {
     setWarnings((prev) =>
@@ -131,8 +177,12 @@ export function Compra() {
     }));
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const isSubmitting = crearReserva.isPending || asignarPasajeros.isPending;
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!idViajeNum || isSubmitting) return;
+
     if (!isValidEmail(correo)) {
       setFieldWarning(
         'correo',
@@ -140,11 +190,110 @@ export function Compra() {
       );
       return;
     }
-    const params = new URLSearchParams({
-      sillas: sillasSeleccionadas.join(','),
-    });
-    if (idViaje) params.set('viaje', idViaje);
-    navigate(`/pago?${params.toString()}`);
+
+    const pasajerosValidados: Record<
+      string,
+      {
+        tipoDocumento: TipoDocumento;
+        numeroDocumento: string;
+        nombres: string;
+        apellidos: string;
+      }
+    > = {};
+
+    for (const silla of sillasSeleccionadas) {
+      const formPasajero = pasajeros[silla] ?? EMPTY_PASAJERO;
+      const nombreSplit = splitNombreCompleto(formPasajero.nombreCompleto);
+      if (!nombreSplit) {
+        setSubmitError({
+          message: `Ingresa nombre y apellido completos para el pasajero de la silla ${silla}.`,
+          isConflict: false,
+        });
+        return;
+      }
+      const docClean = formPasajero.numeroDocumento.replace(/[^A-Za-z0-9]/g, '');
+      if (docClean.length < 5) {
+        setSubmitError({
+          message: `Ingresa un documento valido (minimo 5 caracteres) para la silla ${silla}.`,
+          isConflict: false,
+        });
+        return;
+      }
+      pasajerosValidados[silla] = {
+        tipoDocumento: formPasajero.tipoDocumento,
+        numeroDocumento: docClean,
+        nombres: nombreSplit.nombres,
+        apellidos: nombreSplit.apellidos,
+      };
+    }
+
+    setSubmitError(null);
+
+    try {
+      let compra = reservaActiva;
+      if (!compra) {
+        const idsSilla: number[] = [];
+        for (const silla of sillasSeleccionadas) {
+          const numero = Number(silla);
+          const sillaReal = sillasMapa.find((s) => s.numero === numero);
+          if (!sillaReal || sillaReal.estado !== 'DISPONIBLE') {
+            setSubmitError({
+              message: `La silla ${silla} ya no esta disponible. Te redirigimos al mapa para elegir nuevamente.`,
+              isConflict: true,
+            });
+            return;
+          }
+          idsSilla.push(sillaReal.idSilla);
+        }
+        compra = await crearReserva.mutateAsync({
+          idViaje: idViajeNum,
+          idsSilla,
+        });
+        setReservaActiva(compra);
+      }
+
+      const pasajerosPayload: PasajeroDeTiquete[] = compra.tiquetes.map(
+        (tiquete) => {
+          const info = pasajerosValidados[String(tiquete.numeroSilla)];
+          if (!info) {
+            throw new Error(
+              `No encontramos los datos del pasajero para la silla ${tiquete.numeroSilla}.`,
+            );
+          }
+          return {
+            idTiquete: tiquete.idTiquete,
+            tipoDocumento: info.tipoDocumento,
+            numeroDocumento: info.numeroDocumento,
+            nombres: info.nombres,
+            apellidos: info.apellidos,
+          };
+        },
+      );
+
+      await asignarPasajeros.mutateAsync({
+        idCompra: compra.idCompra,
+        body: { pasajeros: pasajerosPayload },
+      });
+
+      navigate(`/pago?compra=${compra.idCompra}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setSubmitError({
+          message:
+            error.message ||
+            'Una o mas sillas fueron apartadas por otro comprador. Te redirigimos al mapa para elegir nuevamente.',
+          isConflict: true,
+        });
+        return;
+      }
+      setSubmitError({
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No pudimos registrar la reserva. Intenta nuevamente.',
+        isConflict: false,
+      });
+    }
   };
 
   const asientosUrl = idViajeNum ? `/asientos?viaje=${idViajeNum}` : '/buscar';
@@ -167,7 +316,7 @@ export function Compra() {
     );
   }
 
-  if (isLoading) {
+  if (isLoading || loadingSillas) {
     return (
       <BentoCard className="p-8 text-sm text-muted-foreground">
         Cargando detalles del viaje...
@@ -210,6 +359,26 @@ export function Compra() {
           </p>
         </div>
       </div>
+
+      {submitError && (
+        <BentoCard
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 border-[#C5A880]/45 bg-[#C5A880]/15 px-5 py-4 text-sm text-[#856033] dark:text-[#C5A880]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{submitError.message}</span>
+          </div>
+          {submitError.isConflict && (
+            <Link
+              to={asientosUrl}
+              className="text-xs font-semibold underline underline-offset-4"
+            >
+              Volver a elegir sillas
+            </Link>
+          )}
+        </BentoCard>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         {/* Formularios de pasajeros y contacto */}
@@ -478,9 +647,12 @@ export function Compra() {
                 type="submit"
                 form="form-compra"
                 size="lg"
+                disabled={isSubmitting || Boolean(submitError?.isConflict)}
                 className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
               >
-                <span>Continuar al pago</span>
+                <span>
+                  {isSubmitting ? 'Reservando sillas...' : 'Continuar al pago'}
+                </span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Link to={asientosUrl} className="w-full">
