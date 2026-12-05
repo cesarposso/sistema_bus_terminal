@@ -18,7 +18,7 @@ export const TOUR_CONFIGS: Record<TourRouteId, RouteTourConfig> = {
         selector: '[data-tour="nav-top"]',
         title: 'Menú principal',
         description:
-          'En esta barra de arriba puedes volver al inicio, ver los servicios disponibles o acceder a tu cuenta y al panel.',
+          'En esta barra de arriba puedes volver al inicio, explorar los servicios disponibles o acceder a tu cuenta.',
         placement: 'bottom',
       },
       {

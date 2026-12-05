@@ -102,7 +102,11 @@ def listar_viajes(db: Session, estado: EstadoViaje | None, id_ruta: int | None) 
 
 
 def buscar_viajes(
-    db: Session, id_origen: int, id_destino: int, desde: datetime, hasta: datetime
+    db: Session,
+    id_origen: int | None,
+    id_destino: int | None,
+    desde: datetime,
+    hasta: datetime | None,
 ) -> list[Viaje]:
     """Viajes PROGRAMADOS, CON BUS, de una ruta activa que salen en [desde, hasta).
 
@@ -113,16 +117,19 @@ def buscar_viajes(
         select(Viaje)
         .join(Viaje.ruta)
         .where(
-            Ruta.id_ciudad_origen == id_origen,
-            Ruta.id_ciudad_destino == id_destino,
             Ruta.activa.is_(True),
             Viaje.estado == EstadoViaje.PROGRAMADO,
             Viaje.id_bus.is_not(None),
             Viaje.fecha_hora_salida >= a_utc(desde),
-            Viaje.fecha_hora_salida < a_utc(hasta),
         )
         .order_by(Viaje.fecha_hora_salida)
     )
+    if id_origen is not None:
+        consulta = consulta.where(Ruta.id_ciudad_origen == id_origen)
+    if id_destino is not None:
+        consulta = consulta.where(Ruta.id_ciudad_destino == id_destino)
+    if hasta is not None:
+        consulta = consulta.where(Viaje.fecha_hora_salida < a_utc(hasta))
     return list(db.scalars(consulta))
 
 

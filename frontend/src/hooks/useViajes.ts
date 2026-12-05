@@ -17,33 +17,24 @@ export function useCiudades() {
 }
 
 export function useBuscarViajes(params: UseBuscarViajesParams) {
-  const hasSearchParams = Boolean(
-    params.idOrigen && params.idDestino && params.fecha,
-  );
-  const isMockDev =
-    import.meta.env.DEV && import.meta.env.VITE_USE_MOCK === 'true';
+  const fecha = params.fecha?.trim() ?? '';
+  const listo = Boolean(params.idOrigen && params.idDestino && fecha);
 
   return useQuery({
     queryKey: [
       'viajes',
       'buscar',
-      hasSearchParams
-        ? {
-            idOrigen: params.idOrigen,
-            idDestino: params.idDestino,
-            fecha: params.fecha,
-          }
-        : 'demo',
+      params.idOrigen ?? null,
+      params.idDestino ?? null,
+      fecha || null,
     ],
-    enabled: hasSearchParams || isMockDev,
+    enabled: listo,
     queryFn: () =>
-      hasSearchParams
-        ? viajesApi.buscar({
-            idOrigen: params.idOrigen!,
-            idDestino: params.idDestino!,
-            fecha: params.fecha!,
-          })
-        : viajesApi.buscarDemoCatalogo(),
+      viajesApi.buscar({
+        idOrigen: params.idOrigen!,
+        idDestino: params.idDestino!,
+        fecha,
+      }),
   });
 }
 

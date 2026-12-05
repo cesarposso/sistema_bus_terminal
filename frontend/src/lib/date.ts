@@ -7,6 +7,19 @@ export function getLocalDateIso(offsetDays = 0): string {
   return `${year}-${month}-${day}`;
 }
 
+export function computeDurationMinutes(
+  startIso: string,
+  endIso?: string | null,
+): number | undefined {
+  if (!endIso) return undefined;
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+    return undefined;
+  }
+  return Math.round((end - start) / 60_000);
+}
+
 export function formatDuration(minutes?: number): string {
   if (!minutes || minutes <= 0) return '—';
   const hours = Math.floor(minutes / 60);

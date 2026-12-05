@@ -311,12 +311,21 @@ def listar_viajes(db: Session, estado: EstadoViaje | None = None, id_ruta: int |
     return repo.listar_viajes(db, estado, id_ruta)
 
 
-def buscar_viajes_disponibles(db: Session, id_origen: int, id_destino: int, fecha: date) -> list[Viaje]:
-    """Lo que ve el cliente al buscar: viajes PROGRAMADOS del día (hora Colombia)
-    que todavía no han salido."""
-    inicio_dia = datetime.combine(fecha, time.min, tzinfo=ZONA_COLOMBIA)
-    desde = max(a_utc(inicio_dia), ahora_utc())
-    hasta = a_utc(inicio_dia + timedelta(days=1))
+def buscar_viajes_disponibles(
+    db: Session,
+    id_origen: int | None = None,
+    id_destino: int | None = None,
+    fecha: date | None = None,
+) -> list[Viaje]:
+    """Lo que ve el cliente al buscar: viajes PROGRAMADOS con bus que todavía no han salido."""
+    ahora = ahora_utc()
+    if fecha is not None:
+        inicio_dia = datetime.combine(fecha, time.min, tzinfo=ZONA_COLOMBIA)
+        desde = max(a_utc(inicio_dia), ahora)
+        hasta = a_utc(inicio_dia + timedelta(days=1))
+    else:
+        desde = ahora
+        hasta = None
     return repo.buscar_viajes(db, id_origen, id_destino, desde, hasta)
 
 

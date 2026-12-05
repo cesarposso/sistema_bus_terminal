@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -37,6 +37,7 @@ from app.enums import (  # noqa: E402
 )
 from app.models.identidad import Usuario  # noqa: E402
 from app.models.operacion import Bus, Ciudad, Conductor, Ruta, Viaje  # noqa: E402
+from app.services.operacion import ZONA_COLOMBIA  # noqa: E402
 
 CIUDADES_BASE: tuple[tuple[str, str], ...] = (
     ("Bogotá", "Cundinamarca"),
@@ -73,9 +74,16 @@ CONDUCTORES_BASE: tuple[tuple[str, str, str, str, str, CategoriaLicencia], ...] 
     ("1010000003", "Julian Felipe", "Vargas Castro", "3101000003", "LIC-10100003", CategoriaLicencia.C3),
 )
 
-# Horas desde ahora para que no se solapen viajes asignados al mismo bus/conductor:
-# idx % 3 == 0 -> bus 0 (+4h, +24h), == 1 -> bus 1 (+6h, +28h), == 2 -> bus 2 (+8h, +32h).
-HORAS_SALIDA_DESDE_AHORA: tuple[int, ...] = (4, 6, 8, 24, 28, 32)
+# Programacion (dias desde hoy en Colombia, hora local, indice bus/conductor):
+# Mismo bus/conductor 2 solo se repite el dia +1 cuando ya termino el trayecto de 10:00 (~12:15).
+PROGRAMACION_VIAJES: tuple[tuple[int, int, int], ...] = (
+    (1, 8, 0),
+    (1, 9, 1),
+    (1, 10, 2),
+    (1, 15, 2),
+    (2, 8, 0),
+    (2, 10, 1),
+)
 
 
 def _clave_seed(nombre_env: str, valor_demo: str) -> str:
@@ -246,22 +254,27 @@ def poblar_base(db: Session) -> dict[str, int]:
             creados["conductores"] += 1
         conductores.append(conductor)
 
-    ahora = a_utc(ahora_utc()).replace(minute=0, second=0, microsecond=0)
+    hoy_col = ahora_utc().astimezone(ZONA_COLOMBIA).date()
+    manana_inicio_utc = a_utc(
+        datetime.combine(hoy_col + timedelta(days=1), time(0, 0), tzinfo=ZONA_COLOMBIA)
+    )
     for idx, ruta in enumerate(rutas):
         viaje_existente = db.scalars(
             select(Viaje).where(
                 Viaje.id_ruta == ruta.id_ruta,
                 Viaje.estado == EstadoViaje.PROGRAMADO,
                 Viaje.id_bus.is_not(None),
-                Viaje.fecha_hora_salida > ahora,
+                Viaje.fecha_hora_salida >= manana_inicio_utc,
             )
         ).first()
         if viaje_existente is not None:
             continue
 
-        bus = buses[idx % len(buses)]
-        conductor = conductores[idx % len(conductores)]
-        salida = ahora + timedelta(hours=HORAS_SALIDA_DESDE_AHORA[idx])
+        dias_offset, hora_col, idx_unidad = PROGRAMACION_VIAJES[idx]
+        bus = buses[idx_unidad % len(buses)]
+        conductor = conductores[idx_unidad % len(conductores)]
+        fecha_col = hoy_col + timedelta(days=dias_offset)
+        salida = a_utc(datetime.combine(fecha_col, time(hora_col, 0), tzinfo=ZONA_COLOMBIA))
         viaje = Viaje(
             id_ruta=ruta.id_ruta,
             ruta=ruta,

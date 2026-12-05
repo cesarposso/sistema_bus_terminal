@@ -384,7 +384,7 @@ export interface paths {
         };
         /**
          * Buscar Viajes
-         * @description Búsqueda del cliente: viajes que se pueden comprar ese día.
+         * @description Búsqueda del cliente: viajes PROGRAMADOS con bus aún por salir (filtros opcionales).
          */
         get: operations["buscar_viajes_api_v1_operacion_viajes_buscar_get"];
         put?: never;
@@ -2351,11 +2351,11 @@ export interface operations {
     };
     buscar_viajes_api_v1_operacion_viajes_buscar_get: {
         parameters: {
-            query: {
-                idOrigen: number;
-                idDestino: number;
+            query?: {
+                idOrigen?: number | null;
+                idDestino?: number | null;
                 /** @description Día del viaje en hora de Colombia, ej. 2026-12-01 */
-                fecha: string;
+                fecha?: string | null;
             };
             header?: never;
             path?: never;

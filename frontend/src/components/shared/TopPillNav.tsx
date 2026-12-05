@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Crown, Package, Ticket } from 'lucide-react';
+import { ChevronDown, Crown, LogOut, Package, Ticket } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { refract } from '@/lib/liquidGlass';
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/store/auth.store';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const TOP_PILL_REFRACT_OPTIONS = { strength: 48, bezel: 16, dispersion: 0.12 } as const;
@@ -37,6 +38,9 @@ interface TopPillNavProps {
 export function TopPillNav({ visible }: TopPillNavProps) {
   const shouldReduceMotion = useReducedMotion();
   const location = useLocation();
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
   const routeKey = `${location.pathname}${location.search}${location.hash}`;
   const [openRouteKey, setOpenRouteKey] = useState<string | null>(null);
   const servicesOpen = openRouteKey === routeKey;
@@ -189,41 +193,70 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                 </AnimatePresence>
               </div>
 
-              <NavLink
-                to="/confirmacion"
-                className={({ isActive }) =>
-                  cn(
-                    'hidden rounded-full px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex',
-                    isActive
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
-                  )
-                }
-              >
-                Mis Tiquetes
-              </NavLink>
+              {user && (
+                <NavLink
+                  to="/confirmacion"
+                  className={({ isActive }) =>
+                    cn(
+                      'hidden rounded-full px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex',
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                    )
+                  }
+                >
+                  Mis Tiquetes
+                </NavLink>
+              )}
 
-              <NavLink
-                to="/panel"
-                className={({ isActive }) =>
-                  cn(
-                    'rounded-full px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
-                    isActive
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
-                  )
-                }
-              >
-                Panel
-              </NavLink>
+              {user?.rol === 'ADMINISTRADOR' && (
+                <NavLink
+                  to="/panel"
+                  className={({ isActive }) =>
+                    cn(
+                      'rounded-full px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                    )
+                  }
+                >
+                  Panel
+                </NavLink>
+              )}
             </div>
 
-            <Link
-              to="/login"
-              className="rounded-full border border-secondary/35 bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97]"
-            >
-              Acceder
-            </Link>
+            {user ? (
+              <div className="flex items-center gap-1">
+                <Link
+                  to={user.rol === 'ADMINISTRADOR' ? '/panel' : '/confirmacion'}
+                  className="max-w-[110px] truncate rounded-full border border-secondary/35 bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97]"
+                  title={`${user.nombres} ${user.apellidos}`}
+                >
+                  {user.nombres.trim().split(/\s+/)[0] || user.nombres}
+                </Link>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    navigate('/');
+                  }}
+                  aria-label="Cerrar sesión"
+                  title="Cerrar sesión"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-foreground/85 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.97]"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Salir</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/login"
+                className="rounded-full border border-secondary/35 bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97]"
+              >
+                Acceder
+              </Link>
+            )}
           </nav>
         </motion.header>
       )}

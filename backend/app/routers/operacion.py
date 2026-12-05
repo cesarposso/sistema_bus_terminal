@@ -188,12 +188,15 @@ def listar_viajes(
 # leer "buscar" como si fuera un id.
 @router.get("/viajes/buscar", response_model=list[ViajePublico])
 def buscar_viajes(
-    id_origen: int = Query(alias="idOrigen", gt=0),
-    id_destino: int = Query(alias="idDestino", gt=0),
-    fecha: date = Query(description="Día del viaje en hora de Colombia, ej. 2026-12-01"),
+    id_origen: int | None = Query(default=None, alias="idOrigen", gt=0),
+    id_destino: int | None = Query(default=None, alias="idDestino", gt=0),
+    fecha: date | None = Query(
+        default=None,
+        description="Día del viaje en hora de Colombia, ej. 2026-12-01",
+    ),
     db: Session = Depends(get_db),
 ):
-    """Búsqueda del cliente: viajes que se pueden comprar ese día."""
+    """Búsqueda del cliente: viajes PROGRAMADOS con bus aún por salir (filtros opcionales)."""
     return servicio.buscar_viajes_disponibles(db, id_origen, id_destino, fecha)
 
 

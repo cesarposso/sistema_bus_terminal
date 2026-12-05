@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   Gauge,
   Home,
@@ -22,6 +22,7 @@ import { matchPath, NavLink, useLocation } from 'react-router-dom';
 import { useThemeTransition } from '@/hooks/useThemeTransition';
 import { refract, type RefractHandle } from '@/lib/liquidGlass';
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/store/auth.store';
 
 export interface DockNavItem {
   to: string;
@@ -30,12 +31,22 @@ export interface DockNavItem {
   end?: boolean;
 }
 
-const DEFAULT_DOCK_LINKS: readonly DockNavItem[] = [
+const PUBLIC_DOCK_LINKS: readonly DockNavItem[] = [
   { to: '/', label: 'Inicio', icon: Home, end: true },
   { to: '/buscar', label: 'Buscar rutas', icon: Search, end: false },
-  { to: '/confirmacion', label: 'Mis tiquetes', icon: Ticket, end: false },
-  { to: '/panel', label: 'Panel operativo', icon: Gauge, end: false },
 ];
+const TICKETS_DOCK_LINK: DockNavItem = {
+  to: '/confirmacion',
+  label: 'Mis tiquetes',
+  icon: Ticket,
+  end: false,
+};
+const PANEL_DOCK_LINK: DockNavItem = {
+  to: '/panel',
+  label: 'Panel operativo',
+  icon: Gauge,
+  end: false,
+};
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
@@ -136,12 +147,24 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const { theme, toggleWithRadialTransition } = useThemeTransition();
   const location = useLocation();
+  const user = useAuthStore((s) => s.user);
+
+  const roleDockLinks = useMemo(() => {
+    const links: DockNavItem[] = [...PUBLIC_DOCK_LINKS];
+    if (user) {
+      links.push(TICKETS_DOCK_LINK);
+    }
+    if (user?.rol === 'ADMINISTRADOR') {
+      links.push(PANEL_DOCK_LINK);
+    }
+    return links;
+  }, [user]);
 
   const navItems =
     items ??
     (extraItems && extraItems.length > 0
-      ? [...DEFAULT_DOCK_LINKS, ...extraItems]
-      : DEFAULT_DOCK_LINKS);
+      ? [...roleDockLinks, ...extraItems]
+      : roleDockLinks);
 
   const activeIndex = navItems.findIndex((item) =>
     Boolean(matchPath({ path: item.to, end: Boolean(item.end) }, location.pathname)),

@@ -3,9 +3,24 @@ from pathlib import Path
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
-DEFAULT_SQLITE_URL = "sqlite:///./dev.db"
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+ENV_PATH = BACKEND_DIR / ".env"
+DEFAULT_SQLITE_URL = f"sqlite:///{(BACKEND_DIR / 'dev.db').as_posix()}"
 DEFAULT_CORS_ORIGINS = "http://localhost:5173"
+
+
+def _resolver_url_sqlite(url: str) -> str:
+    prefijo = "sqlite:///"
+    if not url.startswith(prefijo):
+        return url
+    ruta = url[len(prefijo) :]
+    if not ruta or ruta == ":memory:" or ruta.startswith("file:"):
+        return url
+    if ruta.startswith("/") or (len(ruta) >= 2 and ruta[1] == ":"):
+        return url
+    # Mantener rutas relativas ancladas a backend/ sin depender del cwd de ejecucion
+    ruta_limpia = ruta[2:] if ruta.startswith("./") else ruta
+    return f"{prefijo}{(BACKEND_DIR / ruta_limpia).resolve().as_posix()}"
 # HS256 se puede romper "offline" si la clave es corta: quien consiga un token
 # prueba claves en su computador hasta que la firma coincida. 32 bytes
 # aleatorios (secrets.token_urlsafe(32) da 43 caracteres) lo hacen inviable.
@@ -55,7 +70,7 @@ class Settings(BaseSettings):
     def default_database_url_when_empty(cls, value: str | None) -> str:
         if not value or not str(value).strip():
             return DEFAULT_SQLITE_URL
-        return str(value).strip()
+        return _resolver_url_sqlite(str(value).strip())
 
     @model_validator(mode="after")
     def validar_secret_key_y_cors(self) -> "Settings":

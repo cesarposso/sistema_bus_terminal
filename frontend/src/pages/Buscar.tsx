@@ -22,7 +22,12 @@ import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { useOnboardingStore } from '@/features/onboarding/onboarding.store';
 import { useBuscarViajes, useCiudades } from '@/hooks/useViajes';
-import { formatDuration, formatTimeShort, getLocalDateIso } from '@/lib/date';
+import {
+  computeDurationMinutes,
+  formatDuration,
+  formatTimeShort,
+  getLocalDateIso,
+} from '@/lib/date';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
@@ -98,6 +103,14 @@ function toBogotaDateIso(isoDate: string): string {
   return parsed.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 }
 
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 interface ViajeCardProps {
   viaje: Viaje;
   index: number;
@@ -121,8 +134,15 @@ function ViajeCard({
     margin: '30px 0px 30px 0px',
   });
 
-  const cupos = viaje.cuposDisponibles ?? 10;
-  const cupoCritico = cupos <= 4;
+  const tieneCupos = viaje.cuposDisponibles !== undefined;
+  const cupos = viaje.cuposDisponibles ?? 0;
+  const cupoCritico = tieneCupos && cupos <= 4;
+  const duracionMin =
+    viaje.duracionMin ??
+    computeDurationMinutes(
+      viaje.fechaHoraSalida,
+      viaje.fechaHoraLlegadaEstimada,
+    );
   const totalEstimado = viaje.precio * pasajeros;
   const seatsUrl = `/asientos?viaje=${viaje.idViaje}&pasajeros=${pasajeros}`;
   const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
@@ -164,10 +184,14 @@ function ViajeCard({
                   'tabular-nums rounded-full px-2.5 py-0.5 text-xs font-medium',
                   cupoCritico
                     ? 'bg-destructive/15 text-destructive'
-                    : 'bg-muted text-foreground/85',
+                    : tieneCupos
+                      ? 'bg-muted text-foreground/85'
+                      : 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
                 )}
               >
-                {cupos} {cupos === 1 ? 'silla libre' : 'sillas libres'}
+                {tieneCupos
+                  ? `${cupos} ${cupos === 1 ? 'silla libre' : 'sillas libres'}`
+                  : 'Disponible'}
               </span>
             </div>
 
@@ -193,7 +217,7 @@ function ViajeCard({
             <div className="flex flex-1 flex-col items-center gap-1 text-xs text-muted-foreground">
               <span className="tabular-nums inline-flex items-center gap-1">
                 <Clock className="h-3 w-3" aria-hidden="true" />
-                {formatDuration(viaje.duracionMin)}
+                {formatDuration(duracionMin)}
               </span>
               <span className="h-px w-full bg-border" />
             </div>
@@ -202,7 +226,7 @@ function ViajeCard({
               <p className="tabular-nums text-xl font-semibold">
                 {viaje.fechaHoraLlegadaEstimada
                   ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
-                  : getArrivalTimeShort(viaje.fechaHoraSalida, viaje.duracionMin)}
+                  : getArrivalTimeShort(viaje.fechaHoraSalida, duracionMin)}
               </p>
               <p className="text-xs text-muted-foreground">{viaje.destino}</p>
             </div>
@@ -351,9 +375,19 @@ export function Buscar() {
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
 
-  const initialOrigen = searchParams.get('origen') ?? '';
-  const initialDestino = searchParams.get('destino') ?? '';
-  const initialFecha = searchParams.get('fecha') ?? '';
+  const hasSearchQuery =
+    searchParams.has('origen') ||
+    searchParams.has('destino') ||
+    searchParams.has('fecha');
+  const initialOrigen = hasSearchQuery
+    ? (searchParams.get('origen') ?? '')
+    : 'Bogotá';
+  const initialDestino = hasSearchQuery
+    ? (searchParams.get('destino') ?? '')
+    : 'Medellín';
+  const initialFecha = hasSearchQuery
+    ? (searchParams.get('fecha') ?? '')
+    : mananaIso;
   const initialPasajeros = Math.min(
     6,
     Math.max(1, Number(searchParams.get('pasajeros')) || 1),
@@ -374,23 +408,25 @@ export function Buscar() {
   const [orden, setOrden] = useState<OrdenViaje>('salida-asc');
 
   const idOrigen = useMemo(() => {
-    const q = origen.trim().toLowerCase();
+    const q = normalizeText(origen);
     return q
-      ? ciudades.find((c) => c.nombre.toLowerCase() === q)?.idCiudad
+      ? ciudades.find((c) => normalizeText(c.nombre) === q)?.idCiudad
       : undefined;
   }, [ciudades, origen]);
 
   const idDestino = useMemo(() => {
-    const q = destino.trim().toLowerCase();
+    const q = normalizeText(destino);
     return q
-      ? ciudades.find((c) => c.nombre.toLowerCase() === q)?.idCiudad
+      ? ciudades.find((c) => normalizeText(c.nombre) === q)?.idCiudad
       : undefined;
   }, [ciudades, destino]);
+
+  const searchReady = Boolean(idOrigen && idDestino && fecha.trim());
 
   const { data: viajes = [], isLoading, isError } = useBuscarViajes({
     idOrigen,
     idDestino,
-    fecha: fecha || undefined,
+    fecha: fecha.trim() || undefined,
   });
 
   const syncQuery = (next: {
@@ -437,15 +473,30 @@ export function Buscar() {
     setSearchParams(new URLSearchParams(), { replace: true });
   };
 
+  const handleLoadDefaultRoute = () => {
+    setOrigen('Bogotá');
+    setDestino('Medellín');
+    setFecha(mananaIso);
+    setFranja('todos');
+    setClase('Todas');
+    setOrden('salida-asc');
+    syncQuery({
+      origen: 'Bogotá',
+      destino: 'Medellín',
+      fecha: mananaIso,
+      clase: 'Todas',
+    });
+  };
+
   const viajesFiltrados = useMemo<Viaje[]>(() => {
-    const qOrigen = origen.trim().toLowerCase();
-    const qDestino = destino.trim().toLowerCase();
+    const qOrigen = normalizeText(origen);
+    const qDestino = normalizeText(destino);
 
     const filtered = viajes.filter((viaje) => {
-      if (qOrigen && !viaje.origen.toLowerCase().includes(qOrigen)) {
+      if (qOrigen && !normalizeText(viaje.origen).includes(qOrigen)) {
         return false;
       }
-      if (qDestino && !viaje.destino.toLowerCase().includes(qDestino)) {
+      if (qDestino && !normalizeText(viaje.destino).includes(qDestino)) {
         return false;
       }
       if (fecha && toBogotaDateIso(viaje.fechaHoraSalida) !== fecha) {
@@ -923,7 +974,27 @@ export function Buscar() {
         )}
       </motion.div>
 
-      {isLoading && (
+      {!searchReady && (
+        <BentoCard
+          data-tour="buscar-resultados"
+          className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center"
+        >
+          <div className="space-y-1">
+            <h2 className="font-display text-lg font-semibold">
+              Completa origen, destino y fecha
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Selecciona una ciudad de origen, un destino y la fecha de viaje
+              para consultar salidas disponibles.
+            </p>
+          </div>
+          <Button variant="outline" onClick={handleLoadDefaultRoute}>
+            Ver Bogotá -&gt; Medellín (mañana)
+          </Button>
+        </BentoCard>
+      )}
+
+      {searchReady && isLoading && (
         <BentoCard
           data-tour="buscar-resultados"
           className="p-8 text-sm text-muted-foreground"
@@ -932,7 +1003,7 @@ export function Buscar() {
         </BentoCard>
       )}
 
-      {isError && (
+      {searchReady && isError && (
         <BentoCard
           data-tour="buscar-resultados"
           className="border-destructive/40 p-8 text-sm text-destructive"
@@ -941,7 +1012,7 @@ export function Buscar() {
         </BentoCard>
       )}
 
-      {!isLoading && !isError && viajesFiltrados.length === 0 && (
+      {searchReady && !isLoading && !isError && viajesFiltrados.length === 0 && (
         <BentoCard
           data-tour="buscar-resultados"
           className="flex flex-col items-start justify-between gap-4 p-8 sm:flex-row sm:items-center"
@@ -952,16 +1023,16 @@ export function Buscar() {
             </h2>
             <p className="text-sm text-muted-foreground">
               Prueba otra fecha, cambia la franja horaria o limpia los filtros
-              para ver todas las rutas disponibles.
+              para ajustar tu búsqueda.
             </p>
           </div>
-          <Button variant="outline" onClick={handleClearFilters}>
-            Mostrar todas las rutas
+          <Button variant="outline" onClick={handleLoadDefaultRoute}>
+            Ver Bogotá -&gt; Medellín (mañana)
           </Button>
         </BentoCard>
       )}
 
-      {!isLoading && !isError && viajesFiltrados.length > 0 && (
+      {searchReady && !isLoading && !isError && viajesFiltrados.length > 0 && (
         <ul
           data-tour="buscar-resultados"
           className="space-y-4 overflow-x-clip"

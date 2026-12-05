@@ -1,7 +1,9 @@
 import { lazy, type ComponentType } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 
+import { RouteErrorBoundary } from '@/components/shared/AppErrorBoundary';
 import { Layout } from '@/components/shared/Layout';
+import { ProtectedRoute } from '@/components/shared/ProtectedRoute';
 import { Home } from '@/pages/Home';
 
 function lazyNamed<T extends Record<string, ComponentType>>(
@@ -28,6 +30,7 @@ const RestablecerPage = lazyNamed(
   'Restablecer',
 );
 const PanelPage = lazyNamed(() => import('@/pages/Panel'), 'Panel');
+const NotFoundPage = lazyNamed(() => import('@/pages/NotFound'), 'NotFound');
 const ThemeTesterPage = lazyNamed(
   () => import('@/pages/ThemeTester'),
   'ThemeTester',
@@ -37,17 +40,29 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <Layout />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       { index: true, element: <Home /> },
       { path: 'buscar', element: <BuscarPage /> },
       { path: 'asientos', element: <AsientosPage /> },
-      { path: 'compra', element: <CompraPage /> },
-      { path: 'pago', element: <PagoPage /> },
-      { path: 'confirmacion', element: <ConfirmacionPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'restablecer', element: <RestablecerPage /> },
-      { path: 'panel', element: <PanelPage /> },
-      { path: 'theme-test', element: <ThemeTesterPage /> },
+      {
+        element: <ProtectedRoute allowedRoles={['CLIENTE', 'ADMINISTRADOR']} />,
+        children: [
+          { path: 'compra', element: <CompraPage /> },
+          { path: 'pago', element: <PagoPage /> },
+          { path: 'confirmacion', element: <ConfirmacionPage /> },
+        ],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['ADMINISTRADOR']} />,
+        children: [{ path: 'panel', element: <PanelPage /> }],
+      },
+      ...(import.meta.env.DEV
+        ? [{ path: 'theme-test', element: <ThemeTesterPage /> }]
+        : []),
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);
