@@ -5,15 +5,14 @@ Regla de la Unidad de Trabajo: el repositorio NUNCA hace ``commit()``. Solo
 Quien confirma o deshace es el servicio (ver docs/TRANSACCIONES.md).
 """
 
+from datetime import datetime
+
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.identidad import TokenRecuperacion, Usuario
+from app.repositories.comun import guardar  # noqa: F401 - la usan los servicios
 
-
-def guardar(db: Session, entidad: Usuario | TokenRecuperacion) -> None:
-    db.add(entidad)
-    db.flush()  # asigna el id sin cerrar la transacción
 
 
 # ------------------------------------------------------------------ usuarios
@@ -29,8 +28,9 @@ def buscar_usuario_por_documento(db: Session, numero_documento: str) -> Usuario 
     return db.scalar(select(Usuario).where(Usuario.numero_documento == numero_documento))
 
 
-def listar_usuarios(db: Session) -> list[Usuario]:
-    return list(db.scalars(select(Usuario).order_by(Usuario.id_usuario)))
+def listar_usuarios(db: Session, limite: int = 100, desde: int = 0) -> list[Usuario]:
+    consulta = select(Usuario).order_by(Usuario.id_usuario).limit(limite).offset(desde)
+    return list(db.scalars(consulta))
 
 
 # ------------------------------------------------- tokens de recuperación
@@ -63,3 +63,12 @@ def invalidar_tokens_pendientes(db: Session, id_usuario: int) -> None:
         .where(TokenRecuperacion.id_usuario == id_usuario, TokenRecuperacion.usado.is_(False))
         .values(usado=True)
     )
+
+
+
+def hay_token_que_vence_despues(db: Session, id_usuario: int, momento: datetime) -> bool:
+    """¿El usuario tiene un enlace de recuperación que vence después de ``momento``?"""
+    consulta = select(TokenRecuperacion.id_token).where(
+        TokenRecuperacion.id_usuario == id_usuario, TokenRecuperacion.fecha_expiracion > momento
+    )
+    return db.scalars(consulta.limit(1)).first() is not None

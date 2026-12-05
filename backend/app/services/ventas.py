@@ -25,8 +25,15 @@ Reglas de seguridad:
   pasajeros (cambiaría el total que ya se está cobrando).
 - Un cliente no puede tener más de ``MAX_COMPRAS_PENDIENTES`` compras sin
   pagar: así nadie aparta todo el bus con muchas reservas.
-- Autocompletar un pasajero por documento solo funciona con pasajeros que
-  ya viajaron en compras del mismo cliente (no se filtran datos de terceros).
+- Cada cliente tiene su propia libreta de pasajeros: nadie se "adueña" de
+  una cédula ajena ni puede averiguar a quién pertenece un documento.
+- Solo se reserva, modifica o paga una compra de un viaje que sigue a la venta.
+
+Concurrencia: orden de bloqueo viaje -> compras -> sillas (ver
+repositories/ventas.py). Las consultas expiran compras con ``SKIP LOCKED``:
+si otra petición está trabajando con esa compra, la consulta no espera ni falla.
+
+Los puertos que usan Pagos y Operación están en ``services/ventas_puertos.py``.
 
 Transacciones (docs/TRANSACCIONES.md): la cancelación se confirma PRIMERO y
 después se pide el reembolso a Pagos (que habla con la pasarela por fuera de
@@ -35,31 +42,25 @@ administrador lo puede volver a pedir.
 """
 
 import logging
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.database import confirmar
 from app.core.exceptions import NoEncontradoError, ReglaNegocioError
 from app.core.security import UsuarioAutenticado
 from app.core.tiempo import ahora_utc
-from app.enums import EstadoCompra, EstadoSilla, EstadoViaje, TipoDocumento
-from app.externos.notificaciones import ServicioNotificaciones, get_notificaciones
-from app.externos.pasarela_pago import PasarelaPago, get_pasarela
-from app.models.operacion import Silla
-from app.models.pagos import Reembolso
+from app.enums import EstadoSilla, EstadoViaje, TipoDocumento
+from app.externos.pasarela_pago import PasarelaPago
 from app.models.ventas import Cancelacion, Compra, Pasajero, SillaViaje, Tiquete
-from app.repositories import pagos as repo_pagos
 from app.repositories import ventas as repo
 from app.schemas.ventas import CompraCrear, DatosPasajero, PasajerosAsignar
-from app.services import identidad as servicio_identidad
 from app.services import operacion as servicio_operacion
 from app.services import pagos as servicio_pagos
-from app.services.pagos import CompraPorPagar
 
 logger = logging.getLogger(__name__)
 
@@ -67,10 +68,17 @@ MAX_COMPRAS_PENDIENTES = 2
 
 
 # ============================================================ mapa de sillas
-def mapa_de_sillas(db: Session, id_viaje: int) -> list[dict]:
-    """RF-14: sillas del bus con su estado en este viaje (solo lectura)."""
+def mapa_de_sillas(db: Session, id_viaje: int, usuario: UsuarioAutenticado | None = None) -> list[dict]:
+    """RF-14: sillas del bus con su estado en este viaje (solo lectura).
+
+    Igual que el detalle del viaje: los CANCELADOS, FINALIZADOS o de rutas
+    inactivas solo los ve el administrador (al resto: 404).
+    """
     ahora = ahora_utc()
     viaje = servicio_operacion.obtener_viaje(db, id_viaje)
+    es_admin = usuario is not None and usuario.es_administrador()
+    if not es_admin and not servicio_operacion.viaje_visible_al_publico(viaje):
+        raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
     sillas_bus = servicio_operacion.obtener_sillas_de_viaje(db, id_viaje)  # 409 si no tiene bus
     a_la_venta = servicio_operacion.viaje_se_puede_vender(viaje, ahora)
     estados = {s.id_silla: s.estado_visible(ahora) for s in repo.listar_sillas_de_viaje(db, id_viaje)}
@@ -90,89 +98,92 @@ def mapa_de_sillas(db: Session, id_viaje: int) -> list[dict]:
 
 # ================================================================== compras
 def reservar_sillas(db: Session, datos: CompraCrear, usuario: UsuarioAutenticado) -> Compra:
-    """RF-15: crea la compra PENDIENTE_PAGO con las sillas reservadas 10 minutos."""
+    """RF-15: crea la compra PENDIENTE_PAGO con las sillas reservadas 10 minutos.
+
+    Orden (ver repositories/ventas.py): candado del usuario -> viaje (compartido)
+    -> compras que tienen esas sillas -> sillas.
+    """
     ahora = ahora_utc()
-    viaje = servicio_operacion.obtener_viaje(db, datos.id_viaje)
+    repo.bloquear_reservas_de_usuario(db, usuario.id_usuario)  # A2: el límite no se salta en paralelo
+    viaje = servicio_operacion.obtener_viaje_para_vender(db, datos.id_viaje)
     if not servicio_operacion.viaje_se_puede_vender(viaje, ahora):
         raise ReglaNegocioError("Este viaje no está a la venta (ya salió, se canceló o no tiene bus)")
+    _limitar_compras_pendientes(db, usuario.id_usuario, ahora)
     id_viaje, precio = viaje.id_viaje, Decimal(viaje.precio)
     sillas_bus = {s.id_silla: s for s in servicio_operacion.obtener_sillas_de_viaje(db, id_viaje)}
     ajenas = [i for i in datos.ids_silla if i not in sillas_bus]
     if ajenas:
         raise NoEncontradoError(f"La silla {ajenas[0]} no es de este viaje")
-
     _crear_sillas_del_viaje(db, id_viaje, sillas_bus.values())
-    _limitar_compras_pendientes(db, usuario.id_usuario, ahora)
+
+    anteriores = repo.bloquear_compras(db, repo.compras_que_retienen_sillas(db, id_viaje, datos.ids_silla))
+    sillas = repo.bloquear_sillas(db, id_viaje, datos.ids_silla)
+    if len(sillas) != len(datos.ids_silla):
+        raise ReglaNegocioError("Alguna de las sillas no se pudo reservar. Actualiza el mapa e inténtalo de nuevo")
+    expirar_vencidas(db, anteriores, ahora)
 
     compra = Compra.iniciar(usuario.id_usuario, ahora)
     db.add(compra)
-    for silla in sorted(repo.bloquear_sillas(db, id_viaje, datos.ids_silla), key=lambda s: s.numero_silla):
-        if silla.reserva_vencida(ahora):
-            _expirar_si_corresponde(db, silla.compra, ahora)
+    for silla in sorted(sillas, key=lambda s: s.numero_silla):
         if silla.estado != EstadoSilla.DISPONIBLE:
             raise ReglaNegocioError(f"La silla {silla.numero_silla} ya no está disponible")
         compra.reservar_silla(silla, precio, ahora)
     repo.guardar(db, compra)
     confirmar(db)
-    db.refresh(compra)
-    return compra
+    return repo.obtener_compra(db, compra.id_compra)
 
 
 def obtener_compra(db: Session, id_compra: int, usuario: UsuarioAutenticado) -> Compra:
     compra = repo.obtener_compra(db, id_compra)
     if compra is None or not _puede_ver(compra, usuario):
         raise NoEncontradoError(f"Compra {id_compra} no encontrada")
-    if _expirar_si_corresponde(db, compra, ahora_utc()):
-        confirmar(db)
+    _expirar_al_consultar(db, [compra])
     _anotar_reembolsos(db, [compra])
     return compra
 
 
-def mis_compras(db: Session, usuario: UsuarioAutenticado) -> list[Compra]:
-    """RF-23: compras del cliente con sus tiquetes y reembolsos."""
-    ahora = ahora_utc()
-    compras = repo.listar_compras_de_usuario(db, usuario.id_usuario)
-    if any([_expirar_si_corresponde(db, c, ahora) for c in compras]):
-        confirmar(db)
+def mis_compras(db: Session, usuario: UsuarioAutenticado, limite: int = 50, desde: int = 0) -> list[Compra]:
+    """RF-23: compras del cliente con sus tiquetes y reembolsos (de a ``limite``)."""
+    compras = repo.listar_compras_de_usuario(db, usuario.id_usuario, limite, desde)
+    _expirar_al_consultar(db, compras)
     _anotar_reembolsos(db, compras)
     return compras
 
 
 def asignar_pasajeros(db: Session, id_compra: int, datos: PasajerosAsignar, usuario: UsuarioAutenticado) -> Compra:
-    """RF-16: un pasajero por tiquete. Si el documento ya existe, se reutiliza."""
+    """RF-16: un pasajero por tiquete, de la libreta del comprador."""
     ahora = ahora_utc()
-    compra = _compra_propia_para_modificar(db, id_compra, usuario)
+    compra = _compra_propia_para_modificar(db, id_compra, usuario, ahora)
     tiquetes = {t.id_tiquete: t for t in compra.tiquetes_activos}
     for dato in datos.pasajeros:
         tiquete = tiquetes.get(dato.id_tiquete)
         if tiquete is None:
             raise NoEncontradoError(f"El tiquete {dato.id_tiquete} no es de esta compra")
-        pasajero = _obtener_o_crear_pasajero(db, dato)
+        pasajero = _obtener_o_crear_pasajero(db, dato, usuario.id_usuario)
         compra.asignar_pasajero(tiquete, pasajero, ahora)
     repetidos = [t.pasajero for t in compra.tiquetes_activos if t.pasajero is not None]
     if len({id(p) for p in repetidos}) != len(repetidos):
         raise ReglaNegocioError("Un mismo pasajero no puede ocupar dos sillas de la compra")
     confirmar(db)
-    db.refresh(compra)
-    return compra
+    return repo.obtener_compra(db, id_compra)
 
 
 def quitar_tiquete(db: Session, id_compra: int, id_tiquete: int, usuario: UsuarioAutenticado) -> Compra:
     """RF-16: quitar un pasajero libera su silla."""
-    compra = _compra_propia_para_modificar(db, id_compra, usuario)
+    ahora = ahora_utc()
+    compra = _compra_propia_para_modificar(db, id_compra, usuario, ahora)
     tiquete = next((t for t in compra.tiquetes_activos if t.id_tiquete == id_tiquete), None)
     if tiquete is None:
         raise NoEncontradoError(f"El tiquete {id_tiquete} no es de esta compra")
-    compra.quitar_pasajero(tiquete, ahora_utc())
+    compra.quitar_pasajero(tiquete, ahora)
     confirmar(db)
-    db.refresh(compra)
-    return compra
+    return repo.obtener_compra(db, id_compra)
 
 
 def buscar_pasajero(db: Session, tipo: TipoDocumento, numero: str, usuario: UsuarioAutenticado) -> Pasajero:
-    """Autocompletar (HU-03): solo pasajeros que ya viajaron con este cliente."""
-    pasajero = repo.obtener_pasajero_por_documento(db, tipo, numero.upper())
-    if pasajero is None or not repo.pasajero_viajo_con_usuario(db, pasajero.id_pasajero, usuario.id_usuario):
+    """Autocompletar (HU-03): solo de la libreta de este cliente."""
+    pasajero = repo.obtener_pasajero(db, usuario.id_usuario, tipo, numero.upper())
+    if pasajero is None:
         raise NoEncontradoError("Pasajero no encontrado")
     return pasajero
 
@@ -187,7 +198,7 @@ def simular_cancelacion(db: Session, id_tiquete: int, usuario: UsuarioAutenticad
         "id_tiquete": tiquete.id_tiquete,
         "puede_cancelarse": motivo is None,
         "motivo": motivo,
-        "horas_anticipacion": horas,
+        "horas_anticipacion": max(horas, Decimal("0")),
         "porcentaje_reembolso": porcentaje,
         "valor_reembolso": Cancelacion.calcular_valor_reembolso(tiquete.valor, porcentaje),
     }
@@ -197,6 +208,8 @@ def cancelar_tiquete(db: Session, pasarela: PasarelaPago, id_tiquete: int, usuar
     """RF-24 y RF-25: registra la cancelación, libera la silla y pide el reembolso."""
     ahora = ahora_utc()
     tiquete = _tiquete_propio(db, id_tiquete, usuario)
+    repo.obtener_compra_para_actualizar(db, tiquete.id_compra)  # nadie más la toca mientras tanto
+    db.refresh(tiquete)
     horas, motivo = _horas_y_motivo(db, tiquete, ahora)
     if motivo:
         raise ReglaNegocioError(motivo)
@@ -209,26 +222,25 @@ def cancelar_tiquete(db: Session, pasarela: PasarelaPago, id_tiquete: int, usuar
     #    id_tiquete (o la versión de la silla) hace fallar este commit -> 409.
     confirmar(db)
     # 2) Reembolso: Pagos abre sus propias transacciones cortas.
-    reembolso = _pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor)
-    estado_reembolso = reembolso.estado.value if reembolso else None
-    cancelacion = db.get(Cancelacion, id_cancelacion)
-    cancelacion.estado_reembolso = estado_reembolso
+    pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor)
+    cancelacion = repo.obtener_cancelacion(db, id_cancelacion)
+    _anotar_cancelaciones(db, [cancelacion])  # estado real, leído otra vez de Pagos
     return cancelacion
 
 
-def volver_a_pedir_reembolso(db: Session, pasarela: PasarelaPago, id_cancelacion: int) -> Reembolso:
+def volver_a_pedir_reembolso(db: Session, pasarela: PasarelaPago, id_cancelacion: int):
     """Solo ADMINISTRADOR: para una cancelación que se quedó SIN reembolso
     (la pasarela no estaba disponible o hubo un error). Si el reembolso existe
     pero quedó FALLIDO, se usa ``POST /pagos/reembolsos/{id}/reintentar``."""
-    cancelacion = db.get(Cancelacion, id_cancelacion)
+    cancelacion = repo.obtener_cancelacion(db, id_cancelacion)
     if cancelacion is None:
         raise NoEncontradoError(f"Cancelación {id_cancelacion} no encontrada")
-    if repo_pagos.obtener_reembolso_por_cancelacion(db, id_cancelacion):
+    if id_cancelacion in servicio_pagos.estados_de_reembolso(db, [id_cancelacion]):
         raise ReglaNegocioError("Esta cancelación ya tiene un reembolso")
     if cancelacion.valor_reembolso <= 0:
         raise ReglaNegocioError("Esta cancelación no tiene valor a reembolsar")
     id_compra, valor = cancelacion.tiquete.id_compra, Decimal(cancelacion.valor_reembolso)
-    reembolso = _pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor, silencioso=False)
+    reembolso = pedir_reembolso(db, pasarela, id_compra, id_cancelacion, valor, silencioso=False)
     if reembolso is None:
         raise ReglaNegocioError("La compra no tiene un pago aprobado para reembolsar")
     return reembolso
@@ -241,7 +253,7 @@ def ventas_de_viaje(db: Session, id_viaje: int) -> dict:
     tiquetes = repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje)
     return {
         "id_viaje": viaje.id_viaje,
-        "capacidad": len(viaje.bus.sillas) if viaje.bus is not None else 0,
+        "capacidad": servicio_operacion.capacidad_del_viaje(viaje),
         "sillas_vendidas": len(tiquetes),
         "recaudo": sum((t.valor for t in tiquetes), Decimal("0")),
         "pasajeros": [
@@ -260,144 +272,60 @@ def ventas_de_viaje(db: Session, id_viaje: int) -> dict:
     }
 
 
-# ====================================================== puerto para Pagos
-class ComprasDeVentas:
-    """Implementa ``services.pagos.ConsultaCompras``: lo que Pagos le pregunta
-    a Ventas. Se conecta en ``main.py`` con ``pagos.configurar_compras``."""
-
-    def __init__(self, notificaciones: Callable[[], ServicioNotificaciones] = get_notificaciones) -> None:
-        self._notificaciones = notificaciones
-
-    def obtener_compra(self, db: Session, id_compra: int) -> CompraPorPagar | None:
-        compra = repo.obtener_compra(db, id_compra)
-        if compra is None:
-            return None
-        return CompraPorPagar(
-            id_compra=compra.id_compra,
-            id_usuario=compra.id_usuario,
-            total=compra.calcular_total(),
-            pendiente_de_pago=compra.puede_pagarse(ahora_utc()),
-        )
-
-    def confirmar_compra(self, db: Session, id_compra: int, valor_pagado: Decimal) -> bool:
-        """RF-20/RF-21. Corre DENTRO de la transacción en la que Pagos guarda el
-        pago APROBADO: o quedan las dos cosas o ninguna. Devuelve False si la
-        compra ya no se puede confirmar (Pagos lo deja en el log para conciliar)."""
-        compra = repo.obtener_compra_para_actualizar(db, id_compra)
-        if compra is None or not compra.esta_pendiente() or not compra.tiquetes_activos:
-            return False
-        if compra.calcular_total() != Decimal(valor_pagado):
-            return False  # el total cambió después de empezar el cobro
-        if any(t.silla_viaje.compra is not compra for t in compra.tiquetes_activos):
-            return False  # alguna silla ya no es de esta compra
-        try:
-            compra.confirmar(ahora_utc())
-        except ReglaNegocioError:
-            return False
-        return True
-
-    def despues_de_confirmar(self, db: Session, id_compra: int) -> None:
-        """RF-22: correo con los tiquetes. Si falla, la compra sigue PAGADA."""
-        try:
-            compra = repo.obtener_compra(db, id_compra)
-            if compra is None or compra.estado != EstadoCompra.PAGADA:
-                return
-            correo = servicio_identidad.obtener_correo(db, compra.id_usuario)
-            if correo:
-                codigos = [t.codigo for t in compra.tiquetes_activos]
-                self._notificaciones().enviar_tiquetes(correo, compra.id_compra, codigos)
-        except Exception:
-            logger.exception("No se pudo enviar el correo de la compra %s (la compra sigue PAGADA)", id_compra)
+# ============================== funciones que también usan los puertos
+def viaje_de_compra_a_la_venta(db: Session, compra: Compra, ahora: datetime) -> bool:
+    """¿El viaje de la compra todavía se vende? (no salió, no se canceló...)."""
+    if compra.id_viaje is None:
+        return False
+    viaje = servicio_operacion.obtener_viaje(db, compra.id_viaje)
+    return servicio_operacion.viaje_se_puede_vender(viaje, ahora)
 
 
-# =================================================== puerto para Operación
-@dataclass(frozen=True)
-class _CanceladoDelViaje:
-    id_usuario: int
-    id_compra: int
-    id_cancelacion: int
-    valor: Decimal
-    codigo: str
-    por_la_empresa: bool
+def expirar_vencidas(db: Session, compras: Iterable[Compra], ahora: datetime, sin_esperar_plazo: bool = False) -> None:
+    """RN-02 "al pasar", sobre compras YA BLOQUEADAS por quien llama.
+
+    Nunca se expira una compra con un pago PENDIENTE o APROBADO: el cobro
+    puede estar en la pasarela. ``sin_esperar_plazo`` se usa cuando el viaje
+    sale: vencen todas las compras sin pago, aunque no hayan pasado 10 minutos.
+    """
+    candidatas = [c for c in compras if c.esta_pendiente() and (sin_esperar_plazo or c.se_puede_expirar(ahora))]
+    if not candidatas:
+        return
+    con_pago = servicio_pagos.compras_con_pago_activo(db, [c.id_compra for c in candidatas])
+    for compra in candidatas:
+        if compra.id_compra not in con_pago:
+            compra.expirar()
+    db.flush()
 
 
-class TiquetesDeViaje:
-    """Implementa ``services.operacion.VentasDeViaje``. Se conecta en
-    ``main.py`` con ``operacion.configurar_ventas``."""
+def pedir_reembolso(
+    db: Session,
+    pasarela: PasarelaPago,
+    id_compra: int,
+    id_cancelacion: int,
+    valor: Decimal,
+    silencioso: bool = True,
+):
+    """Pide a Pagos el reembolso de una cancelación YA confirmada.
 
-    def __init__(
-        self,
-        pasarela: Callable[[], PasarelaPago] = get_pasarela,
-        notificaciones: Callable[[], ServicioNotificaciones] = get_notificaciones,
-    ) -> None:
-        self._pasarela = pasarela
-        self._notificaciones = notificaciones
-
-    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
-        """Vendidas o con una reserva todavía vigente."""
-        ahora = ahora_utc()
-        return any(
-            t.compra.estado == EstadoCompra.PAGADA or not t.compra.se_puede_expirar(ahora)
-            for t in repo.listar_tiquetes_activos_de_viaje(db, id_viaje)
-        )
-
-    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
-        """RN-06, parte 1: dentro de la transacción de Operación, sin commit."""
-        ahora = ahora_utc()
-        horas = servicio_operacion.obtener_viaje(db, id_viaje).horas_para_salida(ahora)
-        for compra in repo.listar_compras_pendientes_de_viaje(db, id_viaje):
-            compra.cancelar_por_viaje()
-        for tiquete in repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje):
-            db.add(tiquete.cancelar_por_viaje(horas, ahora))
-        db.flush()
-
-    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
-        """RN-06, parte 2 (ya confirmado): reembolsos del 100 % y correos."""
-        cancelados = [
-            _CanceladoDelViaje(
-                id_usuario=c.tiquete.compra.id_usuario,
-                id_compra=c.tiquete.id_compra,
-                id_cancelacion=c.id_cancelacion,
-                valor=Decimal(c.valor_reembolso),
-                codigo=c.tiquete.codigo,
-                # Un cliente cancela con máximo 90 %: el 100 % solo lo pone la empresa.
-                por_la_empresa=c.porcentaje_reembolso == Decimal("100"),
-            )
-            for c in repo.listar_cancelaciones_de_viaje(db, id_viaje)
-        ]
-        sin_reembolso = [
-            c for c in cancelados
-            if c.valor > 0 and repo_pagos.obtener_reembolso_por_cancelacion(db, c.id_cancelacion) is None
-        ]
-        if sin_reembolso:
-            try:
-                pasarela = self._pasarela()
-            except Exception:
-                logger.critical(
-                    "CONCILIAR: viaje %s cancelado; no hay pasarela para reembolsar las cancelaciones %s",
-                    id_viaje, [c.id_cancelacion for c in sin_reembolso],
-                )
-            else:
-                for c in sin_reembolso:
-                    _pedir_reembolso(db, pasarela, c.id_compra, c.id_cancelacion, c.valor)
-        self._avisar_compradores(db, id_viaje, [c for c in cancelados if c.por_la_empresa])
-
-    def _avisar_compradores(self, db: Session, id_viaje: int, cancelados: list[_CanceladoDelViaje]) -> None:
-        por_usuario: dict[int, list[str]] = {}
-        for c in cancelados:
-            por_usuario.setdefault(c.id_usuario, []).append(c.codigo)
-        for id_usuario, codigos in por_usuario.items():
-            try:
-                correo = servicio_identidad.obtener_correo(db, id_usuario)
-                if correo:
-                    self._notificaciones().enviar_correo(
-                        correo,
-                        "Tu viaje fue cancelado",
-                        f"La empresa canceló el viaje #{id_viaje}. Se cancelaron tus tiquetes "
-                        f"{', '.join(codigos)} y se te devolverá el 100 % de su valor.",
-                    )
-            except Exception:
-                logger.exception("No se pudo avisar al usuario %s de la cancelación del viaje %s", id_usuario, id_viaje)
+    ``silencioso``: si algo falla se deja en el log (CONCILIAR) y se sigue,
+    porque la cancelación ya quedó registrada. El administrador lo puede
+    volver a pedir con ``volver_a_pedir_reembolso``.
+    """
+    if valor <= 0:
+        return None
+    id_pago = servicio_pagos.pago_aprobado_de_compra(db, id_compra)
+    if id_pago is None:
+        logger.critical("CONCILIAR: la cancelación %s no tiene un pago APROBADO para reembolsar", id_cancelacion)
+        return None
+    try:
+        return servicio_pagos.solicitar_reembolso(db, pasarela, id_pago, id_cancelacion, valor)
+    except Exception:
+        db.rollback()
+        if not silencioso:
+            raise
+        logger.exception("CONCILIAR: no se pudo pedir el reembolso de la cancelación %s", id_cancelacion)
+        return None
 
 
 # ========================================================= funciones privadas
@@ -405,24 +333,32 @@ def _puede_ver(compra: Compra, usuario: UsuarioAutenticado) -> bool:
     return usuario.es_administrador() or compra.id_usuario == usuario.id_usuario
 
 
-def _tiene_pago_activo(db: Session, id_compra: int) -> bool:
-    return repo_pagos.obtener_pago_activo_de_compra(db, id_compra) is not None
+def _expirar_al_consultar(db: Session, compras: list[Compra]) -> None:
+    """Expira, al consultar, las compras vencidas que nadie más está usando.
+
+    ``SKIP LOCKED``: si otra petición tiene la compra (la está pagando o
+    reservando sus sillas), la consulta no espera ni responde 409. Si aun así
+    choca con otro cambio, se deshace y se responde lo que había.
+    """
+    ahora = ahora_utc()
+    vencidas = sorted((c for c in compras if c.se_puede_expirar(ahora)), key=lambda c: c.id_compra)
+    if not vencidas:
+        return
+    bloqueadas = [b for c in vencidas if (b := repo.bloquear_compra_sin_esperar(db, c.id_compra)) is not None]
+    try:
+        expirar_vencidas(db, bloqueadas, ahora)
+        confirmar(db)
+    except StaleDataError:
+        db.rollback()
+        logger.info("Otra petición cambió las sillas mientras se expiraba; se reintentará en la próxima consulta")
 
 
-def _expirar_si_corresponde(db: Session, compra: Compra | None, ahora: datetime) -> bool:
-    """RN-02 "al pasar". No se expira si hay un pago en la pasarela o ya aprobado."""
-    if compra is None or not compra.se_puede_expirar(ahora) or _tiene_pago_activo(db, compra.id_compra):
-        return False
-    compra.expirar()
-    db.flush()
-    return True
-
-
-def _crear_sillas_del_viaje(db: Session, id_viaje: int, sillas_bus: Iterable[Silla]) -> None:
+def _crear_sillas_del_viaje(db: Session, id_viaje: int, sillas_bus: Iterable) -> None:
     """La primera vez que se vende un viaje se copian las sillas del bus.
 
-    Se confirma aparte: si otra compra las crea al mismo tiempo, el UNIQUE
-    (id_viaje, id_silla) rechaza las repetidas y simplemente se usan las suyas.
+    Va en un SAVEPOINT: si otra compra las crea al mismo tiempo, el UNIQUE
+    (id_viaje, id_silla) rechaza las repetidas, se deshace solo el savepoint y
+    se usan las de la otra compra (los bloqueos ya tomados se conservan).
     """
     existentes = {s.id_silla for s in repo.listar_sillas_de_viaje(db, id_viaje)}
     nuevas = [
@@ -433,45 +369,61 @@ def _crear_sillas_del_viaje(db: Session, id_viaje: int, sillas_bus: Iterable[Sil
     if not nuevas:
         return
     try:
-        db.add_all(nuevas)
-        confirmar(db)
+        with db.begin_nested():
+            db.add_all(nuevas)
     except IntegrityError:
-        pass  # confirmar() ya hizo rollback: las creó otra petición al mismo tiempo
+        pass  # las creó otra petición al mismo tiempo
 
 
 def _limitar_compras_pendientes(db: Session, id_usuario: int, ahora: datetime) -> None:
-    pendientes = [
-        c for c in repo.listar_compras_pendientes_de_usuario(db, id_usuario)
-        if not _expirar_si_corresponde(db, c, ahora)
-    ]
-    if len(pendientes) >= MAX_COMPRAS_PENDIENTES:
+    """Máximo ``MAX_COMPRAS_PENDIENTES`` compras sin pagar. Las vencidas sin
+    pago no cuentan (se expiran solas al pasar). Corre con el candado del usuario."""
+    pendientes = repo.listar_compras_pendientes_de_usuario(db, id_usuario)
+    con_pago = servicio_pagos.compras_con_pago_activo(db, [c.id_compra for c in pendientes])
+    vigentes = [c for c in pendientes if not c.se_puede_expirar(ahora) or c.id_compra in con_pago]
+    if len(vigentes) >= MAX_COMPRAS_PENDIENTES:
         raise ReglaNegocioError(
-            f"Ya tienes {len(pendientes)} compras sin pagar. Págalas o espera a que venzan (10 minutos)"
+            f"Ya tienes {len(vigentes)} compras sin pagar. Págalas o espera a que venzan (10 minutos)"
         )
 
 
-def _compra_propia_para_modificar(db: Session, id_compra: int, usuario: UsuarioAutenticado) -> Compra:
+def _compra_propia_para_modificar(
+    db: Session, id_compra: int, usuario: UsuarioAutenticado, ahora: datetime
+) -> Compra:
     compra = repo.obtener_compra_para_actualizar(db, id_compra)
     if compra is None or compra.id_usuario != usuario.id_usuario:
         raise NoEncontradoError(f"Compra {id_compra} no encontrada")
-    if _tiene_pago_activo(db, id_compra):
+    if servicio_pagos.compras_con_pago_activo(db, [id_compra]):
         raise ReglaNegocioError("La compra tiene un pago en proceso o aprobado: ya no se puede modificar")
+    if compra.esta_pendiente() and not viaje_de_compra_a_la_venta(db, compra, ahora):
+        raise ReglaNegocioError("El viaje de esta compra ya no está a la venta")
     return compra
 
 
-def _obtener_o_crear_pasajero(db: Session, dato: DatosPasajero) -> Pasajero:
-    pasajero = repo.obtener_pasajero_por_documento(db, dato.tipo_documento, dato.numero_documento)
+def _obtener_o_crear_pasajero(db: Session, dato: DatosPasajero, id_usuario: int) -> Pasajero:
+    """Busca el documento en la libreta del comprador; si no está, lo agrega.
+
+    Si los nombres no coinciden se corrigen (es su propia libreta), salvo que
+    ese pasajero ya tenga tiquetes PAGADOS: el nombre de un tiquete emitido no
+    se cambia por la puerta de atrás.
+    """
+    pasajero = repo.obtener_pasajero(db, id_usuario, dato.tipo_documento, dato.numero_documento)
     if pasajero is not None:
         if not pasajero.tiene_nombre(dato.nombres, dato.apellidos):
-            raise ReglaNegocioError("Ese documento ya está registrado con otros nombres. Revisa los datos")
+            if repo.pasajero_tiene_tiquetes_pagados(db, pasajero.id_pasajero):
+                raise ReglaNegocioError(
+                    "Ya tienes tiquetes pagados de ese documento con otros nombres. Revisa los datos"
+                )
+            pasajero.corregir_nombre(dato.nombres, dato.apellidos)
         return pasajero
     pasajero = Pasajero(
+        id_usuario=id_usuario,
         tipo_documento=dato.tipo_documento,
         numero_documento=dato.numero_documento,
         nombres=dato.nombres,
         apellidos=dato.apellidos,
     )
-    repo.guardar(db, pasajero)  # si otro lo creó al tiempo: IntegrityError -> 409
+    repo.guardar(db, pasajero)  # si lo creó otra petición al tiempo: IntegrityError -> 409
     return pasajero
 
 
@@ -490,40 +442,16 @@ def _horas_y_motivo(db: Session, tiquete: Tiquete, ahora: datetime) -> tuple[Dec
     return horas, tiquete.motivo_para_no_cancelar(horas)
 
 
-def _pedir_reembolso(
-    db: Session,
-    pasarela: PasarelaPago,
-    id_compra: int,
-    id_cancelacion: int,
-    valor: Decimal,
-    silencioso: bool = True,
-) -> Reembolso | None:
-    """Pide a Pagos el reembolso de una cancelación YA confirmada.
-
-    ``silencioso``: si algo falla se deja en el log (CONCILIAR) y se sigue,
-    porque la cancelación ya quedó registrada. El administrador lo puede
-    volver a pedir con ``volver_a_pedir_reembolso``.
-    """
-    if valor <= 0:
-        return None
-    pago = repo_pagos.obtener_pago_activo_de_compra(db, id_compra)
-    if pago is None or not pago.esta_aprobado():
-        logger.critical("CONCILIAR: la cancelación %s no tiene un pago APROBADO para reembolsar", id_cancelacion)
-        return None
-    try:
-        return servicio_pagos.solicitar_reembolso(db, pasarela, pago.id_pago, id_cancelacion, valor)
-    except Exception:
-        db.rollback()
-        if not silencioso:
-            raise
-        logger.exception("CONCILIAR: no se pudo pedir el reembolso de la cancelación %s", id_cancelacion)
-        return None
+def _anotar_cancelaciones(db: Session, cancelaciones: list[Cancelacion]) -> None:
+    """Pone en cada cancelación el estado de su reembolso (una sola consulta a Pagos)."""
+    estados = servicio_pagos.estados_de_reembolso(db, [c.id_cancelacion for c in cancelaciones])
+    for cancelacion in cancelaciones:
+        estado = estados.get(cancelacion.id_cancelacion)
+        cancelacion.estado_reembolso = estado.value if estado else None
 
 
 def _anotar_reembolsos(db: Session, compras: list[Compra]) -> None:
     """Para mostrar el estado del reembolso junto a cada cancelación (RF-23)."""
-    for compra in compras:
-        for tiquete in compra.tiquetes:
-            if tiquete.cancelacion is not None:
-                reembolso = repo_pagos.obtener_reembolso_por_cancelacion(db, tiquete.cancelacion.id_cancelacion)
-                tiquete.cancelacion.estado_reembolso = reembolso.estado.value if reembolso else None
+    cancelaciones = [t.cancelacion for c in compras for t in c.tiquetes if t.cancelacion is not None]
+    if cancelaciones:
+        _anotar_cancelaciones(db, cancelaciones)

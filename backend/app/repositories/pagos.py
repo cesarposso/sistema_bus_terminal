@@ -1,15 +1,12 @@
 """Acceso a datos del dominio Pagos ."""
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
-from app.enums import EstadoPago
+from app.enums import EstadoPago, EstadoReembolso
 from app.models.pagos import Pago, Reembolso
+from app.repositories.comun import guardar  # noqa: F401 - la usan los servicios
 
-
-def guardar(db: Session, entidad: Pago | Reembolso) -> None:
-    db.add(entidad)
-    db.flush()  # asigna el id sin cerrar la transacción
 
 
 def obtener_pago(db: Session, id_pago: int) -> Pago | None:
@@ -37,7 +34,8 @@ def obtener_pago_para_actualizar(db: Session, id_pago: int) -> Pago | None:
 
 def listar_pagos_de_compra(db: Session, id_compra: int, id_usuario: int | None = None) -> list[Pago]:
     """Si se da ``id_usuario``, solo devuelve los pagos de ese usuario."""
-    consulta = select(Pago).where(Pago.id_compra == id_compra)
+    # selectinload: los reembolsos de todos los pagos en UNA consulta más (no 1 por pago).
+    consulta = select(Pago).where(Pago.id_compra == id_compra).options(selectinload(Pago.reembolsos))
     if id_usuario is not None:
         consulta = consulta.where(Pago.id_usuario == id_usuario)
     return list(db.scalars(consulta.order_by(Pago.id_pago)))
@@ -59,3 +57,25 @@ def obtener_reembolso(db: Session, id_reembolso: int) -> Reembolso | None:
 def obtener_reembolso_por_cancelacion(db: Session, id_cancelacion: int) -> Reembolso | None:
     consulta = select(Reembolso).where(Reembolso.id_cancelacion == id_cancelacion)
     return db.scalars(consulta).first()
+
+
+def contar_rechazos_de_compra(db: Session, id_compra: int) -> int:
+    consulta = select(func.count()).where(Pago.id_compra == id_compra, Pago.estado == EstadoPago.RECHAZADO)
+    return db.scalar(consulta) or 0
+
+
+def compras_con_pago_activo(db: Session, ids_compra: list[int]) -> set[int]:
+    if not ids_compra:
+        return set()
+    consulta = select(Pago.id_compra).where(
+        Pago.id_compra.in_(ids_compra), Pago.estado.in_((EstadoPago.PENDIENTE, EstadoPago.APROBADO))
+    )
+    return set(db.scalars(consulta))
+
+
+def estados_de_reembolso(db: Session, ids_cancelacion: list[int]) -> dict[int, EstadoReembolso]:
+    """Una sola consulta para todas las cancelaciones (antes era una por tiquete)."""
+    if not ids_cancelacion:
+        return {}
+    consulta = select(Reembolso.id_cancelacion, Reembolso.estado).where(Reembolso.id_cancelacion.in_(ids_cancelacion))
+    return {id_cancelacion: estado for id_cancelacion, estado in db.execute(consulta)}

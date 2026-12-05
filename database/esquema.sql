@@ -253,6 +253,7 @@ CREATE TABLE public.pasajeros (
     numero_documento character varying(30) NOT NULL,
     nombres character varying(80) NOT NULL,
     apellidos character varying(80) NOT NULL,
+    id_usuario integer NOT NULL,
     CONSTRAINT ck_pasajeros_tipo_documento_valido CHECK (((tipo_documento)::text = ANY ((ARRAY['CC'::character varying, 'CE'::character varying, 'TI'::character varying, 'PASAPORTE'::character varying, 'PPT'::character varying])::text[])))
 );
 
@@ -284,13 +285,14 @@ ALTER SEQUENCE public.pasajeros_id_pasajero_seq OWNED BY public.pasajeros.id_pas
 CREATE TABLE public.reembolsos (
     id_reembolso integer NOT NULL,
     id_pago integer NOT NULL,
-    id_cancelacion integer NOT NULL,
+    id_cancelacion integer,
     valor numeric(12,2) NOT NULL,
     fecha_solicitud timestamp with time zone NOT NULL,
     fecha_procesado timestamp with time zone,
     estado character varying(20) NOT NULL,
     referencia_pasarela character varying(64),
     motivo_fallo character varying(255),
+    intentos integer DEFAULT 1 NOT NULL,
     CONSTRAINT ck_reembolsos_estado_valido CHECK (((estado)::text = ANY ((ARRAY['PENDIENTE'::character varying, 'PROCESADO'::character varying, 'FALLIDO'::character varying])::text[]))),
     CONSTRAINT ck_reembolsos_valor_positivo CHECK ((valor > (0)::numeric))
 );
@@ -870,19 +872,11 @@ ALTER TABLE ONLY public.tokens_recuperacion
 
 
 --
--- Name: ciudades uq_ciudad_nombre_departamento; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ciudades
-    ADD CONSTRAINT uq_ciudad_nombre_departamento UNIQUE (nombre, departamento);
-
-
---
--- Name: pasajeros uq_documento_pasajero; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: pasajeros uq_pasajero_por_comprador; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.pasajeros
-    ADD CONSTRAINT uq_documento_pasajero UNIQUE (tipo_documento, numero_documento);
+    ADD CONSTRAINT uq_pasajero_por_comprador UNIQUE (id_usuario, tipo_documento, numero_documento);
 
 
 --
@@ -960,6 +954,13 @@ CREATE INDEX ix_pagos_id_compra ON public.pagos USING btree (id_compra);
 --
 
 CREATE INDEX ix_pagos_id_usuario ON public.pagos USING btree (id_usuario);
+
+
+--
+-- Name: ix_pasajeros_id_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_pasajeros_id_usuario ON public.pasajeros USING btree (id_usuario);
 
 
 --
@@ -1058,6 +1059,13 @@ CREATE INDEX ix_viajes_id_conductor ON public.viajes USING btree (id_conductor);
 --
 
 CREATE INDEX ix_viajes_id_ruta ON public.viajes USING btree (id_ruta);
+
+
+--
+-- Name: uq_ciudad_nombre_departamento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ciudad_nombre_departamento ON public.ciudades USING btree (lower((nombre)::text), lower((departamento)::text));
 
 
 --

@@ -52,8 +52,13 @@ class Usuario(Base):
         return self.rol == Rol.ADMINISTRADOR
 
     def revocar_sesiones(self) -> None:
-        """Invalida todos los JWT de este usuario (en todos sus dispositivos)."""
-        self.token_version = (self.token_version or 0) + 1
+        """Invalida todos los JWT de este usuario (en todos sus dispositivos).
+
+        El +1 se hace EN LA BASE (``token_version = token_version + 1``), no en
+        Python: si llegan a la vez un logout y un cambio de contraseña, los dos
+        suman y ninguno pisa al otro.
+        """
+        self.token_version = Usuario.token_version + 1
 
 
 # "Ana@x.com" y "ana@x.com" son el mismo correo: la base no deja registrar los dos

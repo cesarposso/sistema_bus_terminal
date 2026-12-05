@@ -44,6 +44,7 @@ Solo Identidad toca la tabla `usuarios`; los demás dominios guardan el id
 | `ahora_utc()`, `a_utc()` | `app/core/tiempo.py` | Fechas siempre en UTC con zona |
 | `columna_enum()`, `valor_de_enum()`, `positivo()` | `app/models/restricciones.py` | Enums como VARCHAR(20) + CHECK |
 | `Dinero`, `FechaHoraUtc`, `BaseSchema` | `app/schemas/base.py` | Decimal exacto en Python y número en JSON; fechas que salen con "Z" |
+| `guardar()` (add + flush) | `app/repositories/comun.py` | Antes había una copia en cada repositorio |
 | Base de prueba (`sesion`, `cliente_bd`) | `tests/conftest.py` | SQLite en memoria nueva en cada prueba |
 
 Hay una prueba que falla si alguna de estas se vuelve a copiar en un dominio.
@@ -62,7 +63,23 @@ su propio archivo, y `main.py` les conecta la implementación al arrancar:
 
 | Puerto (Protocol) | Definido en | Lo implementa | Se conecta con |
 |-------------------|-------------|---------------|----------------|
-| `VentasDeViaje` | `services/operacion.py` | `ventas.TiquetesDeViaje` | `configurar_ventas(...)` |
-| `ConsultaCompras` | `services/pagos.py` | `ventas.ComprasDeVentas` | `configurar_compras(...)` |
+| `VentasDeViaje` | `services/operacion.py` | `ventas_puertos.TiquetesDeViaje` | `configurar_ventas(...)` |
+| `ConsultaCompras` | `services/pagos.py` | `ventas_puertos.ComprasDeVentas` | `configurar_compras(...)` |
+
+Los adaptadores viven en `services/ventas_puertos.py`, aparte de los casos de
+uso del cliente (`services/ventas.py`).
+
+Si `main.py` no conecta un puerto, el valor por defecto **falla con 503**
+(`VentasNoConectadas`, `ComprasNoDisponibles`) en vez de suponer "no hay nada
+vendido". `SinVentas` queda solo para pruebas de Operación aislada.
 
 Las pruebas reemplazan esas dependencias con `app.dependency_overrides`.
+
+## Cada dominio usa solo sus tablas
+
+Un servicio solo importa el repositorio y los modelos de **su** dominio. Lo de
+otro dominio se pide a su servicio: Ventas usa `pagos.pago_aprobado_de_compra`,
+`compras_con_pago_activo` y `estados_de_reembolso`, y de Operación
+`obtener_viaje_para_vender`, `viaje_visible_al_publico`, `capacidad_del_viaje`...
+Así, si un dominio se vuelve microservicio, solo cambian esas llamadas.
+`tests/test_convencion.py` lo revisa.

@@ -234,6 +234,8 @@ class Compra(Base):
         """Pagos informa un pago APROBADO: se emiten los tiquetes (RF-21)."""
         if not self.esta_pendiente():
             raise ReglaNegocioError("Solo se puede confirmar una compra pendiente de pago")
+        if not self.tiquetes_activos or self.faltan_pasajeros():
+            raise ReglaNegocioError("La compra no tiene todos los datos de pasajeros")
         for tiquete in self.tiquetes_activos:
             tiquete.silla_viaje.confirmar_venta()
             tiquete.fecha_emision = ahora
@@ -247,11 +249,18 @@ class Compra(Base):
         """La empresa canceló el viaje antes de que esta compra se pagara."""
         self._cerrar_sin_pago(EstadoCompra.CANCELADA)
 
+    def cancelar_sin_confirmar(self) -> None:
+        """Pagos cobró pero la compra ya no era válida (el viaje salió o se
+        canceló, venció la reserva...). Se cierra y Pagos devuelve el dinero."""
+        self._cerrar_sin_pago(EstadoCompra.CANCELADA)
+
     def _cerrar_sin_pago(self, estado: EstadoCompra) -> None:
         if not self.esta_pendiente():
             return
         for tiquete in self.tiquetes_activos:
-            tiquete.silla_viaje.liberar()
+            # Solo se suelta la silla si todavía es de esta compra.
+            if tiquete.silla_viaje.compra is self:
+                tiquete.silla_viaje.liberar()
             tiquete.estado = EstadoTiquete.CANCELADO
         self.estado = estado
 
@@ -260,13 +269,22 @@ class Compra(Base):
 # Pasajero
 # ---------------------------------------------------------------------------
 class Pasajero(Base):
+    """Pasajero de la libreta de UN comprador.
+
+    Cada cliente tiene su propia lista de pasajeros (``id_usuario``). Antes la
+    tabla era global: el primero que registraba una cédula "se adueñaba" de
+    ella (otro cliente ya no podía poner otro nombre) y, probando nombres, se
+    podía averiguar a quién pertenecía un documento.
+    """
+
     __tablename__ = "pasajeros"
     __table_args__ = (
-        UniqueConstraint("tipo_documento", "numero_documento", name="uq_documento_pasajero"),
+        UniqueConstraint("id_usuario", "tipo_documento", "numero_documento", name="uq_pasajero_por_comprador"),
         valor_de_enum("pasajeros", "tipo_documento", TipoDocumento),
     )
 
     id_pasajero: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id_usuario: Mapped[int] = mapped_column(Integer, index=True)  # REF -> identidad.usuarios (el comprador)
     tipo_documento: Mapped[TipoDocumento] = mapped_column(_enum(TipoDocumento))
     numero_documento: Mapped[str] = mapped_column(String(30))
     # 80, igual que en usuarios y conductores.
@@ -276,11 +294,15 @@ class Pasajero(Base):
     tiquetes: Mapped[list["Tiquete"]] = relationship(back_populates="pasajero")
 
     def tiene_nombre(self, nombres: str, apellidos: str) -> bool:
-        """Para reutilizar un pasajero los nombres deben coincidir (sin importar mayúsculas)."""
+        """¿Son los mismos nombres? (sin importar mayúsculas)."""
         return (
             self.nombres.casefold() == nombres.casefold()
             and self.apellidos.casefold() == apellidos.casefold()
         )
+
+    def corregir_nombre(self, nombres: str, apellidos: str) -> None:
+        self.nombres = nombres
+        self.apellidos = apellidos
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +407,10 @@ class Cancelacion(Base):
 
     tiquete: Mapped[Tiquete] = relationship(back_populates="cancelacion")
 
+    # NO es columna: el servicio la llena con el estado del reembolso en Pagos
+    # (PENDIENTE, PROCESADO, FALLIDO) para mostrarlo en la respuesta.
+    estado_reembolso = None
+
     @classmethod
     def registrar(
         cls,
@@ -396,6 +422,8 @@ class Cancelacion(Base):
         """``horas_anticipacion`` viene de ``Viaje.horas_para_salida``: una sola
         fuente de verdad para el cálculo. ``porcentaje`` solo se pasa cuando la
         empresa cancela el viaje (100 %)."""
+        # Un viaje que ya debió salir (la empresa lo cancela tarde) daría horas negativas.
+        horas_anticipacion = max(horas_anticipacion, Decimal("0"))
         if porcentaje is None:
             porcentaje = cls.obtener_porcentaje(horas_anticipacion)
         return cls(

@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # COMPLETO (con el token) para poder probar el flujo sin servidor de correo.
     # Por defecto está apagado y el token sale tapado ("token=***").
     mostrar_enlaces_en_consola: bool = False
+    # Dirección del frontend: el correo de recuperación lleva
+    # "<FRONTEND_URL>/restablecer?token=...". Obligatoria en producción.
+    frontend_url: str = DEFAULT_CORS_ORIGINS
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -90,12 +93,28 @@ def validar_configuracion() -> None:
     """Se llama al arrancar la API: en producción no se aceptan valores de juguete."""
     if settings.es_desarrollo:
         return
-    if len(settings.secret_key) < 32:
-        raise RuntimeError("En producción SECRET_KEY debe tener al menos 32 caracteres aleatorios")
-    if settings.database_url.startswith("sqlite"):
-        raise RuntimeError("En producción se debe usar PostgreSQL, no SQLite")
-    if not settings.smtp_host or not settings.smtp_remitente:
-        raise RuntimeError(
-            "En producción se debe configurar el correo (SMTP_HOST y SMTP_REMITENTE): "
-            "los enlaces de recuperación no pueden quedar en la consola"
-        )
+    errores = problemas_de_produccion(settings)
+    if errores:
+        raise RuntimeError("Configuración insegura para producción: " + "; ".join(errores))
+
+
+def problemas_de_produccion(config: Settings) -> list[str]:
+    """Lista lo que impide arrancar en producción (vacía si todo está bien)."""
+    errores = []
+    if len(config.secret_key.encode("utf-8")) < LONGITUD_MINIMA_SECRET_KEY:
+        errores.append("SECRET_KEY debe tener al menos 32 caracteres aleatorios")
+    if config.database_url.strip().lower().startswith("sqlite"):
+        errores.append("se debe usar PostgreSQL, no SQLite")
+    if not config.smtp_host or not config.smtp_remitente:
+        errores.append("falta el correo (SMTP_HOST y SMTP_REMITENTE): los enlaces de recuperación no pueden quedar en la consola")
+    origenes = [o.strip() for o in config.cors_origins.split(",") if o.strip()]
+    if not origenes:
+        errores.append("falta CORS_ORIGINS con el dominio del frontend")
+    for origen in origenes:
+        if origen.lower() == "null" or not origen.startswith("https://"):
+            errores.append(f"CORS_ORIGINS solo admite dominios https:// ('{origen}' no sirve)")
+    if not config.frontend_url.startswith("https://"):
+        errores.append("FRONTEND_URL debe ser la dirección https:// del frontend")
+    if not config.limitar_intentos:
+        errores.append("LIMITAR_INTENTOS no se puede apagar en producción")
+    return errores

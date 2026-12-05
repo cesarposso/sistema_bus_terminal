@@ -23,13 +23,14 @@ class PagoCrear(BaseSchema):
 class ReembolsoRespuesta(BaseSchema):
     id_reembolso: int
     id_pago: int
-    id_cancelacion: int
+    id_cancelacion: int | None  # None = devolución completa de una compra no confirmada
     valor: Dinero
     fecha_solicitud: FechaHoraUtc
     fecha_procesado: FechaHoraUtc | None
     estado: EstadoReembolso
     referencia_pasarela: str | None
     motivo_fallo: str | None
+    intentos: int
 
 
 class PagoRespuesta(BaseSchema):

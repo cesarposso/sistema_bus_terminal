@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings, settings, validar_configuracion
+from app.core.exceptions import ServicioNoDisponibleError
 from app.enums import EstadoUsuario, MetodoPago, Rol
 from app.externos import notificaciones as modulo_notificaciones
 from app.externos.notificaciones import NotificacionesConsola, get_notificaciones, ocultar_tokens
@@ -44,7 +45,7 @@ CLAVE_LARGA = "k" * 40
 def test_la_consola_no_muestra_el_token(caplog: pytest.LogCaptureFixture, monkeypatch) -> None:
     monkeypatch.setattr(settings, "mostrar_enlaces_en_consola", False)
     consola = NotificacionesConsola()
-    logger = logging.getLogger("notificaciones")
+    logger = logging.getLogger("notificaciones.consola")
     logger.addHandler(caplog.handler)
     try:
         consola.enviar_recuperacion("ana@correo.com", "/restablecer?token=SECRETO-123")
@@ -59,7 +60,7 @@ def test_ocultar_tokens() -> None:
 
 
 def test_enlace_completo_solo_si_se_pide_y_en_desarrollo(caplog, monkeypatch) -> None:
-    logger = logging.getLogger("notificaciones")
+    logger = logging.getLogger("notificaciones.consola")
     logger.addHandler(caplog.handler)
     try:
         monkeypatch.setattr(settings, "mostrar_enlaces_en_consola", True)
@@ -84,16 +85,17 @@ def test_historial_de_correos_acotado() -> None:
 def test_pasarela_simulada_acotada(monkeypatch) -> None:
     monkeypatch.setattr(PasarelaSimulada, "MAXIMO_TRANSACCIONES", 5)
     pasarela = PasarelaSimulada()
-    referencias = [pasarela.cobrar(Decimal("1000"), MetodoPago.PSE, f"P{i}").referencia for i in range(8)]
+    for i in range(8):
+        pasarela.cobrar(Decimal("1000"), MetodoPago.PSE, f"P{i}")
     assert len(pasarela._transacciones) == 5
-    assert not pasarela.consultar_transaccion(referencias[0]).aprobada  # la más vieja se olvidó
-    assert pasarela.consultar_transaccion(referencias[-1]).aprobada
+    assert pasarela.consultar_transaccion("P0") is None  # la más vieja se olvidó
+    assert pasarela.consultar_transaccion("P7").aprobada
 
 
 def test_fuera_de_desarrollo_se_exige_correo_real(monkeypatch) -> None:
     monkeypatch.setattr(settings, "entorno", "produccion")
     monkeypatch.setattr(settings, "smtp_host", "")
-    with pytest.raises(RuntimeError, match="SMTP"):
+    with pytest.raises(ServicioNoDisponibleError, match="correo"):
         get_notificaciones()
     monkeypatch.setattr(settings, "secret_key", CLAVE_LARGA)
     monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://u@localhost/bd")
@@ -101,6 +103,10 @@ def test_fuera_de_desarrollo_se_exige_correo_real(monkeypatch) -> None:
         validar_configuracion()
     monkeypatch.setattr(settings, "smtp_host", "smtp.ejemplo.com")
     monkeypatch.setattr(settings, "smtp_remitente", "no-responder@ejemplo.com")
+    with pytest.raises(RuntimeError, match="https"):
+        validar_configuracion()  # CORS y FRONTEND_URL siguen en http://localhost
+    monkeypatch.setattr(settings, "cors_origins", "https://bus.ejemplo.com")
+    monkeypatch.setattr(settings, "frontend_url", "https://bus.ejemplo.com")
     validar_configuracion()  # ya no falla
     assert isinstance(get_notificaciones(), modulo_notificaciones.NotificacionesSMTP)
 

@@ -278,10 +278,32 @@ def test_restablecer_contrasena_flujo_completo(client: TestClient, notificacione
     assert otra_vez.status_code == 400
 
 
-def test_solo_vale_el_ultimo_token_de_recuperacion(client: TestClient, notificaciones: NotificacionesConsola) -> None:
+def _envejecer_tokens(sesion: sessionmaker, minutos: int) -> None:
+    with sesion() as db:
+        for registro in db.scalars(select(TokenRecuperacion)):
+            registro.fecha_expiracion = registro.fecha_expiracion - timedelta(minutes=minutos)
+        db.commit()
+
+
+def test_recuperar_tiene_espera_entre_correos(
+    client: TestClient, sesion: sessionmaker, notificaciones: NotificacionesConsola
+) -> None:
+    """M1: pedir el enlace muchas veces seguidas no llena el buzón de la víctima."""
+    registrar(client)
+    client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
+    client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
+    r = client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
+    assert r.status_code == 202  # misma respuesta: no se revela nada
+    assert len(notificaciones.enviados) == 1
+
+
+def test_solo_vale_el_ultimo_token_de_recuperacion(
+    client: TestClient, sesion: sessionmaker, notificaciones: NotificacionesConsola
+) -> None:
     registrar(client)
     client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
     primero = token_del_correo(notificaciones)
+    _envejecer_tokens(sesion, 6)  # pasó la espera entre correos
     client.post(f"{API}/auth/recuperar", json={"correo": "ana@correo.com"})
     segundo = token_del_correo(notificaciones)
 

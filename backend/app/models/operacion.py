@@ -14,7 +14,7 @@ dominio. La única REF es ``Viaje.id_admin_creador`` (el usuario vive en Identid
 """
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -22,10 +22,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -49,11 +51,20 @@ ESTADOS_QUE_OCUPAN = (EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO)
 # ----------------------------------------------------------------------- tablas
 class Ciudad(Base):
     __tablename__ = "ciudades"
-    __table_args__ = (UniqueConstraint("nombre", "departamento", name="uq_ciudad_nombre_departamento"),)
 
     id_ciudad: Mapped[int] = mapped_column(Integer, primary_key=True)
     nombre: Mapped[str] = mapped_column(String(80))
     departamento: Mapped[str] = mapped_column(String(80))
+
+
+# Único sin importar mayúsculas: "Bogotá" y "BOGOTÁ" son la misma ciudad.
+# (Antes el servicio buscaba con ILIKE, y un "%" o "_" en el nombre servía de comodín.)
+Index(
+    "uq_ciudad_nombre_departamento",
+    func.lower(Ciudad.nombre),
+    func.lower(Ciudad.departamento),
+    unique=True,
+)
 
 
 class Ruta(Base):
@@ -85,6 +96,9 @@ class Ruta(Base):
 
     def desactivar(self) -> None:
         self.activa = False
+
+    def activar(self) -> None:
+        self.activa = True
 
 
 class Bus(Base):
@@ -200,13 +214,13 @@ class Viaje(Base):
 
     # ---- reglas del propio viaje
     def horas_para_salida(self, momento: datetime) -> Decimal:
-        """Horas que faltan para salir. Ventas la usa para la política de cancelación."""
-        segundos = (a_utc(self.fecha_hora_salida) - a_utc(momento)).total_seconds()
-        return (Decimal(segundos) / Decimal(3600)).quantize(Decimal("0.01"))
+        """Horas que faltan para salir. Ventas la usa para la política de cancelación.
 
-    def se_cruza_con(self, inicio: datetime, fin: datetime) -> bool:
-        """True si este viaje se solapa con el intervalo [inicio, fin)."""
-        return a_utc(self.fecha_hora_salida) < a_utc(fin) and a_utc(inicio) < a_utc(self.fecha_hora_llegada_estimada)
+        Se redondea HACIA ABAJO: con 47,999 h faltan menos de 48 h y el
+        reembolso es del 70 %, no del 90 % (el redondeo "al par" daba 48,00).
+        """
+        segundos = (a_utc(self.fecha_hora_salida) - a_utc(momento)).total_seconds()
+        return (Decimal(segundos) / Decimal(3600)).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
 
     def recalcular_llegada(self) -> None:
         duracion = timedelta(minutes=self.ruta.duracion_estimada_min)

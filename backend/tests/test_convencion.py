@@ -118,3 +118,46 @@ def test_nombres_largos_como_en_conductores(cliente_bd) -> None:
     r = registrar(cliente_bd, nombres=largo.strip(), apellidos="De la Torre " * 6, telefono="+57 300 123 4567")
     assert r.status_code == 201, r.text
     assert registrar(cliente_bd, correo="x@y.co", numeroDocumento="777777", nombres="A" * 81).status_code == 422
+
+
+# ------------------------------------------- límites entre dominios
+
+DOMINIOS = ("identidad", "operacion", "pagos", "ventas")
+
+
+def _dominio_de(nombre_archivo: str) -> str:
+    return nombre_archivo.removesuffix(".py").split("_")[0]  # ventas_puertos -> ventas
+
+
+def test_un_servicio_solo_usa_el_repositorio_y_los_modelos_de_su_dominio() -> None:
+    """Cada dominio habla con los otros por sus SERVICIOS (o por puertos), nunca
+    leyendo sus tablas. Así, si mañana un dominio es un microservicio aparte,
+    solo se cambia esa llamada. Antes Ventas leía ``repositories.pagos`` y
+    ``models.operacion.Silla`` directamente."""
+    for archivo in (APP / "services").glob("*.py"):
+        if archivo.name == "__init__.py":
+            continue
+        propio = _dominio_de(archivo.name)
+        codigo = archivo.read_text(encoding="utf-8")
+        for otro in DOMINIOS:
+            if otro == propio:
+                continue
+            for capa in ("repositories", "models"):
+                patron = rf"^\s*(from app\.{capa}\.{otro} import|from app\.{capa} import .*\b{otro}\b)"
+                assert not re.search(patron, codigo, re.M), f"{archivo.name} importa {capa}.{otro}"
+
+
+def test_los_puertos_de_ventas_viven_aparte() -> None:
+    from app.services import ventas, ventas_puertos
+
+    assert hasattr(ventas_puertos, "ComprasDeVentas") and hasattr(ventas_puertos, "TiquetesDeViaje")
+    assert not hasattr(ventas, "ComprasDeVentas") and not hasattr(ventas, "TiquetesDeViaje")
+
+
+def test_guardar_se_define_una_sola_vez() -> None:
+    encontrados = [
+        archivo.relative_to(APP).as_posix()
+        for archivo in (APP / "repositories").glob("*.py")
+        if re.search(r"^def guardar\(", archivo.read_text(encoding="utf-8"), re.M)
+    ]
+    assert encontrados == ["repositories/comun.py"]
