@@ -14,3 +14,4 @@ PyJWT>=2.9.0
 psycopg[binary]>=3.2
 email-validator>=2.2.0
 python-multipart>=0.0.18
+opentelemetry-api<1.46
