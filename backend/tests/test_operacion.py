@@ -371,6 +371,23 @@ def test_buscar_viajes_por_dia_en_hora_colombia(client, ruta):
     assert client.get(f"{URL}/viajes/buscar", params=params_vuelta).json() == []
 
 
+def test_buscar_viajes_sin_filtros_devuelve_catalogo_disponible(client, ruta):
+    ruta_body = client.get(f"{URL}/rutas/{ruta}").json()
+    origen, destino = ruta_body["idCiudadOrigen"], ruta_body["idCiudadDestino"]
+    id_bus = crear_bus(client, placa="CAT101", numero="910")
+    con_bus = programar(client, ruta, salida(dias=5, hora=10), idBus=id_bus).json()
+    sin_bus = programar(client, ruta, salida(dias=5, hora=12)).json()
+
+    catalogo = client.get(f"{URL}/viajes/buscar").json()
+    ids = [v["idViaje"] for v in catalogo]
+    assert con_bus["idViaje"] in ids
+    assert sin_bus["idViaje"] not in ids
+
+    solo_origen = [v["idViaje"] for v in client.get(f"{URL}/viajes/buscar", params={"idOrigen": origen}).json()]
+    assert con_bus["idViaje"] in solo_origen
+    assert client.get(f"{URL}/viajes/buscar", params={"idOrigen": destino}).json() == []
+
+
 # ======================================== interfaz para la Central de tiquetes
 def test_sillas_del_viaje(client, ruta):
     v = programar(client, ruta).json()

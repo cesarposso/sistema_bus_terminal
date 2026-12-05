@@ -1,10 +1,7 @@
-// TODO: completar/alinear campos con docs/mer_unificado.html y schema.d.ts.
+import type { components } from '@/api/schema';
 
-export interface Pago {
-  idPago: number;
-  idCompra: number;
-  idMetodoPago: number;
-  monto: number;
-  fechaPago: string;
-  estado: string;
-}
+export type Pago = components['schemas']['PagoRespuesta'];
+export type PagoCrear = components['schemas']['PagoCrear'];
+export type Reembolso = components['schemas']['ReembolsoRespuesta'];
+export type EstadoPago = components['schemas']['EstadoPago'];
+export type MetodoPagoApi = components['schemas']['MetodoPago'];
