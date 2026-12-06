@@ -17,7 +17,10 @@ function lazyNamed<T extends Record<string, ComponentType>>(
 }
 
 const BuscarPage = lazyNamed(() => import('@/pages/Buscar'), 'Buscar');
-const AsientosPage = lazyNamed(() => import('@/pages/Asientos'), 'Asientos');
+const AsientosPage = lazyNamed(
+  () => import('@/features/booking/SeatSelectionPage'),
+  'SeatSelectionPage',
+);
 const CompraPage = lazyNamed(() => import('@/pages/Compra'), 'Compra');
 const PagoPage = lazyNamed(() => import('@/pages/Pago'), 'Pago');
 const ConfirmacionPage = lazyNamed(

@@ -7,13 +7,13 @@ pg_dump -h localhost -U postgres -d bus_terminal --schema-only --no-owner --no-p
 ```
 
 Contiene solo la estructura (tablas, llaves, índices, restricciones), sin datos ni contraseñas.
-Tablas: `usuarios`, `tokens_recuperacion`, `ciudades`, `rutas`, `buses`, `sillas`, `conductores`, `viajes`, `pagos`, `reembolsos`.
+Tablas (15): `usuarios`, `tokens_recuperacion`, `ciudades`, `rutas`, `buses`, `sillas`, `conductores`, `viajes`, `pagos`, `reembolsos`, `compras`, `pasajeros`, `sillas_viaje`, `tiquetes`, `cancelaciones`.
 
 ## Relación con Alembic
 
 La fuente de verdad del esquema son las migraciones de `backend/alembic/versions/`.
 Este archivo es una **foto** del resultado de aplicar todas las migraciones hasta
-`a7c3e91f5b20` (restricciones de seguridad: CHECK e índices únicos). Sirve para revisar el modelo de un vistazo
+`e7a2c9d4f136` (auditoría final: pasajeros por comprador, reembolsos idempotentes y ciudades sin duplicados). Sirve para revisar el modelo de un vistazo
 o para levantar la base sin Python.
 
 - Para trabajar en el backend usa Alembic: `cd backend` y `alembic upgrade head`.

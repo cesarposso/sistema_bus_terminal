@@ -13,16 +13,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { authApi } from '@/api';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
-
-function validateNewPassword(password: string): string | null {
-  if (!password.trim() || password.length < 8 || password.length > 128) {
-    return 'La contraseña debe tener entre 8 y 128 caracteres.';
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    return 'La contraseña debe incluir al menos una letra y un número.';
-  }
-  return null;
-}
+import { validatePassword } from '@/lib/inputValidation';
 
 export function Restablecer() {
   const [searchParams] = useSearchParams();
@@ -38,7 +29,7 @@ export function Restablecer() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const pwdError = validateNewPassword(nuevaContrasena);
+    const pwdError = validatePassword(nuevaContrasena);
     if (pwdError) {
       setErrorMsg(pwdError);
       return;

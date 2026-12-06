@@ -23,6 +23,7 @@ import {
   sanitizeEmail,
   sanitizeLetters,
   validateEmailOnBlur,
+  validatePassword,
 } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -42,16 +43,6 @@ function sanitizePhone(raw: string): string {
   const hasLeadingPlus = cleaned.startsWith('+');
   const withoutPlus = cleaned.replace(/\+/g, '');
   return (hasLeadingPlus ? '+' + withoutPlus : withoutPlus).slice(0, 20);
-}
-
-function validatePassword(password: string): string | null {
-  if (!password.trim() || password.length < 8 || password.length > 128) {
-    return 'La contraseña debe tener entre 8 y 128 caracteres.';
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    return 'La contraseña debe incluir al menos una letra y un número.';
-  }
-  return null;
 }
 
 interface LoginRedirectState {

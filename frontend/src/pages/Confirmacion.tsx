@@ -40,7 +40,7 @@ import {
 } from '@/lib/date';
 import { printTicketPdf } from '@/lib/printTicket';
 import { cn } from '@/lib/utils';
-import type { Tiquete, Viaje } from '@/types';
+import type { Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const CARD_OFFSET_PX = 18;
@@ -50,7 +50,12 @@ const MAX_STAGGER_INDEX = 6;
 type EstadoTiquete = 'ACTIVO' | 'ABORDADO' | 'CANCELADO';
 type FiltroEstado = 'TODOS' | EstadoTiquete;
 
-interface TiqueteVista extends Omit<Tiquete, 'estado'> {
+interface TiqueteVista {
+  idTiquete: number;
+  idCompra: number;
+  idSillaViaje: number;
+  idPasajero: number;
+  codigoQr: string;
   estado: EstadoTiquete;
   estadoCompra: CompraRespuesta['estado'];
   cancelacion: CancelacionRespuesta | null;
