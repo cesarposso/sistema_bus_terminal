@@ -5,8 +5,15 @@ import type { components } from './schema';
 
 export type AsignarBus = components['schemas']['AsignarBus'];
 export type AsignarConductor = components['schemas']['AsignarConductor'];
+export type BusCrear = components['schemas']['BusCrear'];
 export type BusRespuesta = components['schemas']['BusRespuesta'];
+export type CategoriaLicencia = components['schemas']['CategoriaLicencia'];
+export type ConductorActualizar = components['schemas']['ConductorActualizar'];
+export type ConductorCrear = components['schemas']['ConductorCrear'];
 export type ConductorRespuesta = components['schemas']['ConductorRespuesta'];
+export type EstadoBus = components['schemas']['EstadoBus'];
+export type EstadoConductor = components['schemas']['EstadoConductor'];
+export type RutaCrear = components['schemas']['RutaCrear'];
 export type RutaRespuesta = components['schemas']['RutaRespuesta'];
 export type ViajeCrear = components['schemas']['ViajeCrear'];
 
@@ -60,9 +67,32 @@ export const viajesApi = {
     return unwrapApiResponse(res, 'Error al consultar ciudades');
   },
 
-  async listarRutas(): Promise<RutaRespuesta[]> {
-    const res = await apiClient.GET('/api/v1/operacion/rutas');
+  async listarRutas(incluirInactivas = false): Promise<RutaRespuesta[]> {
+    const res = await apiClient.GET('/api/v1/operacion/rutas', {
+      params: incluirInactivas
+        ? { query: { incluirInactivas: true } }
+        : undefined,
+    });
     return unwrapApiResponse(res, 'Error al consultar rutas');
+  },
+
+  async crearRuta(body: RutaCrear): Promise<RutaRespuesta> {
+    const res = await apiClient.POST('/api/v1/operacion/rutas', { body });
+    return unwrapApiResponse(res, 'Error al crear la ruta');
+  },
+
+  async desactivarRuta(idRuta: number): Promise<RutaRespuesta> {
+    const res = await apiClient.POST('/api/v1/operacion/rutas/{id_ruta}/desactivar', {
+      params: { path: { id_ruta: idRuta } },
+    });
+    return unwrapApiResponse(res, 'Error al desactivar la ruta');
+  },
+
+  async activarRuta(idRuta: number): Promise<RutaRespuesta> {
+    const res = await apiClient.POST('/api/v1/operacion/rutas/{id_ruta}/activar', {
+      params: { path: { id_ruta: idRuta } },
+    });
+    return unwrapApiResponse(res, 'Error al activar la ruta');
   },
 
   async listarBuses(): Promise<BusRespuesta[]> {
@@ -70,9 +100,49 @@ export const viajesApi = {
     return unwrapApiResponse(res, 'Error al consultar buses');
   },
 
+  async crearBus(body: BusCrear): Promise<BusRespuesta> {
+    const res = await apiClient.POST('/api/v1/operacion/buses', { body });
+    return unwrapApiResponse(res, 'Error al registrar el bus');
+  },
+
+  async cambiarEstadoBus(idBus: number, estado: EstadoBus): Promise<BusRespuesta> {
+    const res = await apiClient.PATCH('/api/v1/operacion/buses/{id_bus}/estado', {
+      params: { path: { id_bus: idBus } },
+      body: { estado },
+    });
+    return unwrapApiResponse(res, 'Error al cambiar el estado del bus');
+  },
+
   async listarConductores(): Promise<ConductorRespuesta[]> {
     const res = await apiClient.GET('/api/v1/operacion/conductores');
     return unwrapApiResponse(res, 'Error al consultar conductores');
+  },
+
+  async crearConductor(body: ConductorCrear): Promise<ConductorRespuesta> {
+    const res = await apiClient.POST('/api/v1/operacion/conductores', { body });
+    return unwrapApiResponse(res, 'Error al registrar el conductor');
+  },
+
+  async actualizarConductor(
+    idConductor: number,
+    body: ConductorActualizar,
+  ): Promise<ConductorRespuesta> {
+    const res = await apiClient.PATCH('/api/v1/operacion/conductores/{id_conductor}', {
+      params: { path: { id_conductor: idConductor } },
+      body,
+    });
+    return unwrapApiResponse(res, 'Error al actualizar el conductor');
+  },
+
+  async cambiarEstadoConductor(
+    idConductor: number,
+    estado: EstadoConductor,
+  ): Promise<ConductorRespuesta> {
+    const res = await apiClient.PATCH('/api/v1/operacion/conductores/{id_conductor}/estado', {
+      params: { path: { id_conductor: idConductor } },
+      body: { estado },
+    });
+    return unwrapApiResponse(res, 'Error al cambiar el estado del conductor');
   },
 
   async crear(body: ViajeCrear): Promise<Viaje> {

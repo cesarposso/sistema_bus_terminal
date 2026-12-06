@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Crown, LogOut, Package, Ticket } from 'lucide-react';
+import { ChevronDown, LogOut, Package, Ticket } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 
@@ -16,12 +16,6 @@ const SERVICE_ITEMS = [
     label: 'Pasajes',
     description: 'Rutas intermunicipales y horarios',
     icon: Ticket,
-  },
-  {
-    to: '/buscar?clase=VIP+Diamante',
-    label: 'Servicio VIP / Diamante',
-    description: 'Asientos cama 160° y Wi-Fi',
-    icon: Crown,
   },
   {
     to: '/#servicios',

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import type { TipoDocumento, Usuario } from '@/api';
+import { authApi, type TipoDocumento, type Usuario } from '@/api';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
@@ -92,11 +92,15 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Estado de inicio de sesión
+  // Estado de inicio de sesión y recuperación de contraseña
   const [correo, setCorreo] = useState('');
   const [correoWarning, setCorreoWarning] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [recoverMode, setRecoverMode] = useState(false);
+  const [recoverCorreo, setRecoverCorreo] = useState('');
+  const [recoverWarning, setRecoverWarning] = useState<string | null>(null);
+  const [recoverSuccess, setRecoverSuccess] = useState<string | null>(null);
 
   // Estado de creación de cuenta
   const [regTipoDoc, setRegTipoDoc] = useState<TipoDocumento>('CC');
@@ -112,6 +116,47 @@ export function Login() {
   const handleTabChange = (nextTab: AuthTab) => {
     setTab(nextTab);
     setFormError(null);
+    if (nextTab !== 'login') {
+      setRecoverMode(false);
+      setRecoverSuccess(null);
+    }
+  };
+
+  const openRecoverMode = () => {
+    setFormError(null);
+    setRecoverWarning(null);
+    setRecoverSuccess(null);
+    setRecoverCorreo(correo);
+    setRecoverMode(true);
+  };
+
+  const handleRecoverSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!isValidEmail(recoverCorreo)) {
+      setRecoverWarning(
+        'Ingresa un correo completo con dominio (ej. nombre@gmail.com).',
+      );
+      return;
+    }
+
+    setFormError(null);
+    setRecoverSuccess(null);
+    setSubmitting(true);
+    try {
+      const res = await authApi.recuperar(recoverCorreo.trim().toLowerCase());
+      setRecoverSuccess(
+        res.mensaje ||
+          'Si el correo está registrado, enviamos un enlace para restablecer tu contraseña.',
+      );
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'No pudimos enviar el correo de recuperación. Intenta nuevamente.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleLoginSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -392,106 +437,224 @@ export function Login() {
               </div>
 
               {tab === 'login' ? (
-                <form onSubmit={handleLoginSubmit} className="space-y-4">
-                  <label
-                    htmlFor="login-correo"
-                    className="block space-y-1 text-xs font-medium text-muted-foreground"
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                      Correo electrónico
-                    </span>
-                    <input
-                      id="login-correo"
-                      name="correo"
-                      type="email"
-                      autoComplete="email"
-                      pattern={EMAIL_DOMAIN_PATTERN}
-                      title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
-                      required
-                      aria-invalid={Boolean(correoWarning)}
-                      value={correo}
-                      onChange={(e) => {
-                        const res = sanitizeEmail(e.target.value);
-                        setCorreo(res.value);
-                        setCorreoWarning(res.warning);
-                      }}
-                      onBlur={(e) =>
-                        setCorreoWarning(validateEmailOnBlur(e.currentTarget.value))
-                      }
-                      placeholder="pasajero@correo.com"
-                      className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                    {correoWarning && (
+                recoverMode ? (
+                  <form onSubmit={handleRecoverSubmit} className="space-y-4">
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-foreground">
+                        Recuperar contraseña
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Ingresa el correo de tu cuenta y te enviaremos un enlace
+                        de restablecimiento.
+                      </p>
+                    </div>
+
+                    <label
+                      htmlFor="recover-correo"
+                      className="block space-y-1 text-xs font-medium text-muted-foreground"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                        Correo electrónico
+                      </span>
+                      <input
+                        id="recover-correo"
+                        name="recoverCorreo"
+                        type="email"
+                        autoComplete="email"
+                        pattern={EMAIL_DOMAIN_PATTERN}
+                        title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
+                        required
+                        aria-invalid={Boolean(recoverWarning)}
+                        value={recoverCorreo}
+                        onChange={(e) => {
+                          const res = sanitizeEmail(e.target.value);
+                          setRecoverCorreo(res.value);
+                          setRecoverWarning(res.warning);
+                        }}
+                        onBlur={(e) =>
+                          setRecoverWarning(
+                            validateEmailOnBlur(e.currentTarget.value),
+                          )
+                        }
+                        placeholder="pasajero@correo.com"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      {recoverWarning && (
+                        <p
+                          role="alert"
+                          className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        >
+                          {recoverWarning}
+                        </p>
+                      )}
+                    </label>
+
+                    {recoverSuccess && (
                       <p
-                        role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        role="status"
+                        className="rounded-sm border border-[#84A98C]/40 bg-[#84A98C]/12 px-3 py-2 text-xs text-foreground"
                       >
-                        {correoWarning}
+                        {recoverSuccess}
                       </p>
                     )}
-                  </label>
 
-                  <label
-                    htmlFor="login-password"
-                    className="block space-y-1 text-xs font-medium text-muted-foreground"
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                      Contraseña
-                    </span>
-                    <div className="relative flex items-center">
-                      <input
-                        id="login-password"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="h-10 w-full rounded-sm border border-border bg-background/60 pr-10 pl-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={
-                          showPassword
-                            ? 'Ocultar contraseña'
-                            : 'Mostrar contraseña'
-                        }
-                        className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    {formError && (
+                      <p
+                        role="alert"
+                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
                       >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Eye className="h-4 w-4" aria-hidden="true" />
-                        )}
-                      </button>
+                        {formError}
+                      </p>
+                    )}
+
+                    <div className="space-y-2">
+                      <Button
+                        type="submit"
+                        size="lg"
+                        disabled={submitting}
+                        className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                      >
+                        <span>
+                          {submitting
+                            ? 'Enviando enlace...'
+                            : 'Enviar enlace de recuperación'}
+                        </span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="lg"
+                        disabled={submitting}
+                        onClick={() => {
+                          setRecoverMode(false);
+                          setFormError(null);
+                          setRecoverSuccess(null);
+                        }}
+                        className="w-full"
+                      >
+                        Volver a iniciar sesión
+                      </Button>
                     </div>
-                  </label>
-
-                  {formError && (
-                    <p
-                      role="alert"
-                      className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+                  </form>
+                ) : (
+                  <form onSubmit={handleLoginSubmit} className="space-y-4">
+                    <label
+                      htmlFor="login-correo"
+                      className="block space-y-1 text-xs font-medium text-muted-foreground"
                     >
-                      {formError}
-                    </p>
-                  )}
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                        Correo electrónico
+                      </span>
+                      <input
+                        id="login-correo"
+                        name="correo"
+                        type="email"
+                        autoComplete="email"
+                        pattern={EMAIL_DOMAIN_PATTERN}
+                        title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
+                        required
+                        aria-invalid={Boolean(correoWarning)}
+                        value={correo}
+                        onChange={(e) => {
+                          const res = sanitizeEmail(e.target.value);
+                          setCorreo(res.value);
+                          setCorreoWarning(res.warning);
+                        }}
+                        onBlur={(e) =>
+                          setCorreoWarning(
+                            validateEmailOnBlur(e.currentTarget.value),
+                          )
+                        }
+                        placeholder="pasajero@correo.com"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      {correoWarning && (
+                        <p
+                          role="alert"
+                          className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        >
+                          {correoWarning}
+                        </p>
+                      )}
+                    </label>
 
-                  <Button
-                    type="submit"
-                    size="lg"
-                    disabled={submitting}
-                    className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
-                  >
-                    <span>
-                      {submitting ? 'Ingresando...' : 'Ingresar a mi cuenta'}
-                    </span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </form>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="login-password"
+                        className="block space-y-1 text-xs font-medium text-muted-foreground"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                          Contraseña
+                        </span>
+                        <div className="relative flex items-center">
+                          <input
+                            id="login-password"
+                            name="password"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="h-10 w-full rounded-sm border border-border bg-background/60 pr-10 pl-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            aria-label={
+                              showPassword
+                                ? 'Ocultar contraseña'
+                                : 'Mostrar contraseña'
+                            }
+                            className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            {showPassword ? (
+                              <EyeOff className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </label>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={openRecoverMode}
+                          className="cursor-pointer text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline dark:hover:text-secondary"
+                        >
+                          ¿Olvidaste tu contraseña?
+                        </button>
+                      </div>
+                    </div>
+
+                    {formError && (
+                      <p
+                        role="alert"
+                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {formError}
+                      </p>
+                    )}
+
+                    <Button
+                      type="submit"
+                      size="lg"
+                      disabled={submitting}
+                      className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                    >
+                      <span>
+                        {submitting ? 'Ingresando...' : 'Ingresar a mi cuenta'}
+                      </span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </form>
+                )
               ) : (
                 <form onSubmit={handleRegisterSubmit} className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[0.9fr_1.1fr]">

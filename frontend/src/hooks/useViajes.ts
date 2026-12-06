@@ -6,7 +6,13 @@ import {
 } from '@tanstack/react-query';
 
 import {
+  type BusCrear,
+  type ConductorActualizar,
+  type ConductorCrear,
+  type EstadoBus,
+  type EstadoConductor,
   type ListarViajesAdminParams,
+  type RutaCrear,
   type ViajeCrear,
   viajesApi,
 } from '@/api';
@@ -25,10 +31,10 @@ export function useCiudades() {
   });
 }
 
-export function useRutas() {
+export function useRutas(incluirInactivas = false) {
   return useQuery({
-    queryKey: ['operacion', 'rutas'],
-    queryFn: () => viajesApi.listarRutas(),
+    queryKey: ['operacion', 'rutas', incluirInactivas],
+    queryFn: () => viajesApi.listarRutas(incluirInactivas),
     staleTime: 5 * 60_000,
   });
 }
@@ -145,5 +151,116 @@ export function useCambiarEstadoViaje() {
       return viajesApi.cancelar(idViaje);
     },
     onSuccess: () => invalidateViajes(queryClient),
+  });
+}
+
+export function useCrearRuta() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: RutaCrear) => viajesApi.crearRuta(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'rutas'] });
+    },
+  });
+}
+
+export function useDesactivarRuta() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (idRuta: number) => viajesApi.desactivarRuta(idRuta),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'rutas'] });
+      invalidateViajes(queryClient);
+    },
+  });
+}
+
+export function useActivarRuta() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (idRuta: number) => viajesApi.activarRuta(idRuta),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'rutas'] });
+      invalidateViajes(queryClient);
+    },
+  });
+}
+
+export function useCrearBus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: BusCrear) => viajesApi.crearBus(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'buses'] });
+    },
+  });
+}
+
+export function useCambiarEstadoBus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ idBus, estado }: { idBus: number; estado: EstadoBus }) =>
+      viajesApi.cambiarEstadoBus(idBus, estado),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'buses'] });
+      invalidateViajes(queryClient);
+    },
+  });
+}
+
+export function useCrearConductor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: ConductorCrear) => viajesApi.crearConductor(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ['operacion', 'conductores'],
+      });
+    },
+  });
+}
+
+export function useActualizarConductor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      idConductor,
+      body,
+    }: {
+      idConductor: number;
+      body: ConductorActualizar;
+    }) => viajesApi.actualizarConductor(idConductor, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ['operacion', 'conductores'],
+      });
+    },
+  });
+}
+
+export function useCambiarEstadoConductor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      idConductor,
+      estado,
+    }: {
+      idConductor: number;
+      estado: EstadoConductor;
+    }) => viajesApi.cambiarEstadoConductor(idConductor, estado),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ['operacion', 'conductores'],
+      });
+      invalidateViajes(queryClient);
+    },
   });
 }

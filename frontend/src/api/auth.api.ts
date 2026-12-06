@@ -7,6 +7,11 @@ export type TipoDocumento = components['schemas']['TipoDocumento'];
 export type LoginPayload = components['schemas']['UsuarioIniciarSesion'];
 export type RegisterPayload = components['schemas']['UsuarioRegistrar'];
 export type TokenAcceso = components['schemas']['TokenAcceso'];
+export type MensajeRespuesta = components['schemas']['Mensaje'];
+export type SolicitarRecuperacionPayload =
+  components['schemas']['SolicitarRecuperacion'];
+export type RestablecerContrasenaPayload =
+  components['schemas']['RestablecerContrasena'];
 
 export const authApi = {
   async login(body: LoginPayload): Promise<TokenAcceso> {
@@ -26,5 +31,25 @@ export const authApi = {
 
   async logout(): Promise<void> {
     await apiClient.POST('/api/v1/auth/logout');
+  },
+
+  async recuperar(correo: string): Promise<MensajeRespuesta> {
+    const res = await apiClient.POST('/api/v1/auth/recuperar', {
+      body: { correo },
+    });
+    return unwrapApiResponse(
+      res,
+      'No pudimos procesar la solicitud de recuperación',
+    );
+  },
+
+  async restablecer(
+    token: string,
+    nuevaContrasena: string,
+  ): Promise<MensajeRespuesta> {
+    const res = await apiClient.POST('/api/v1/auth/restablecer', {
+      body: { token, nuevaContrasena },
+    });
+    return unwrapApiResponse(res, 'No pudimos actualizar tu contraseña');
   },
 };

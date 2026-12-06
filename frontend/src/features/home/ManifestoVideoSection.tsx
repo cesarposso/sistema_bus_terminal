@@ -297,7 +297,7 @@ export function ManifestoVideoSection() {
                 className="absolute inset-0 flex items-center justify-center p-4"
               >
                 <Link
-                  to="/buscar?clase=VIP+Diamante"
+                  to="/buscar"
                   className="glass-island inline-flex items-center gap-3 rounded-full px-6 py-3 text-xs font-semibold tracking-[0.16em] text-foreground uppercase transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-card active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground">

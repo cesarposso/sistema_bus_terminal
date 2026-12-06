@@ -40,8 +40,8 @@ const PILARES_SERVICIO: readonly ServicioPilar[] = [
     description:
       'Poltronas ergonómicas con reclinación de 160°, cortina divisoria de privacidad acústica, iluminación regulable de lectura y carga rápida USB-C de 65W.',
     specs: ['Reclinación 160°', 'USB-C 65W individual', 'Kit de descanso nocturno'],
-    href: '/buscar?clase=VIP+Diamante',
-    cta: 'Explorar salidas VIP',
+    href: '/buscar',
+    cta: 'Explorar salidas',
     icon: Armchair,
   },
   {
@@ -73,7 +73,7 @@ const PILARES_SERVICIO: readonly ServicioPilar[] = [
     description:
       'Wi-Fi satelital Starlink de alta velocidad para videollamadas estables, pantallas táctiles individuales y catálogo curado de cine y audio sin conexión.',
     specs: ['Wi-Fi Starlink', 'Pantalla táctil 4K', 'Audio Bluetooth dual'],
-    href: '/buscar?clase=Preferencial',
+    href: '/buscar',
     cta: 'Ver flota equipada',
     icon: Tv,
   },

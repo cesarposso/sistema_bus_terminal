@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { apiClient } from '@/api';
+import { authApi } from '@/api';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 
@@ -51,25 +51,14 @@ export function Restablecer() {
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      const { error, response } = await apiClient.POST(
-        '/api/v1/auth/restablecer',
-        { body: { token, nuevaContrasena } },
-      );
-      if (error !== undefined || !response.ok) {
-        const rawDetail =
-          typeof error === 'object' && error !== null && 'detail' in error
-            ? (error as { detail?: unknown }).detail
-            : undefined;
-        const detail =
-          typeof rawDetail === 'string'
-            ? rawDetail
-            : 'No pudimos actualizar tu contraseña. Verifica el enlace.';
-        setErrorMsg(detail);
-        return;
-      }
+      await authApi.restablecer(token, nuevaContrasena);
       setDone(true);
-    } catch {
-      setErrorMsg('Error de conexión al intentar restablecer la contraseña.');
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error
+          ? error.message
+          : 'No pudimos actualizar tu contraseña. Verifica el enlace.',
+      );
     } finally {
       setSubmitting(false);
     }

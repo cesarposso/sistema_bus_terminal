@@ -36,7 +36,7 @@ import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 import { ciudadesMock } from '@/mocks/data/ciudades';
-import type { ClaseServicio, Viaje } from '@/types';
+import type { Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const BUSCAR_INTRO_SESSION_KEY = 'transp-buscar-intro-seen';
@@ -78,13 +78,6 @@ const FRANJAS: { id: FranjaHoraria; label: string }[] = [
   { id: 'manana', label: 'Mañana (05–11h)' },
   { id: 'tarde', label: 'Tarde (12–17h)' },
   { id: 'noche', label: 'Noche (18–23h)' },
-];
-
-const CLASES: ('Todas' | ClaseServicio)[] = [
-  'Todas',
-  'Clásico',
-  'Preferencial',
-  'VIP Diamante',
 ];
 
 function matchesFranja(isoDate: string, franja: FranjaHoraria): boolean {
@@ -141,6 +134,8 @@ function ViajeCard({
 
   const tieneCupos = viaje.cuposDisponibles != null;
   const cupos = viaje.cuposDisponibles ?? 0;
+  const agotado = tieneCupos && cupos === 0;
+  const sinCupoSuficiente = tieneCupos && cupos > 0 && cupos < pasajeros;
   const cupoCritico = tieneCupos && cupos <= 4;
   const duracionMin =
     viaje.duracionMin ??
@@ -176,9 +171,6 @@ function ViajeCard({
         <BentoCard className="interactive-hover grid items-center gap-6 p-6 md:grid-cols-[1.2fr_1fr_auto]">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-secondary/25 px-3 py-0.5 text-xs font-medium text-foreground">
-                {viaje.claseServicio ?? 'Estándar'}
-              </span>
               {viaje.placaBus && (
                 <span className="tabular-nums text-xs text-muted-foreground">
                   Bus {viaje.placaBus}
@@ -187,28 +179,24 @@ function ViajeCard({
               <span
                 className={cn(
                   'tabular-nums rounded-full px-2.5 py-0.5 text-xs font-medium',
-                  cupoCritico
+                  agotado || cupoCritico
                     ? 'bg-destructive/15 text-destructive'
                     : tieneCupos
                       ? 'bg-muted text-foreground/85'
                       : 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
                 )}
               >
-                {tieneCupos
-                  ? `${cupos} ${cupos === 1 ? 'silla libre' : 'sillas libres'}`
-                  : 'Disponible'}
+                {agotado
+                  ? 'Agotado'
+                  : tieneCupos
+                    ? `${cupos}${viaje.capacidadTotal != null ? ` de ${viaje.capacidadTotal}` : ''} ${cupos === 1 ? 'silla libre' : 'sillas libres'}`
+                    : 'Disponible'}
               </span>
             </div>
 
             <h2 className="font-display text-xl font-semibold">
               {viaje.origen} → {viaje.destino}
             </h2>
-
-            {viaje.amenidades && viaje.amenidades.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {viaje.amenidades.join(' · ')}
-              </p>
-            )}
           </div>
 
           <div className="flex items-center gap-4 border-y border-border py-3 md:border-y-0 md:border-x md:px-6 md:py-0">
@@ -249,12 +237,27 @@ function ViajeCard({
               </p>
             </div>
 
-            <Link to={seatsUrl}>
-              <Button className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
-                <span>Seleccionar silla</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            {agotado || sinCupoSuficiente ? (
+              <Button
+                type="button"
+                disabled
+                variant="outline"
+                className="cursor-not-allowed opacity-65"
+              >
+                <span>
+                  {agotado
+                    ? 'Agotado'
+                    : `Solo ${cupos} ${cupos === 1 ? 'disponible' : 'disponibles'}`}
+                </span>
               </Button>
-            </Link>
+            ) : (
+              <Link to={seatsUrl}>
+                <Button className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
+                  <span>Seleccionar silla</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </Link>
+            )}
           </div>
         </BentoCard>
       </motion.div>
@@ -387,9 +390,6 @@ export function Buscar() {
     MAX_PASAJEROS,
     Math.max(1, Number(searchParams.get('pasajeros')) || 1),
   );
-  const initialClase = (searchParams.get('clase') ?? 'Todas') as
-    | 'Todas'
-    | ClaseServicio;
 
   const [origen, setOrigen] = useState(initialOrigen);
   const [destino, setDestino] = useState(initialDestino);
@@ -397,9 +397,6 @@ export function Buscar() {
   const [fecha, setFecha] = useState(initialFecha);
   const [pasajeros, setPasajeros] = useState(initialPasajeros);
   const [franja, setFranja] = useState<FranjaHoraria>('todos');
-  const [clase, setClase] = useState<'Todas' | ClaseServicio>(
-    CLASES.includes(initialClase) ? initialClase : 'Todas',
-  );
   const [orden, setOrden] = useState<OrdenViaje>('salida-asc');
 
   const idOrigen = useMemo(() => {
@@ -432,20 +429,17 @@ export function Buscar() {
     destino?: string;
     fecha?: string;
     pasajeros?: number;
-    clase?: 'Todas' | ClaseServicio;
   }) => {
     const params = new URLSearchParams();
     const o = (next.origen ?? origen).trim();
     const d = (next.destino ?? destino).trim();
     const f = next.fecha ?? fecha;
     const p = next.pasajeros ?? pasajeros;
-    const c = next.clase ?? clase;
 
     if (o) params.set('origen', o);
     if (d) params.set('destino', d);
     if (f) params.set('fecha', f);
     if (p > 1) params.set('pasajeros', String(p));
-    if (c !== 'Todas') params.set('clase', c);
     setSearchParams(params, { replace: true });
   };
 
@@ -466,7 +460,6 @@ export function Buscar() {
     setFecha('');
     setPasajeros(1);
     setFranja('todos');
-    setClase('Todas');
     setOrden('salida-asc');
     setSearchParams(new URLSearchParams(), { replace: true });
   };
@@ -488,15 +481,6 @@ export function Buscar() {
       if (!matchesFranja(viaje.fechaHoraSalida, franja)) {
         return false;
       }
-      if (clase !== 'Todas' && viaje.claseServicio !== clase) {
-        return false;
-      }
-      if (
-        viaje.cuposDisponibles != null &&
-        viaje.cuposDisponibles < pasajeros
-      ) {
-        return false;
-      }
       return true;
     });
 
@@ -508,7 +492,7 @@ export function Buscar() {
         new Date(b.fechaHoraSalida).getTime()
       );
     });
-  }, [clase, destino, fecha, franja, orden, origen, pasajeros, viajes]);
+  }, [destino, fecha, franja, orden, origen, viajes]);
 
   return (
     <div className="isolate space-y-6">
@@ -679,8 +663,7 @@ export function Buscar() {
           }
           className="text-sm text-muted-foreground"
         >
-          Compara horarios, clase de servicio y sillas disponibles antes de
-          reservar.
+          Compara horarios, tarifas y sillas disponibles antes de reservar.
         </motion.p>
       </div>
 
@@ -887,27 +870,6 @@ export function Buscar() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CLASES.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => {
-                    setClase(item);
-                    syncQuery({ clase: item });
-                  }}
-                  className={cn(
-                    'cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150',
-                    clase === item
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted/70 text-foreground/85 hover:bg-muted',
-                  )}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <span>Orden:</span>
               <select
@@ -946,7 +908,7 @@ export function Buscar() {
                 : 'salidas encontradas'
               }`}
         </span>
-        {(origen || destino || fecha || franja !== 'todos' || clase !== 'Todas') && (
+        {(origen || destino || fecha || franja !== 'todos') && (
           <button
             type="button"
             onClick={handleClearFilters}
@@ -978,22 +940,22 @@ export function Buscar() {
         {!isLoading && !isError && viajesFiltrados.length === 0 && (
           <EmptyState
             icon={
-              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+              origen || destino || fecha || franja !== 'todos'
                 ? CalendarX2
                 : Bus
             }
             title={
-              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+              origen || destino || fecha || franja !== 'todos'
                 ? 'Sin salidas con esos filtros'
                 : 'No hay salidas programadas por ahora'
             }
             description={
-              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+              origen || destino || fecha || franja !== 'todos'
                 ? 'Prueba otra fecha, cambia la franja horaria o limpia los filtros para ver todo el catalogo.'
                 : 'No encontramos viajes activos disponibles en este momento. Vuelve a intentarlo en unos segundos.'
             }
             action={
-              origen || destino || fecha || franja !== 'todos' || clase !== 'Todas'
+              origen || destino || fecha || franja !== 'todos'
                 ? { label: 'Mostrar todas las salidas', onClick: handleClearFilters }
                 : { label: 'Actualizar catalogo', onClick: () => void refetch() }
             }

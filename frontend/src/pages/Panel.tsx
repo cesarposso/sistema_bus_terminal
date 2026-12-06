@@ -11,10 +11,19 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createPortal } from 'react-dom';
 
-import { ApiError, type BusRespuesta, type ConductorRespuesta } from '@/api';
+import { type BusRespuesta, type ConductorRespuesta } from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import {
+  BusesAdminTab,
+  ConductoresAdminTab,
+  RutasAdminTab,
+} from '@/features/admin/OperacionCrudTabs';
+import {
+  classifyOperationError,
+  type FormFeedback,
+} from '@/features/admin/operationErrors';
 import {
   type AccionEstadoViaje,
   useAsignarBus,
@@ -38,6 +47,14 @@ import { cn } from '@/lib/utils';
 import type { EstadoViaje, Viaje } from '@/types';
 
 type FiltroFlota = 'TODOS' | 'CRITICOS' | 'NORMALES';
+type PanelTab = 'viajes' | 'rutas' | 'buses' | 'conductores';
+
+const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
+  { id: 'viajes', label: 'Viajes' },
+  { id: 'rutas', label: 'Rutas' },
+  { id: 'buses', label: 'Buses' },
+  { id: 'conductores', label: 'Conductores' },
+];
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
@@ -58,37 +75,16 @@ interface ViajeFormState {
   estado: EstadoViaje;
 }
 
-interface FormFeedback {
-  message: string;
-  isConflict: boolean;
-}
-
 function getAllowedStates(current: EstadoViaje): readonly EstadoViaje[] {
   if (current === 'PROGRAMADO') return ['PROGRAMADO', 'EN_CURSO', 'CANCELADO'];
   if (current === 'EN_CURSO') return ['EN_CURSO', 'FINALIZADO'];
   return [current];
 }
 
-function classifyOperationError(error: unknown, fallback: string): FormFeedback {
-  if (error instanceof ApiError) {
-    if (error.status === 409) {
-      return {
-        message: `Conflicto de programacion: ${error.message}`,
-        isConflict: true,
-      };
-    }
-    if (error.status === 422) {
-      return {
-        message: `Datos invalidos: ${error.message}`,
-        isConflict: false,
-      };
-    }
-    return { message: error.message, isConflict: false };
-  }
-  return {
-    message: error instanceof Error ? error.message : fallback,
-    isConflict: false,
-  };
+function toBogotaDateIso(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return getLocalDateIso(1);
+  return parsed.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 }
 
 function formatDateBogota(isoDate: string): string {
@@ -271,7 +267,8 @@ function FleetGeoMap({
         routeKey,
         pos: interpolateProjected(a, b, progress),
         progressPct: Math.round(progress * 100),
-        critico: (viaje.cuposDisponibles ?? 10) <= 4,
+        critico:
+          viaje.cuposDisponibles != null && viaje.cuposDisponibles <= 4,
       });
     });
 
@@ -498,7 +495,9 @@ function FleetGeoMap({
                     activeBus.critico ? 'text-destructive' : 'text-[#84A98C]',
                   )}
                 >
-                  {activeBus.viaje.cuposDisponibles ?? 10} sillas libres
+                  {activeBus.viaje.cuposDisponibles != null
+                    ? `${activeBus.viaje.cuposDisponibles} sillas libres`
+                    : 'Sin bus asignado'}
                 </span>
                 <span className="text-[11px] text-[#A6B8AF]">
                   {activeBus.viaje.estado}
@@ -515,7 +514,7 @@ function FleetGeoMap({
 export function Panel() {
   const reduceMotion = Boolean(useReducedMotion());
   const { data: viajes = [], isLoading, isError, refetch } = useViajesAdmin();
-  const { data: rutas = [] } = useRutas();
+  const { data: rutas = [] } = useRutas(true);
   const { data: buses = [] } = useBuses();
   const { data: conductores = [] } = useConductores();
 
@@ -524,6 +523,7 @@ export function Panel() {
   const asignarConductor = useAsignarConductor();
   const cambiarEstado = useCambiarEstadoViaje();
 
+  const [activeTab, setActiveTab] = useState<PanelTab>('viajes');
   const [filtro, setFiltro] = useState<FiltroFlota>('TODOS');
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
   const [panelFeedback, setPanelFeedback] = useState<{
@@ -581,6 +581,10 @@ export function Panel() {
     () => conductores.filter((c) => c.estado === 'ACTIVO'),
     [conductores],
   );
+  const rutasActivas = useMemo(
+    () => rutas.filter((r) => r.activa),
+    [rutas],
+  );
 
   const viajesLista = useMemo(() => {
     return viajes.map((v) => {
@@ -588,25 +592,29 @@ export function Panel() {
       return {
         ...v,
         placaBus: bus?.placa ?? v.placaBus,
-        capacidadTotal: bus?.capacidad ?? v.capacidadTotal ?? 40,
+        capacidadTotal: v.capacidadTotal ?? bus?.capacidad ?? null,
+        cuposDisponibles: v.cuposDisponibles ?? null,
       };
     });
   }, [busesById, viajes]);
 
   const metricas = useMemo(() => {
-    const totalCapacidad = viajesLista.reduce(
-      (acc, v) => acc + (v.capacidadTotal ?? 40),
+    const conCapacidad = viajesLista.filter(
+      (v) => v.capacidadTotal != null && v.cuposDisponibles != null,
+    );
+    const totalCapacidad = conCapacidad.reduce(
+      (acc, v) => acc + (v.capacidadTotal ?? 0),
       0,
     );
-    const totalLibres = viajesLista.reduce(
-      (acc, v) => acc + (v.cuposDisponibles ?? 10),
+    const totalLibres = conCapacidad.reduce(
+      (acc, v) => acc + (v.cuposDisponibles ?? 0),
       0,
     );
     const ocupadas = Math.max(0, totalCapacidad - totalLibres);
     const ocupacionPct =
       totalCapacidad > 0 ? Math.round((ocupadas / totalCapacidad) * 100) : 0;
     const criticos = viajesLista.filter(
-      (v) => (v.cuposDisponibles ?? 10) <= 4,
+      (v) => v.cuposDisponibles != null && v.cuposDisponibles <= 4,
     );
     const criticosPct =
       viajesLista.length > 0
@@ -637,7 +645,7 @@ export function Panel() {
 
   const viajesVisibles = useMemo(() => {
     return viajesLista.filter((v) => {
-      const esCritico = (v.cuposDisponibles ?? 10) <= 4;
+      const esCritico = v.cuposDisponibles != null && v.cuposDisponibles <= 4;
       if (filtro === 'CRITICOS') return esCritico;
       if (filtro === 'NORMALES') return !esCritico;
       return true;
@@ -645,7 +653,7 @@ export function Panel() {
   }, [filtro, viajesLista]);
 
   const openCreateModal = () => {
-    const firstRuta = rutas[0];
+    const firstRuta = rutasActivas[0];
     setEditingViaje(null);
     setForm({
       idRuta: firstRuta ? String(firstRuta.idRuta) : '',
@@ -666,7 +674,7 @@ export function Panel() {
     setEditingViaje(viaje);
     setForm({
       idRuta: String(viaje.idRuta),
-      fechaSalida: getLocalDateIso(1),
+      fechaSalida: toBogotaDateIso(viaje.fechaHoraSalida),
       horaSalida: formatTimeShort(viaje.fechaHoraSalida),
       precio: String(viaje.precio),
       idBus: viaje.idBus ? String(viaje.idBus) : '',
@@ -833,6 +841,38 @@ export function Panel() {
         </span>
       </div>
 
+      {/* Navegación por pestañas del panel operativo */}
+      <div
+        role="tablist"
+        aria-label="Módulos del panel operativo"
+        className="inline-flex flex-wrap gap-1.5 rounded-full border border-border bg-card/80 p-1"
+      >
+        {PANEL_TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === item.id}
+            onClick={() => setActiveTab(item.id)}
+            className={cn(
+              'cursor-pointer rounded-full px-4 py-1.5 text-xs font-medium transition-colors duration-150',
+              activeTab === item.id
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-foreground/80 hover:bg-muted hover:text-foreground',
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'rutas' && <RutasAdminTab />}
+      {activeTab === 'buses' && <BusesAdminTab />}
+      {activeTab === 'conductores' && <ConductoresAdminTab />}
+
+      {activeTab === 'viajes' && (
+        <>
+
       {/* Medidores tipo velocímetro */}
       <div data-tour="panel-metricas" className="grid gap-4 md:grid-cols-3">
         <SpeedometerGauge
@@ -989,8 +1029,11 @@ export function Panel() {
               </thead>
               <tbody>
                 {viajesVisibles.map((viaje) => {
-                  const libres = viaje.cuposDisponibles ?? 10;
-                  const critico = libres <= 4;
+                  const tieneCupos =
+                    viaje.cuposDisponibles != null &&
+                    viaje.capacidadTotal != null;
+                  const libres = viaje.cuposDisponibles ?? 0;
+                  const critico = tieneCupos && libres <= 4;
                   const confirming = confirmCancelId === viaje.idViaje;
                   const conductor = viaje.idConductor
                     ? conductoresById.get(viaje.idConductor)
@@ -1031,7 +1074,11 @@ export function Panel() {
                               : 'bg-muted text-foreground/85',
                           )}
                         >
-                          {libres} libres
+                          {tieneCupos
+                            ? libres === 0
+                              ? 'Agotado'
+                              : `${libres} / ${viaje.capacidadTotal} libres`
+                            : 'Sin bus'}
                         </span>
                       </td>
                       <td className="px-3 py-3">
@@ -1111,6 +1158,8 @@ export function Panel() {
       <div data-tour="panel-mapa">
         <FleetGeoMap viajes={viajesLista} reduceMotion={reduceMotion} />
       </div>
+        </>
+      )}
 
       {/* Modal de creación / edición de viaje */}
       {typeof document !== 'undefined' &&
@@ -1193,7 +1242,7 @@ export function Panel() {
                               className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <option value="">Selecciona una ruta</option>
-                              {rutas.map((ruta) => (
+                              {rutasActivas.map((ruta) => (
                                 <option key={ruta.idRuta} value={ruta.idRuta}>
                                   {ruta.ciudadOrigen.nombre} →{' '}
                                   {ruta.ciudadDestino.nombre}
