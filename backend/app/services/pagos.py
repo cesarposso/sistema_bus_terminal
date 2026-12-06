@@ -79,7 +79,7 @@ class CompraPorPagar:
 
 class ConsultaCompras(Protocol):
     """Lo que Pagos le pregunta a Ventas. Lo implementa ``services.ventas_puertos.ComprasDeVentas``
-    y se conecta en ``main.py`` con ``configurar_compras`` (Pagos NO importa Ventas)."""
+    y se conecta en ``main.py`` con ``app.dependency_overrides`` (Pagos NO importa Ventas)."""
 
     def obtener_compra(self, db: Session, id_compra: int) -> CompraPorPagar | None:
         """Debe BLOQUEAR la compra (``FOR UPDATE``) hasta el commit del paso (a):
@@ -112,18 +112,9 @@ class ComprasNoDisponibles:
         return None
 
 
-_compras: ConsultaCompras = ComprasNoDisponibles()
-
-
-def configurar_compras(compras: ConsultaCompras) -> None:
-    """La llama ``main.py`` (que sí conoce a Ventas) al arrancar."""
-    global _compras
-    _compras = compras
-
-
 def get_consulta_compras() -> ConsultaCompras:
-    """Dependencia de FastAPI (las pruebas la reemplazan por una falsa)."""
-    return _compras
+    """Dependencia de FastAPI (``main.py`` y las pruebas la reemplazan por su implementación)."""
+    return ComprasNoDisponibles()
 
 
 # ------------------------------------------------------------------ pagos
@@ -184,13 +175,28 @@ def procesar_pago(
         raise ServicioNoDisponibleError(MENSAJE_EN_VERIFICACION) from error
 
     # (c) Transacción corta para guardar el resultado.
-    resultado, compra_confirmada = _aplicar_respuesta_de_cobro(db, compras, id_pago, respuesta)
+    resultado, compra_confirmada, ya_reembolsado, cobro_tardio = _aplicar_respuesta_de_cobro(
+        db, compras, id_pago, respuesta
+    )
+    if cobro_tardio:
+        devuelto = _devolver_cobro_tardio(pasarela, resultado, respuesta.referencia or "")
+        detalle_devolucion = (
+            "Se devolvió el dinero completo" if devuelto else "La devolución quedó en proceso de verificación"
+        )
+        raise ReglaNegocioError(
+            f"El cobro tardío llegó cuando el pago ya había sido conciliado como rechazado. {detalle_devolucion}"
+        )
     if resultado.esta_aprobado():
+        if ya_reembolsado:
+            raise ReglaNegocioError("El pago ya había sido conciliado y devuelto porque la compra no era válida")
         if not compra_confirmada:
-            _devolver_pago_completo(db, pasarela, resultado.id_pago)  # regla 13
+            devuelto = _devolver_pago_completo(db, pasarela, resultado.id_pago)  # regla 13
+            detalle_devolucion = (
+                "Se devolvió el dinero completo" if devuelto else "La devolución quedó en proceso de verificación"
+            )
             raise ReglaNegocioError(
                 "El pago se aprobó, pero la compra ya no era válida (venció la reserva o el viaje "
-                "ya no está a la venta). Se devolvió el dinero completo"
+                f"ya no está a la venta). {detalle_devolucion}"
             )
         _avisar_compra_confirmada(db, compras, resultado, tareas)
     return resultado
@@ -208,9 +214,9 @@ def referencia_de_reembolso(reembolso: Reembolso) -> str:
 
 def _aplicar_respuesta_de_cobro(
     db: Session, compras: ConsultaCompras, id_pago: int, respuesta: RespuestaPasarela
-) -> tuple[Pago, bool]:
+) -> tuple[Pago, bool, bool, bool]:
     """Paso (c). Si se aprobó, Ventas emite los tiquetes en ESTA transacción."""
-    confirmada = {"valor": False}
+    estado = {"confirmada": False, "ya_reembolsado": False, "cobro_tardio": False}
 
     def aplicar() -> Pago:
         pago = repo.obtener_pago_para_actualizar(db, id_pago)
@@ -220,17 +226,22 @@ def _aplicar_respuesta_de_cobro(
                 "CONCILIAR: la pasarela respondió (aprobada=%s) para el pago %s, que ya estaba %s",
                 respuesta.aprobada, id_pago, pago.estado.value,
             )
-            confirmada["valor"] = True
+            if pago.estado == EstadoPago.APROBADO:
+                ya_devuelto = any(r.id_cancelacion is None for r in pago.reembolsos)
+                estado["ya_reembolsado"] = ya_devuelto
+                estado["confirmada"] = not ya_devuelto
+            elif pago.estado == EstadoPago.RECHAZADO and respuesta.aprobada and respuesta.referencia:
+                estado["cobro_tardio"] = True
             return pago
         if respuesta.aprobada and respuesta.referencia:
             pago.confirmar(respuesta.referencia, respuesta.codigo_autorizacion)
-            confirmada["valor"] = compras.confirmar_compra(db, pago.id_compra, Decimal(pago.valor))
+            estado["confirmada"] = compras.confirmar_compra(db, pago.id_compra, Decimal(pago.valor))
         else:
             pago.rechazar(respuesta.motivo_rechazo or "Rechazado por la pasarela")
         return pago
 
     pago = _guardar_resultado(db, aplicar, f"pago {id_pago}", respuesta)
-    return pago, confirmada["valor"]
+    return pago, estado["confirmada"], estado["ya_reembolsado"], estado["cobro_tardio"]
 
 
 def _avisar_compra_confirmada(
@@ -255,17 +266,39 @@ def _avisar(db: Session, compras: ConsultaCompras, id_pago: int, id_compra: int)
         logger.exception("Falló el aviso posterior al pago %s (el pago sigue APROBADO)", id_pago)
 
 
-def _devolver_pago_completo(db: Session, pasarela: PasarelaPago, id_pago: int) -> None:
+def _devolver_cobro_tardio(pasarela: PasarelaPago, pago: Pago, referencia_pasarela: str) -> bool:
+    """Devuelve en pasarela un cobro aprobado cuando el pago ya había sido conciliado como RECHAZADO."""
+    try:
+        respuesta = pasarela.reembolsar(
+            referencia_pasarela,
+            Decimal(pago.valor),
+            referencia_interna=f"REEMBOLSO-TARDIO-{pago.id_pago}",
+        )
+        return bool(respuesta.aprobada and respuesta.referencia)
+    except Exception:
+        logger.critical(
+            "CONCILIAR: no se pudo devolver el cobro tardío del pago %s (referencia=%s)",
+            pago.id_pago, referencia_pasarela, exc_info=True,
+        )
+        return False
+
+
+def _devolver_pago_completo(db: Session, pasarela: PasarelaPago, id_pago: int) -> bool:
     """Regla 13: se cobró una compra que ya no existe como tal. Se devuelve todo."""
     logger.warning("El pago %s se aprobó para una compra que ya no se podía confirmar: se devuelve", id_pago)
     try:
         pago = repo.obtener_pago(db, id_pago)
+        if pago is None:
+            return False
         saldo = pago.saldo_reembolsable()
-        if saldo > 0:
-            solicitar_reembolso(db, pasarela, id_pago, None, saldo)
+        if saldo <= 0:
+            return True
+        reembolso = solicitar_reembolso(db, pasarela, id_pago, None, saldo)
+        return reembolso.estado == EstadoReembolso.PROCESADO
     except Exception:
         db.rollback()
         logger.critical("CONCILIAR: no se pudo devolver el pago %s de una compra no confirmada", id_pago, exc_info=True)
+        return False
 
 
 def _guardar_resultado(db: Session, aplicar, que: str, respuesta: RespuestaPasarela):
@@ -356,7 +389,13 @@ def solicitar_reembolso(
     # el bloqueo del pago antes de ir a la pasarela.
     try:
         repo.guardar(db, reembolso)
-        datos = (reembolso.id_reembolso, pago.referencia_pasarela or "", Decimal(valor), referencia_de_reembolso(reembolso))
+        datos = (
+            reembolso.id_reembolso,
+            pago.referencia_pasarela or "",
+            Decimal(valor),
+            referencia_de_reembolso(reembolso),
+            reembolso.intentos,
+        )
         confirmar(db)
     except IntegrityError as error:  # otra petición registró la misma cancelación
         db.rollback()
@@ -371,7 +410,7 @@ def reintentar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int)
     if reembolso is None:
         raise NoEncontradoError(f"Reembolso {id_reembolso} no encontrado")
     pago = repo.obtener_pago_para_actualizar(db, reembolso.id_pago)  # bloquea la fila
-    db.refresh(reembolso)  # estado actual, ya con el pago bloqueado
+    reembolso = repo.obtener_reembolso_para_actualizar(db, id_reembolso)
     if reembolso.estado != EstadoReembolso.FALLIDO:
         raise ReglaNegocioError("Solo se puede reintentar un reembolso FALLIDO")
     saldo_sin_este = pago.saldo_reembolsable()  # los FALLIDOS no restan
@@ -379,8 +418,15 @@ def reintentar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int)
         raise ReglaNegocioError(f"El valor supera el saldo reembolsable ({saldo_sin_este})")
 
     reembolso.estado = EstadoReembolso.PENDIENTE  # vuelve a apartar el saldo
+    reembolso.fecha_solicitud = ahora_utc()  # reinicia la ventana antes de permitir conciliar
     reembolso.intentos += 1  # referencia interna nueva: el intento anterior fue rechazado
-    datos = (reembolso.id_reembolso, pago.referencia_pasarela or "", Decimal(reembolso.valor), referencia_de_reembolso(reembolso))
+    datos = (
+        reembolso.id_reembolso,
+        pago.referencia_pasarela or "",
+        Decimal(reembolso.valor),
+        referencia_de_reembolso(reembolso),
+        reembolso.intentos,
+    )
     confirmar(db)
     return _reembolsar_y_guardar(db, pasarela, *datos)
 
@@ -393,7 +439,13 @@ def obtener_reembolso(db: Session, id_reembolso: int, usuario: UsuarioAutenticad
 
 
 def _reembolsar_y_guardar(
-    db: Session, pasarela: PasarelaPago, id_reembolso: int, referencia_pago: str, valor: Decimal, referencia_interna: str
+    db: Session,
+    pasarela: PasarelaPago,
+    id_reembolso: int,
+    referencia_pago: str,
+    valor: Decimal,
+    referencia_interna: str,
+    intento_esperado: int,
 ) -> Reembolso:
     # (b) Pasarela, sin transacción abierta.
     try:
@@ -407,9 +459,12 @@ def _reembolsar_y_guardar(
 
     # (c) Transacción corta para guardar el resultado.
     def aplicar() -> Reembolso:
-        reembolso = repo.obtener_reembolso(db, id_reembolso)
-        if reembolso.estado != EstadoReembolso.PENDIENTE:
-            logger.critical("CONCILIAR: respuesta tardía para el reembolso %s (ya %s)", id_reembolso, reembolso.estado.value)
+        reembolso = repo.obtener_reembolso_para_actualizar(db, id_reembolso)
+        if reembolso.estado != EstadoReembolso.PENDIENTE or reembolso.intentos != intento_esperado:
+            logger.critical(
+                "CONCILIAR: respuesta tardía para el reembolso %s intento %s (estado=%s, intento=%s)",
+                id_reembolso, intento_esperado, reembolso.estado.value, reembolso.intentos,
+            )
             return reembolso
         if respuesta.aprobada and respuesta.referencia:
             reembolso.marcar_procesado(respuesta.referencia)
@@ -432,11 +487,11 @@ def conciliar_pago(db: Session, pasarela: PasarelaPago, compras: ConsultaCompras
     respuesta = _consultar(pasarela, referencia_de_pago(id_pago))
     if respuesta is None:
         respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="La pasarela no recibió el cobro")
-    resultado, compra_confirmada = _aplicar_respuesta_de_cobro(db, compras, id_pago, respuesta)
+    resultado, compra_confirmada, ya_reembolsado, _ = _aplicar_respuesta_de_cobro(db, compras, id_pago, respuesta)
     if resultado.esta_aprobado():
         if compra_confirmada:
             _avisar_compra_confirmada(db, compras, resultado)
-        else:
+        elif not ya_reembolsado:
             _devolver_pago_completo(db, pasarela, id_pago)
             db.refresh(resultado)
     return resultado
@@ -449,6 +504,7 @@ def conciliar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int) 
         raise NoEncontradoError(f"Reembolso {id_reembolso} no encontrado")
     _exigir_conciliable(reembolso.estado == EstadoReembolso.PENDIENTE, reembolso.fecha_solicitud)
     referencia = referencia_de_reembolso(reembolso)
+    intento_esperado = reembolso.intentos
     db.rollback()
     respuesta = _consultar(pasarela, referencia)
     if respuesta is None:
@@ -456,8 +512,8 @@ def conciliar_reembolso(db: Session, pasarela: PasarelaPago, id_reembolso: int) 
         respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="La pasarela no recibió el reembolso")
 
     def aplicar() -> Reembolso:
-        actual = repo.obtener_reembolso(db, id_reembolso)
-        if actual.estado == EstadoReembolso.PENDIENTE:
+        actual = repo.obtener_reembolso_para_actualizar(db, id_reembolso)
+        if actual.estado == EstadoReembolso.PENDIENTE and actual.intentos == intento_esperado:
             if respuesta.aprobada and respuesta.referencia:
                 actual.marcar_procesado(respuesta.referencia)
             else:

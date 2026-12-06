@@ -48,6 +48,8 @@ GEMINI.md
 .antigravity/
 .agent/
 .agents/
+.codex/
+.impeccable/
 brain/
 artifacts/
 .cursor/
@@ -68,6 +70,7 @@ artifacts/
 .trae/
 .zed/
 AGENTS.md
+CONTEXT_AI.md
 PROMPT*.md
 prompts/
 ai-notes/
@@ -118,6 +121,7 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+skills-lock.json
 
 *.swp
 *.swo

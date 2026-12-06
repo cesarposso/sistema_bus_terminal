@@ -7,8 +7,7 @@ from typing import Annotated
 from pydantic import ConfigDict, Field, PlainSerializer, field_validator
 
 from app.enums import EstadoCompra, EstadoSilla, EstadoTiquete, TipoDocumento, UbicacionSilla
-from app.schemas.base import BaseSchema, Dinero, FechaHoraUtc
-from app.schemas.identidad import _validar_nombre
+from app.schemas.base import BaseSchema, Dinero, FechaHoraUtc, _validar_nombre
 
 MAX_PASAJEROS = 5  # igual que Compra.MAX_PASAJEROS (RN-01)
 

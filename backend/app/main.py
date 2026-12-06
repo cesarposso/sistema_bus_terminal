@@ -14,9 +14,11 @@ from app.services import ventas_puertos as puertos_ventas
 validar_configuracion()  # en producción falla al arrancar si la configuración es insegura
 
 # Puertos entre dominios: Operación y Pagos NO importan Ventas (evita ciclos);
-# aquí, que sí conoce a todos, se les entrega la implementación real.
-servicio_operacion.configurar_ventas(puertos_ventas.TiquetesDeViaje())
-servicio_pagos.configurar_compras(puertos_ventas.ComprasDeVentas())
+# aquí, que sí conoce a todos, se les entrega la implementación real por DI.
+PUERTOS_POR_DEFECTO = {
+    servicio_operacion.get_ventas_de_viaje: lambda: puertos_ventas.TiquetesDeViaje(),
+    servicio_pagos.get_consulta_compras: lambda: puertos_ventas.ComprasDeVentas(),
+}
 
 
 def opciones_documentacion(es_desarrollo: bool) -> dict:
@@ -26,6 +28,7 @@ def opciones_documentacion(es_desarrollo: bool) -> dict:
 
 
 app = FastAPI(title=settings.app_name, **opciones_documentacion(settings.es_desarrollo))
+app.dependency_overrides.update(PUERTOS_POR_DEFECTO)
 
 # Rutas cuyas respuestas llevan datos personales o tokens: nadie las guarda en caché.
 RUTAS_SIN_CACHE = (f"{settings.api_v1_prefix}/auth", f"{settings.api_v1_prefix}/usuarios",

@@ -7,8 +7,9 @@ viaje -> compras (por id) -> sillas (por id).
 """
 
 from collections.abc import Iterable
+from datetime import datetime
 
-from sqlalchemy import delete, exists, func, select, text
+from sqlalchemy import delete, exists, func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.enums import EstadoCompra, EstadoTiquete, TipoDocumento
@@ -234,3 +235,62 @@ def pasajero_tiene_tiquetes_pagados(db: Session, id_pasajero: int) -> bool:
         .where(Tiquete.id_pasajero == id_pasajero, Compra.estado == EstadoCompra.PAGADA)
     )
     return db.scalar(consulta) > 0
+
+
+def ids_compras_pendientes_de_pasajero(db: Session, id_pasajero: int) -> list[int]:
+    consulta = (
+        select(Tiquete.id_compra)
+        .join(Tiquete.compra)
+        .where(Tiquete.id_pasajero == id_pasajero, Compra.estado == EstadoCompra.PENDIENTE_PAGO)
+        .distinct()
+    )
+    return list(db.scalars(consulta))
+
+
+def ids_compras_pendientes_vencidas_de_viajes(
+    db: Session, ids_viaje: list[int], limite_expiracion: datetime
+) -> list[int]:
+    """Ids de compras PENDIENTE_PAGO cuya ventana de reserva + margen ya venció."""
+    if not ids_viaje:
+        return []
+    consulta = (
+        select(Compra.id_compra)
+        .join(Tiquete, Tiquete.id_compra == Compra.id_compra)
+        .join(SillaViaje, SillaViaje.id_silla_viaje == Tiquete.id_silla_viaje)
+        .where(
+            SillaViaje.id_viaje.in_(ids_viaje),
+            Tiquete.estado == EstadoTiquete.ACTIVO,
+            Compra.estado == EstadoCompra.PENDIENTE_PAGO,
+            Compra.fecha_hora_expiracion <= limite_expiracion,
+        )
+        .distinct()
+    )
+    return list(db.scalars(consulta))
+
+
+def contar_ocupadas_por_viaje(
+    db: Session, ids_viaje: list[int], limite_expiracion: datetime, compras_con_pago: set[int]
+) -> dict[int, int]:
+    """Cuenta en una sola consulta los tiquetes ACTIVOS que ocupan silla en cada viaje."""
+    if not ids_viaje:
+        return {}
+    reserva_no_vencida = Compra.fecha_hora_expiracion > limite_expiracion
+    if compras_con_pago:
+        reserva_vigente = or_(reserva_no_vencida, Compra.id_compra.in_(compras_con_pago))
+    else:
+        reserva_vigente = reserva_no_vencida
+    consulta = (
+        select(SillaViaje.id_viaje, func.count(Tiquete.id_tiquete))
+        .join(Tiquete, Tiquete.id_silla_viaje == SillaViaje.id_silla_viaje)
+        .join(Compra, Compra.id_compra == Tiquete.id_compra)
+        .where(
+            SillaViaje.id_viaje.in_(ids_viaje),
+            Tiquete.estado == EstadoTiquete.ACTIVO,
+            or_(
+                Compra.estado == EstadoCompra.PAGADA,
+                (Compra.estado == EstadoCompra.PENDIENTE_PAGO) & reserva_vigente,
+            ),
+        )
+        .group_by(SillaViaje.id_viaje)
+    )
+    return {id_viaje: int(total) for id_viaje, total in db.execute(consulta)}

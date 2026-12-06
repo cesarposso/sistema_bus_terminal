@@ -102,6 +102,7 @@ class SillaViaje(Base):
     def liberar(self) -> None:
         self.estado = EstadoSilla.DISPONIBLE
         self.compra = None
+        self.id_compra = None
         self.reservada_hasta = None
 
 
@@ -355,8 +356,8 @@ class Tiquete(Base):
         """None si el cliente puede cancelarlo; si no, el motivo (RN-05)."""
         if self.estado != EstadoTiquete.ACTIVO or self.compra.estado != EstadoCompra.PAGADA:
             return "Solo se puede cancelar un tiquete ACTIVO de una compra pagada"
-        if horas_para_salida < Cancelacion.HORAS_MINIMAS:
-            return f"No se puede cancelar con menos de {Cancelacion.HORAS_MINIMAS} horas para la salida"
+        if horas_para_salida <= Decimal("0"):
+            return "El viaje ya salió: ya no se puede cancelar el tiquete"
         return None
 
     def cancelar(self, horas_para_salida: Decimal, ahora: datetime) -> "Cancelacion":
@@ -389,12 +390,12 @@ class Cancelacion(Base):
         CheckConstraint("valor_reembolso >= 0", name="ck_cancelaciones_valor_no_negativo"),
     )
 
-    # RN-05 (propuesta del equipo, falta validarla con el profesor):
-    # (horas mínimas de anticipación, % de reembolso). Con menos de 2 h no se cancela.
+    # RN-05 (regla del negocio):
+    # > 24 h: 90 %, entre 24 h y 2 h: 50 %, < 2 h: 0 % (cancela y libera silla sin reembolso).
+    HORAS_ALTO = Decimal("24")
     HORAS_MINIMAS = Decimal("2")
     TABLA_REEMBOLSO = (
-        (Decimal("48"), Decimal("90")),
-        (Decimal("24"), Decimal("70")),
+        (HORAS_ALTO, Decimal("90")),
         (HORAS_MINIMAS, Decimal("50")),
     )
 
@@ -440,7 +441,8 @@ class Cancelacion(Base):
 
     @classmethod
     def obtener_porcentaje(cls, horas_anticipacion: Decimal) -> Decimal:
-        for minimo, porcentaje in cls.TABLA_REEMBOLSO:
-            if horas_anticipacion >= minimo:
-                return porcentaje
+        if horas_anticipacion > cls.HORAS_ALTO:
+            return Decimal("90")
+        if horas_anticipacion >= cls.HORAS_MINIMAS:
+            return Decimal("50")
         return Decimal("0")

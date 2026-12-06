@@ -1,5 +1,6 @@
 """Piezas comunes de todos los schemas (JSON en camelCase, dinero y fechas)."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
@@ -29,3 +30,23 @@ Dinero = Annotated[
 # SQLite devuelve fechas sin zona: sin esto el JSON saldría sin la "Z" final y
 # el navegador la leería como hora local.
 FechaHoraUtc = Annotated[datetime, AfterValidator(a_utc)]
+
+# Letras de cualquier idioma (con tildes y ñ), separadas por espacio, apóstrofo,
+# guion o punto. Ej.: "María José", "D'Angelo", "Pérez-Gómez", "Jr.".
+_PATRON_NOMBRE = re.compile(r"[^\W\d_]+(?:[ '.\-]+[^\W\d_]+)*\.?")
+
+
+def _validar_nombre(v: str) -> str:
+    """Evita guardar HTML o scripts en nombres (ej. ``<script>``).
+
+    React ya escapa el texto, pero estos nombres saldrán en correos y PDFs de
+    tiquetes: si allí no se escapan, sería una inyección de HTML/XSS.
+    """
+    v = " ".join(v.split())  # quita espacios repetidos y de los extremos
+    # El largo se vuelve a revisar DESPUÉS de quitar espacios: "  A  " cumplía
+    # min_length=2 por los espacios, pero el nombre real era de 1 letra.
+    if len(v) < 2:
+        raise ValueError("Debe tener al menos 2 letras")
+    if not _PATRON_NOMBRE.fullmatch(v):
+        raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
+    return v

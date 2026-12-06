@@ -3,7 +3,7 @@ import re
 from pydantic import EmailStr, Field, field_validator
 
 from app.enums import EstadoUsuario, Rol, TipoDocumento
-from app.schemas.base import BaseSchema, FechaHoraUtc
+from app.schemas.base import BaseSchema, FechaHoraUtc, _validar_nombre
 
 
 def _validar_contrasena(v: str) -> str:
@@ -12,27 +12,6 @@ def _validar_contrasena(v: str) -> str:
         raise ValueError("La contraseña no puede estar formada solo por espacios")
     if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
         raise ValueError("La contraseña debe contener al menos una letra y un número")
-    return v
-
-
-# Letras de cualquier idioma (con tildes y ñ), separadas por espacio, apóstrofo,
-# guion o punto. Ej.: "María José", "D'Angelo", "Pérez-Gómez", "Jr.".
-_PATRON_NOMBRE = re.compile(r"[^\W\d_]+(?:[ '.\-]+[^\W\d_]+)*\.?")
-
-
-def _validar_nombre(v: str) -> str:
-    """Evita guardar HTML o scripts en nombres (ej. ``<script>``).
-
-    React ya escapa el texto, pero estos nombres saldrán en correos y PDFs de
-    tiquetes: si allí no se escapan, sería una inyección de HTML/XSS.
-    """
-    v = " ".join(v.split())  # quita espacios repetidos y de los extremos
-    # El largo se vuelve a revisar DESPUÉS de quitar espacios: "  A  " cumplía
-    # min_length=2 por los espacios, pero el nombre real era de 1 letra.
-    if len(v) < 2:
-        raise ValueError("Debe tener al menos 2 letras")
-    if not _PATRON_NOMBRE.fullmatch(v):
-        raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
     return v
 
 

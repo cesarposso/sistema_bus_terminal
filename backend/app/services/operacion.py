@@ -34,7 +34,7 @@ Relación con Ventas (Central de tiquetes), en UNA sola dirección:
 - Operación -> Ventas: PROHIBIDO importar ``app.services.ventas`` (crearía un
   ciclo). Cuando Operación necesita algo de Ventas lo pide por el puerto
   ``VentasDeViaje`` (un Protocol definido AQUÍ). Ventas lo implementa y se
-  conecta en ``main.py`` con ``configurar_ventas(...)``. Si nadie lo conecta,
+  conecta en ``main.py`` con ``app.dependency_overrides``. Si nadie lo conecta,
   se usa ``VentasNoConectadas``, que FALLA (503) en vez de suponer que no hay
   nada vendido. Una prueba vigila que este archivo no importe Ventas.
 
@@ -47,19 +47,20 @@ Concurrencia (dos administradores, o un administrador y un cliente a la vez):
   orden en todas partes = sin bloqueos mutuos (deadlocks).
 """
 
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import ROUND_FLOOR, Decimal
 from typing import Protocol
 
 from sqlalchemy.orm import Session
 
 from app.core.tiempo import a_utc, ahora_utc
-from app.enums import CategoriaLicencia, EstadoBus, EstadoConductor, EstadoViaje
+from app.enums import CategoriaLicencia, EstadoBus, EstadoConductor, EstadoViaje, UbicacionSilla
 from app.models.operacion import (
     Bus,
     Ciudad,
     Conductor,
     Ruta,
-    Silla,
     Viaje,
 )
 from app.core.database import confirmar
@@ -116,24 +117,9 @@ class VentasDeViaje(Protocol):
         aquí Ventas pide los reembolsos a Pagos y avisa a los compradores."""
         ...
 
-
-class SinVentas:
-    """Solo para PRUEBAS de Operación aislada: nada vendido."""
-
-    def hay_sillas_vendidas(self, db: Session, id_viaje: int) -> bool:
-        return False
-
-    def al_cambiar_bus(self, db: Session, id_viaje: int) -> None:
-        return None
-
-    def al_iniciar_viaje(self, db: Session, id_viaje: int) -> None:
-        return None
-
-    def cancelar_tiquetes_del_viaje(self, db: Session, id_viaje: int) -> None:
-        return None
-
-    def despues_de_cancelar_viaje(self, db: Session, id_viaje: int) -> None:
-        return None
+    def ocupadas_por_viaje(self, db: Session, ids_viaje: list[int]) -> dict[int, int]:
+        """Cantidad de sillas vendidas o retenidas en cada viaje."""
+        ...
 
 
 class VentasNoConectadas:
@@ -147,21 +133,12 @@ class VentasNoConectadas:
         raise ServicioNoDisponibleError("El dominio Ventas no está conectado: no se puede modificar el viaje")
 
     hay_sillas_vendidas = al_cambiar_bus = al_iniciar_viaje = _fallar
-    cancelar_tiquetes_del_viaje = despues_de_cancelar_viaje = _fallar
-
-
-_ventas: VentasDeViaje = VentasNoConectadas()
-
-
-def configurar_ventas(ventas: VentasDeViaje) -> None:
-    """La llama ``main.py`` (que sí conoce a Ventas) al arrancar."""
-    global _ventas
-    _ventas = ventas
+    cancelar_tiquetes_del_viaje = despues_de_cancelar_viaje = ocupadas_por_viaje = _fallar
 
 
 def get_ventas_de_viaje() -> VentasDeViaje:
-    """Dependencia de FastAPI (las pruebas la reemplazan por una falsa)."""
-    return _ventas
+    """Dependencia de FastAPI (``main.py`` y las pruebas la reemplazan por su implementación)."""
+    return VentasNoConectadas()
 
 
 # ======================================================================= Ciudad
@@ -344,7 +321,7 @@ def cambiar_estado_conductor(db: Session, id_conductor: int, estado: EstadoCondu
 
 # ======================================================================== Viaje
 def programar_viaje(db: Session, datos: ViajeCrear, id_admin_creador: int) -> Viaje:
-    ruta = obtener_ruta(db, datos.id_ruta)
+    ruta = _ruta_bloqueada(db, datos.id_ruta)
     if not ruta.activa:
         raise ReglaNegocioError("No se pueden programar viajes en una ruta inactiva")
     salida = a_utc(datos.fecha_hora_salida)
@@ -368,6 +345,9 @@ def programar_viaje(db: Session, datos: ViajeCrear, id_admin_creador: int) -> Vi
     repo.guardar(db, viaje)
     confirmar(db)
     db.refresh(viaje)
+    if viaje.bus is not None:
+        viaje.capacidad_total = viaje.bus.capacidad
+        viaje.cupos_disponibles = viaje.bus.capacidad
     return viaje
 
 
@@ -377,30 +357,52 @@ def listar_viajes(
     id_ruta: int | None = None,
     limite: int = 100,
     desde: int = 0,
+    ventas: VentasDeViaje | None = None,
 ) -> list[Viaje]:
-    return repo.listar_viajes(db, estado, id_ruta, limite, desde)
+    viajes = repo.listar_viajes(db, estado, id_ruta, limite, desde)
+    if ventas is not None:
+        _anotar_cupos(db, viajes, ventas)
+    return viajes
 
 
-def buscar_viajes_disponibles(db: Session, id_origen: int, id_destino: int, fecha: date) -> list[Viaje]:
-    """Lo que ve el cliente al buscar: viajes PROGRAMADOS del día (hora Colombia)
-    que todavía no han salido."""
-    if not FECHA_MINIMA_BUSQUEDA <= fecha <= FECHA_MAXIMA_BUSQUEDA:
-        return []
-    inicio_dia = datetime.combine(fecha, time.min, tzinfo=ZONA_COLOMBIA)
-    desde = max(a_utc(inicio_dia), ahora_utc())
-    hasta = a_utc(inicio_dia + timedelta(days=1))
-    return repo.buscar_viajes(db, id_origen, id_destino, desde, hasta)
+def buscar_viajes_disponibles(
+    db: Session,
+    id_origen: int | None = None,
+    id_destino: int | None = None,
+    fecha: date | None = None,
+    limite: int = 50,
+    desde: int = 0,
+    ventas: VentasDeViaje | None = None,
+) -> list[Viaje]:
+    """Lo que ve el cliente al buscar: viajes PROGRAMADOS con bus que todavía no
+    han salido. Sin fecha, todos los próximos; con fecha, solo ese día (hora Colombia)."""
+    ahora = ahora_utc()
+    if fecha is not None:
+        if not FECHA_MINIMA_BUSQUEDA <= fecha <= FECHA_MAXIMA_BUSQUEDA:
+            return []
+        inicio_dia = datetime.combine(fecha, time.min, tzinfo=ZONA_COLOMBIA)
+        desde_fecha = max(a_utc(inicio_dia), ahora)
+        hasta = a_utc(inicio_dia + timedelta(days=1))
+    else:
+        desde_fecha = ahora
+        hasta = None
+    viajes = repo.buscar_viajes(db, id_origen, id_destino, desde_fecha, hasta, limite, desde)
+    if ventas is not None:
+        _anotar_cupos(db, viajes, ventas)
+    return viajes
 
 
-def obtener_viaje(db: Session, id_viaje: int) -> Viaje:
+def obtener_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = None) -> Viaje:
     viaje = repo.obtener_viaje(db, id_viaje)
     if viaje is None:
         raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
+    if ventas is not None:
+        _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
 def asignar_bus(db: Session, id_viaje: int, id_bus: int, ventas: VentasDeViaje | None = None) -> Viaje:
-    ventas = ventas or _ventas
+    ventas = ventas or VentasNoConectadas()
     viaje = _viaje_bloqueado(db, id_viaje)
     cambia = viaje.id_bus is not None and viaje.id_bus != id_bus
     if cambia and ventas.hay_sillas_vendidas(db, id_viaje):
@@ -412,19 +414,24 @@ def asignar_bus(db: Session, id_viaje: int, id_bus: int, ventas: VentasDeViaje |
         ventas.al_cambiar_bus(db, id_viaje)  # misma transacción
     confirmar(db)
     db.refresh(viaje)
+    _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
-def asignar_conductor(db: Session, id_viaje: int, id_conductor: int) -> Viaje:
+def asignar_conductor(
+    db: Session, id_viaje: int, id_conductor: int, ventas: VentasDeViaje | None = None
+) -> Viaje:
     viaje = _viaje_bloqueado(db, id_viaje)
     _asignar_conductor(db, viaje, id_conductor)
     confirmar(db)
     db.refresh(viaje)
+    if ventas is not None:
+        _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
 def iniciar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = None) -> Viaje:
-    ventas = ventas or _ventas
+    ventas = ventas or VentasNoConectadas()
     viaje = _viaje_bloqueado(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.PROGRAMADO, "iniciar")
     if viaje.id_bus is None or viaje.id_conductor is None:
@@ -433,21 +440,28 @@ def iniciar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = Non
     bus = _bus_bloqueado(db, viaje.id_bus)
     if bus.estado != EstadoBus.ACTIVO:
         raise ReglaNegocioError(f"El bus {bus.placa} no está ACTIVO")
+    if repo.hay_viaje_en_curso(db, id_bus=bus.id_bus, excluir_id_viaje=viaje.id_viaje):
+        raise ReglaNegocioError(f"El bus {bus.placa} ya tiene otro viaje EN_CURSO")
     conductor = _conductor_bloqueado(db, viaje.id_conductor)
     _validar_conductor(conductor, viaje)
+    if repo.hay_viaje_en_curso(db, id_conductor=conductor.id_conductor, excluir_id_viaje=viaje.id_viaje):
+        raise ReglaNegocioError("El conductor ya tiene otro viaje EN_CURSO")
     viaje.estado = EstadoViaje.EN_CURSO
     ventas.al_iniciar_viaje(db, id_viaje)  # las compras sin pagar vencen (misma transacción)
     confirmar(db)
     db.refresh(viaje)
+    _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
-def finalizar_viaje(db: Session, id_viaje: int) -> Viaje:
+def finalizar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = None) -> Viaje:
     viaje = _viaje_bloqueado(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.EN_CURSO, "finalizar")
     viaje.estado = EstadoViaje.FINALIZADO
     confirmar(db)
     db.refresh(viaje)
+    if ventas is not None:
+        _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
@@ -458,13 +472,14 @@ def cancelar_viaje(db: Session, id_viaje: int, ventas: VentasDeViaje | None = No
     segundo plano con ``ventas.despues_de_cancelar_viaje`` (así la respuesta
     no espera a la pasarela ni al SMTP por cada comprador).
     """
-    ventas = ventas or _ventas
+    ventas = ventas or VentasNoConectadas()
     viaje = _viaje_bloqueado(db, id_viaje)
     _exigir_estado(viaje, EstadoViaje.PROGRAMADO, "cancelar")
     viaje.cancelar()
     ventas.cancelar_tiquetes_del_viaje(db, id_viaje)  # misma transacción
     confirmar(db)
     db.refresh(viaje)
+    _anotar_cupos(db, [viaje], ventas)
     return viaje
 
 
@@ -538,41 +553,116 @@ def _asignar_conductor(db: Session, viaje: Viaje, id_conductor: int) -> None:
     viaje.id_conductor = conductor.id_conductor
 
 
-# ============================================== API interna para Ventas (central)
-# La Central de tiquetes (dominio Ventas) NO debe leer las tablas de Operación
-# directamente: usa estas funciones (o los endpoints equivalentes). Así, si
-# mañana Operación se vuelve un microservicio aparte, solo se cambia esto por
-# una llamada HTTP.
+def _anotar_cupos(db: Session, viajes: list[Viaje], ventas: VentasDeViaje) -> None:
+    con_bus = [v for v in viajes if v.bus is not None]
+    ocupadas = ventas.ocupadas_por_viaje(db, [v.id_viaje for v in con_bus]) if con_bus else {}
+    for viaje in viajes:
+        if viaje.bus is None:
+            viaje.capacidad_total = None
+            viaje.cupos_disponibles = None
+        else:
+            viaje.capacidad_total = viaje.bus.capacidad
+            viaje.cupos_disponibles = max(viaje.bus.capacidad - ocupadas.get(viaje.id_viaje, 0), 0)
 
-def obtener_viaje_para_vender(db: Session, id_viaje: int) -> Viaje:
+
+# ============================================== API interna para Ventas (central)
+# La Central de tiquetes (dominio Ventas) NO debe leer las tablas ni usar el ORM
+# de Operación directamente: usa estas funciones que devuelven DTOs inmutables.
+@dataclass(frozen=True)
+class SillaBusDTO:
+    """Representación inmutable de una silla física del bus para Ventas."""
+
+    id_silla: int
+    numero: int
+    ubicacion: UbicacionSilla
+
+
+@dataclass(frozen=True)
+class ViajeParaVenta:
+    """Snapshot inmutable de un viaje para Ventas (sin exponer el ORM)."""
+
+    id_viaje: int
+    estado: EstadoViaje
+    fecha_hora_salida: datetime
+    precio: Decimal
+    ruta_activa: bool
+    tiene_bus: bool
+    capacidad: int
+    sillas: tuple[SillaBusDTO, ...] = ()
+
+    def visible_al_publico(self) -> bool:
+        return self.estado in ESTADOS_PUBLICOS and self.ruta_activa
+
+    def se_puede_vender(self, momento: datetime | None = None) -> bool:
+        momento = momento or ahora_utc()
+        return (
+            self.estado == EstadoViaje.PROGRAMADO
+            and self.tiene_bus
+            and a_utc(self.fecha_hora_salida) > a_utc(momento)
+        )
+
+    def horas_para_salida(self, momento: datetime) -> Decimal:
+        segundos = (a_utc(self.fecha_hora_salida) - a_utc(momento)).total_seconds()
+        return (Decimal(segundos) / Decimal(3600)).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
+
+
+def _a_dto(viaje: Viaje, incluir_sillas: bool = False) -> ViajeParaVenta:
+    bus = viaje.bus
+    sillas = (
+        tuple(SillaBusDTO(id_silla=s.id_silla, numero=s.numero, ubicacion=s.ubicacion) for s in bus.sillas)
+        if incluir_sillas and bus is not None
+        else ()
+    )
+    return ViajeParaVenta(
+        id_viaje=viaje.id_viaje,
+        estado=viaje.estado,
+        fecha_hora_salida=viaje.fecha_hora_salida,
+        precio=Decimal(viaje.precio),
+        ruta_activa=viaje.ruta.activa,
+        tiene_bus=bus is not None,
+        capacidad=bus.capacidad if bus is not None else 0,
+        sillas=sillas,
+    )
+
+
+def obtener_info_viaje(db: Session, id_viaje: int, *, incluir_sillas: bool = False) -> ViajeParaVenta:
+    return _a_dto(obtener_viaje(db, id_viaje), incluir_sillas=incluir_sillas)
+
+
+def obtener_viaje_para_vender(db: Session, id_viaje: int) -> ViajeParaVenta:
     """El viaje con bloqueo COMPARTIDO, para reservar sillas (ver arriba)."""
     viaje = repo.obtener_viaje_para_vender(db, id_viaje)
     if viaje is None:
         raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
-    return viaje
+    return _a_dto(viaje, incluir_sillas=True)
 
 
-def viaje_visible_al_publico(viaje: Viaje) -> bool:
+def viaje_visible_al_publico(viaje: Viaje | ViajeParaVenta) -> bool:
     """Lo que puede consultar un cliente o visitante: viajes PROGRAMADOS o
     EN_CURSO de una ruta activa. Los demás solo los ve el administrador."""
+    if isinstance(viaje, ViajeParaVenta):
+        return viaje.visible_al_publico()
     return viaje.estado in ESTADOS_PUBLICOS and viaje.ruta.activa
 
 
-def capacidad_del_viaje(viaje: Viaje) -> int:
+def capacidad_del_viaje(viaje: Viaje | ViajeParaVenta) -> int:
+    if isinstance(viaje, ViajeParaVenta):
+        return viaje.capacidad
     return viaje.bus.capacidad if viaje.bus is not None else 0
 
 
-def obtener_sillas_de_viaje(db: Session, id_viaje: int) -> list[Silla]:
-    """Sillas del bus asignado al viaje. Ventas las usa para crear SillaViaje
-    (idViaje + idSilla + numeroSilla)."""
+def obtener_sillas_de_viaje(db: Session, id_viaje: int) -> list[SillaBusDTO]:
+    """Sillas del bus asignado al viaje como DTOs inmutables."""
     viaje = obtener_viaje(db, id_viaje)
     if viaje.bus is None:
         raise ReglaNegocioError("El viaje todavía no tiene bus asignado")
-    return list(viaje.bus.sillas)
+    return [SillaBusDTO(id_silla=s.id_silla, numero=s.numero, ubicacion=s.ubicacion) for s in viaje.bus.sillas]
 
 
-def viaje_se_puede_vender(viaje: Viaje, momento: datetime | None = None) -> bool:
+def viaje_se_puede_vender(viaje: Viaje | ViajeParaVenta, momento: datetime | None = None) -> bool:
     """True si se pueden vender tiquetes: PROGRAMADO, con bus y aún no ha salido."""
+    if isinstance(viaje, ViajeParaVenta):
+        return viaje.se_puede_vender(momento)
     momento = momento or ahora_utc()
     return (
         viaje.estado == EstadoViaje.PROGRAMADO
