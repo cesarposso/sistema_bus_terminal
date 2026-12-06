@@ -26,13 +26,13 @@ export function sanitizeLetters(raw: string): SanitizeResult {
   };
 }
 
-export function sanitizePassport(raw: string, maxLen = 15): SanitizeResult {
-  const cleaned = raw.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
+export function sanitizePassport(raw: string, maxLen = 20): SanitizeResult {
+  const cleaned = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   const hasInvalid = cleaned.length !== raw.length;
   return {
     value: cleaned.slice(0, maxLen),
     warning: hasInvalid
-      ? 'Solo se permiten letras y números en el pasaporte.'
+      ? 'Solo se permiten letras y números en este documento.'
       : null,
   };
 }

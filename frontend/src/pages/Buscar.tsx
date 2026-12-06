@@ -139,7 +139,7 @@ function ViajeCard({
     margin: '30px 0px 30px 0px',
   });
 
-  const tieneCupos = viaje.cuposDisponibles !== undefined;
+  const tieneCupos = viaje.cuposDisponibles != null;
   const cupos = viaje.cuposDisponibles ?? 0;
   const cupoCritico = tieneCupos && cupos <= 4;
   const duracionMin =
@@ -492,7 +492,7 @@ export function Buscar() {
         return false;
       }
       if (
-        viaje.cuposDisponibles !== undefined &&
+        viaje.cuposDisponibles != null &&
         viaje.cuposDisponibles < pasajeros
       ) {
         return false;

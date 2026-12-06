@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useMemo } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { cn } from '@/lib/utils';
@@ -11,7 +11,7 @@ export type SeatStatus =
   | 'seleccionada';
 export type OccupiedSeats = Record<number, 'vendida' | 'reservada' | 'ocupada'>;
 
-const TOTAL_SEATS = 40;
+const DEFAULT_TOTAL_SEATS = 40;
 
 const chassisSvgVariants = {
   hidden: {},
@@ -66,10 +66,16 @@ const seatVariants = {
   },
 };
 
-const ROWS = Array.from({ length: TOTAL_SEATS / 4 }, (_, rowIndex) => {
-  const base = rowIndex * 4;
-  return [base + 1, base + 2, base + 3, base + 4];
-});
+function buildSeatRows(seatCount: number): (number | null)[][] {
+  const rowCount = Math.ceil(seatCount / 4);
+  return Array.from({ length: rowCount }, (_, rowIndex) => {
+    const base = rowIndex * 4;
+    return [1, 2, 3, 4].map((offset) => {
+      const seatNumber = base + offset;
+      return seatNumber <= seatCount ? seatNumber : null;
+    });
+  });
+}
 
 const CHASSIS_PATHS: { d: string; offset: ShardOffset; dashed?: boolean }[] = [
   // 1. Nariz frontal central
@@ -394,6 +400,7 @@ export interface SeatMapProps {
   occupied: OccupiedSeats;
   selected: number[];
   locked: boolean;
+  totalSeats?: number;
   availableSeats?: number;
   onToggle: (seatNumber: number) => void;
 }
@@ -402,12 +409,15 @@ export function SeatMap({
   occupied,
   selected,
   locked,
+  totalSeats,
   availableSeats,
   onToggle,
 }: SeatMapProps) {
   const shouldReduceMotion = useReducedMotion();
   const reduceMotion = Boolean(shouldReduceMotion);
-  const gridFreeCount = TOTAL_SEATS - Object.keys(occupied).length;
+  const seatCount = Math.max(4, totalSeats ?? DEFAULT_TOTAL_SEATS);
+  const rows = useMemo(() => buildSeatRows(seatCount), [seatCount]);
+  const gridFreeCount = seatCount - Object.keys(occupied).length;
   const totalFree = availableSeats ?? Math.max(0, gridFreeCount);
   const isScarce = totalFree < 5;
 
@@ -430,7 +440,7 @@ export function SeatMap({
                 Últimos {totalFree} {totalFree === 1 ? 'cupo' : 'cupos'}
               </span>
             ) : (
-              <span className="tabular-nums">{TOTAL_SEATS} sillas</span>
+              <span className="tabular-nums">{seatCount} sillas</span>
             )}
           </div>
 
@@ -440,16 +450,25 @@ export function SeatMap({
             initial={reduceMotion ? false : 'hidden'}
             animate="visible"
           >
-            {ROWS.map(([leftA, leftB, rightA, rightB], rowIndex) => (
+            {rows.map(([leftA, leftB, rightA, rightB], rowIndex) => (
               <Fragment key={rowIndex}>
                 {[leftA, leftB, null, rightA, rightB].map(
                   (seatNumber, colIndex) => {
-                    if (seatNumber === null) {
+                    if (colIndex === 2) {
                       return (
                         <div
                           key={`aisle-${rowIndex}-${colIndex}`}
                           aria-hidden="true"
                           className="w-6 sm:w-8"
+                        />
+                      );
+                    }
+                    if (seatNumber === null) {
+                      return (
+                        <div
+                          key={`empty-${rowIndex}-${colIndex}`}
+                          aria-hidden="true"
+                          className="h-11 w-full sm:h-12"
                         />
                       );
                     }

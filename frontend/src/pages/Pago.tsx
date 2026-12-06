@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,7 +8,6 @@ import {
   CreditCard,
   Landmark,
   ShieldCheck,
-  Smartphone,
   Wifi,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -28,12 +28,12 @@ import {
 } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 
-type MetodoPago = 'tarjeta' | 'pse' | 'billetera';
+type MetodoPago = 'tarjeta_credito' | 'tarjeta_debito' | 'pse';
 
 const METODO_API_MAP: Record<MetodoPago, MetodoPagoApi> = {
-  tarjeta: 'TARJETA_CREDITO',
+  tarjeta_credito: 'TARJETA_CREDITO',
+  tarjeta_debito: 'TARJETA_DEBITO',
   pse: 'PSE',
-  billetera: 'BILLETERA_DIGITAL',
 };
 
 const METODOS: {
@@ -43,18 +43,18 @@ const METODOS: {
   icon: typeof CreditCard;
 }[] = [
   {
-    id: 'tarjeta',
-    label: 'Tarjeta',
-    hint: 'Crédito o débito',
+    id: 'tarjeta_credito',
+    label: 'Tarjeta de crédito',
+    hint: 'Pago en cuotas o un pago',
+    icon: CreditCard,
+  },
+  {
+    id: 'tarjeta_debito',
+    label: 'Tarjeta débito',
+    hint: 'Débito inmediato',
     icon: CreditCard,
   },
   { id: 'pse', label: 'PSE', hint: 'Débito bancario', icon: Landmark },
-  {
-    id: 'billetera',
-    label: 'Billetera',
-    hint: 'Nequi / Daviplata',
-    icon: Smartphone,
-  },
 ];
 
 const BANCOS_PSE = [
@@ -82,6 +82,7 @@ function getCardNetwork(digits: string): string {
 
 export function Pago() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
 
   const compraParam = searchParams.get('compra');
@@ -113,10 +114,11 @@ export function Pago() {
       ? Math.round(compra.valorTotal / sillas.length)
       : (viaje?.precio ?? 0);
 
-  const [metodo, setMetodo] = useState<MetodoPago>('tarjeta');
+  const [metodo, setMetodo] = useState<MetodoPago>('tarjeta_credito');
   const [mobileStep, setMobileStep] = useState<1 | 2 | 3>(1);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [paymentError, setPaymentError] = useState<{
+    kind: 'rejected' | 'verifying' | 'error';
     title: string;
     detail: string;
   } | null>(null);
@@ -131,9 +133,10 @@ export function Pago() {
     'natural',
   );
   const [pseDoc, setPseDoc] = useState('');
-  const [billetera, setBilletera] = useState<'nequi' | 'daviplata'>('nequi');
-  const [celular, setCelular] = useState('');
   const [warnings, setWarnings] = useState<Record<string, string | null>>({});
+
+  const esTarjeta =
+    metodo === 'tarjeta_credito' || metodo === 'tarjeta_debito';
 
   const setFieldWarning = (key: string, warning: string | null) => {
     setWarnings((prev) =>
@@ -159,7 +162,7 @@ export function Pago() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!compra || procesarPago.isPending || secondsLeft === 0) return;
-    if (metodo === 'tarjeta' && warnings.cardExpiry) return;
+    if (esTarjeta && warnings.cardExpiry) return;
 
     const isMobile =
       typeof window !== 'undefined' &&
@@ -182,6 +185,7 @@ export function Pago() {
       }
 
       setPaymentError({
+        kind: 'rejected',
         title: 'Pago rechazado por la pasarela',
         detail:
           pago.motivoRechazo ||
@@ -189,24 +193,42 @@ export function Pago() {
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 503) {
+        void queryClient.invalidateQueries({
+          queryKey: ['ventas', 'compra', compra.idCompra],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['ventas', 'compras', 'mias'],
+        });
         setPaymentError({
-          title: 'Pasarela temporalmente no disponible',
+          kind: 'verifying',
+          title: 'Pago en verificación',
           detail:
-            'El servicio de pagos no respondio a tiempo (503). Tu reserva sigue activa; intenta nuevamente en unos segundos.',
+            error.message ||
+            'La pasarela no respondió a tiempo. Tu cobro quedó en verificación; evita reintentar el pago y consulta el estado en Mis tiquetes.',
         });
         return;
       }
       if (error instanceof ApiError) {
+        if (error.status === 409) {
+          void queryClient.invalidateQueries({
+            queryKey: ['ventas', 'compra', compra.idCompra],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ['ventas', 'compras', 'mias'],
+          });
+        }
         setPaymentError({
+          kind: 'error',
           title: 'No pudimos completar el pago',
           detail: error.message,
         });
         return;
       }
       setPaymentError({
-        title: 'Error de conexion',
+        kind: 'error',
+        title: 'Error de conexión',
         detail:
-          'No pudimos comunicarnos con el servidor de pagos. Verifica tu conexion e intenta de nuevo.',
+          'No pudimos comunicarnos con el servidor de pagos. Verifica tu conexión e intenta de nuevo.',
       });
     }
   };
@@ -379,30 +401,60 @@ export function Pago() {
       {paymentError && (
         <BentoCard
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-4 border-destructive/40 bg-destructive/10 px-5 py-4 text-sm text-destructive"
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-sm',
+            paymentError.kind === 'verifying'
+              ? 'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]'
+              : 'border-destructive/40 bg-destructive/10 text-destructive',
+          )}
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0"
-              aria-hidden="true"
-            />
+            {paymentError.kind === 'verifying' ? (
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+            )}
             <div className="space-y-0.5">
               <p className="font-semibold">{paymentError.title}</p>
-              <p className="text-xs text-destructive/90">
+              <p
+                className={cn(
+                  'text-xs',
+                  paymentError.kind === 'verifying'
+                    ? 'opacity-90'
+                    : 'text-destructive/90',
+                )}
+              >
                 {paymentError.detail}
               </p>
             </div>
           </div>
-          <Button
-            type="submit"
-            form="form-pago"
-            size="sm"
-            variant="outline"
-            disabled={procesarPago.isPending || secondsLeft === 0}
-            className="border-destructive/40 bg-card text-foreground hover:bg-muted"
-          >
-            Reintentar pago
-          </Button>
+          {paymentError.kind === 'verifying' ? (
+            <Link to="/confirmacion">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-[#C5A880]/50 bg-card text-foreground hover:bg-muted"
+              >
+                <span>Ver estado en Mis tiquetes</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              type="submit"
+              form="form-pago"
+              size="sm"
+              variant="outline"
+              disabled={procesarPago.isPending || secondsLeft === 0}
+              className="border-destructive/40 bg-card text-foreground hover:bg-muted"
+            >
+              Reintentar pago
+            </Button>
+          )}
         </BentoCard>
       )}
 
@@ -527,7 +579,7 @@ export function Pago() {
               mobileStep !== 2 && 'hidden lg:block',
             )}
           >
-            {metodo === 'tarjeta' && (
+            {esTarjeta && (
               <>
                 {/* Vista previa de tarjeta con proporción real ISO (1.586:1) */}
                 <div className="relative mx-auto flex aspect-[1.586/1] w-full max-w-[360px] flex-col justify-between overflow-hidden rounded-[22px] border border-[#CAD2C5]/25 bg-gradient-to-br from-[#233037] via-[#354F52] to-[#52796F] p-5 text-[#CAD2C5] shadow-[0_20px_42px_-16px_rgba(15,23,28,0.55)] sm:p-6">
@@ -811,61 +863,6 @@ export function Pago() {
               </div>
             )}
 
-            {metodo === 'billetera' && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex items-center gap-2 sm:col-span-2">
-                  {(['nequi', 'daviplata'] as const).map((wallet) => (
-                    <button
-                      key={wallet}
-                      type="button"
-                      onClick={() => setBilletera(wallet)}
-                      className={cn(
-                        'cursor-pointer rounded-full px-4 py-1.5 text-xs font-medium capitalize transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
-                        billetera === wallet
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-muted/70 text-foreground/85 hover:bg-muted',
-                      )}
-                    >
-                      {wallet}
-                    </button>
-                  ))}
-                </div>
-
-                <label
-                  htmlFor="pago-billetera-celular"
-                  className="block space-y-1 text-xs font-medium text-muted-foreground sm:col-span-2"
-                >
-                  <span>Número celular vinculado</span>
-                  <input
-                    id="pago-billetera-celular"
-                    name="celular"
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[0-9]{10}"
-                    maxLength={10}
-                    required
-                    aria-invalid={Boolean(warnings.celular)}
-                    value={celular}
-                    onChange={(e) => {
-                      const res = sanitizeDigits(e.target.value, 10);
-                      setCelular(res.value);
-                      setFieldWarning('celular', res.warning);
-                    }}
-                    placeholder="3001234567"
-                    className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-                  {warnings.celular && (
-                    <p
-                      role="alert"
-                      className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
-                    >
-                      {warnings.celular}
-                    </p>
-                  )}
-                </label>
-              </div>
-            )}
-
             <div className="flex gap-2 pt-2 lg:hidden">
               <Button
                 type="button"
@@ -944,7 +941,11 @@ export function Pago() {
                 type="submit"
                 form="form-pago"
                 size="lg"
-                disabled={secondsLeft === 0 || procesarPago.isPending}
+                disabled={
+                  secondsLeft === 0 ||
+                  procesarPago.isPending ||
+                  paymentError?.kind === 'verifying'
+                }
                 className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
               >
                 <span>

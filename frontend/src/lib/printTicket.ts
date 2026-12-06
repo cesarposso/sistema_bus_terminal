@@ -12,7 +12,6 @@ export interface PrintableTicketData {
   duracionMin: number;
   silla: string;
   placaBus: string;
-  claseServicio: string;
   pasajero: string;
   documento: string;
   anden: string;
@@ -318,7 +317,7 @@ export function buildTicketInvoiceHtml(
       <div class="route-box">
         <div class="route-top">
           <span>${escapeHtml(fechaTexto)}</span>
-          <span>${escapeHtml(tiquete.claseServicio)} · ${escapeHtml(tiquete.anden)}</span>
+          <span>${escapeHtml(tiquete.anden)}</span>
         </div>
         <div class="route-grid">
           <div>
@@ -366,7 +365,7 @@ export function buildTicketInvoiceHtml(
           </thead>
           <tbody>
             <tr>
-              <td>Pasaje intermunicipal ${escapeHtml(tiquete.origen)} → ${escapeHtml(tiquete.destino)} (${escapeHtml(tiquete.claseServicio)})</td>
+              <td>Pasaje intermunicipal ${escapeHtml(tiquete.origen)} → ${escapeHtml(tiquete.destino)}</td>
               <td class="num">1</td>
               <td class="num">${precioCop}</td>
             </tr>

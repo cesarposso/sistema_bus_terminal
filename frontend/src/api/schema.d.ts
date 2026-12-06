@@ -88,7 +88,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Listar Usuarios */
+        /**
+         * Listar Usuarios
+         * @description Usuarios de a ``limite`` (máximo 100). Para la página siguiente: ``desde=100``.
+         */
         get: operations["listar_usuarios_api_v1_usuarios_get"];
         put?: never;
         /** Registrar */
@@ -218,6 +221,23 @@ export interface paths {
         put?: never;
         /** Desactivar Ruta */
         post: operations["desactivar_ruta_api_v1_operacion_rutas__id_ruta__desactivar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operacion/rutas/{id_ruta}/activar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activar Ruta */
+        post: operations["activar_ruta_api_v1_operacion_rutas__id_ruta__activar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -358,7 +378,7 @@ export interface paths {
         };
         /**
          * Listar Viajes
-         * @description Listado para el panel del administrador (filtros opcionales).
+         * @description Listado para el panel del administrador (filtros opcionales, de a 100).
          */
         get: operations["listar_viajes_api_v1_operacion_viajes_get"];
         put?: never;
@@ -479,7 +499,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Iniciar Viaje */
+        /**
+         * Iniciar Viaje
+         * @description Revisa otra vez bus y licencia, y vence las compras sin pagar del viaje.
+         */
         post: operations["iniciar_viaje_api_v1_operacion_viajes__id_viaje__iniciar_post"];
         delete?: never;
         options?: never;
@@ -513,7 +536,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancelar Viaje */
+        /**
+         * Cancelar Viaje
+         * @description Cancela el viaje y sus tiquetes. Los reembolsos (100 %) y los correos
+         *     salen en segundo plano, después de responder.
+         */
         post: operations["cancelar_viaje_api_v1_operacion_viajes__id_viaje__cancelar_post"];
         delete?: never;
         options?: never;
@@ -590,7 +617,7 @@ export interface paths {
         };
         /**
          * Mis Compras
-         * @description RF-23: compras del cliente, con tiquetes, cancelaciones y reembolsos.
+         * @description RF-23: compras del cliente (de la más nueva a la más vieja, de a ``limite``).
          */
         get: operations["mis_compras_api_v1_ventas_compras_mias_get"];
         put?: never;
@@ -667,7 +694,7 @@ export interface paths {
         };
         /**
          * Buscar Pasajero
-         * @description Autocompletar: solo pasajeros que ya viajaron en compras tuyas (si no, 404).
+         * @description Autocompletar: solo pasajeros de TU libreta (si no, 404).
          */
         get: operations["buscar_pasajero_api_v1_ventas_pasajeros_get"];
         put?: never;
@@ -755,7 +782,10 @@ export interface paths {
          * Procesar Pago
          * @description Cobra una compra propia. El valor se toma de la compra, no del JSON.
          *
-         *     Responde 201 con estado APROBADO o RECHAZADO.
+         *     - 201 con estado APROBADO o RECHAZADO.
+         *     - 409 si la compra no se puede pagar, o si se aprobó pero la compra ya no
+         *       era válida (en ese caso el dinero se devuelve completo).
+         *     - 503 si la pasarela no respondió: el pago queda en verificación.
          */
         post: operations["procesar_pago_api_v1_pagos_post"];
         delete?: never;
@@ -795,6 +825,48 @@ export interface paths {
          * @description Vuelve a enviar a la pasarela un reembolso FALLIDO (solo ADMINISTRADOR).
          */
         post: operations["reintentar_reembolso_api_v1_pagos_reembolsos__id_reembolso__reintentar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pagos/reembolsos/{id_reembolso}/conciliar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conciliar Reembolso
+         * @description Resuelve un reembolso PENDIENTE de hace más de 5 minutos preguntándole
+         *     a la pasarela (solo ADMINISTRADOR).
+         */
+        post: operations["conciliar_reembolso_api_v1_pagos_reembolsos__id_reembolso__conciliar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pagos/{id_pago}/conciliar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conciliar Pago
+         * @description Resuelve un pago PENDIENTE de hace más de 5 minutos (la pasarela no
+         *     respondió) preguntándole a la pasarela (solo ADMINISTRADOR).
+         */
+        post: operations["conciliar_pago_api_v1_pagos__id_pago__conciliar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1169,7 +1241,7 @@ export interface components {
             /** Idpago */
             idPago: number;
             /** Idcancelacion */
-            idCancelacion: number;
+            idCancelacion: number | null;
             /** Valor */
             valor: number;
             /**
@@ -1184,6 +1256,8 @@ export interface components {
             referenciaPasarela: string | null;
             /** Motivofallo */
             motivoFallo: string | null;
+            /** Intentos */
+            intentos: number;
         };
         /** RestablecerContrasena */
         RestablecerContrasena: {
@@ -1463,6 +1537,10 @@ export interface components {
             /** Precio */
             precio: number;
             estado: components["schemas"]["EstadoViaje"];
+            /** Cuposdisponibles */
+            cuposDisponibles?: number | null;
+            /** Capacidadtotal */
+            capacidadTotal?: number | null;
         };
         /**
          * ViajeRespuesta
@@ -1490,6 +1568,10 @@ export interface components {
             /** Precio */
             precio: number;
             estado: components["schemas"]["EstadoViaje"];
+            /** Cuposdisponibles */
+            cuposDisponibles?: number | null;
+            /** Capacidadtotal */
+            capacidadTotal?: number | null;
             /** Idbus */
             idBus: number | null;
             /** Idconductor */
@@ -1627,7 +1709,10 @@ export interface operations {
     };
     listar_usuarios_api_v1_usuarios_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limite?: number;
+                desde?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1641,6 +1726,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsuarioRespuesta"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1980,6 +2074,37 @@ export interface operations {
             };
         };
     };
+    activar_ruta_api_v1_operacion_rutas__id_ruta__activar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_ruta: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RutaRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listar_buses_api_v1_operacion_buses_get: {
         parameters: {
             query?: never;
@@ -2289,6 +2414,8 @@ export interface operations {
             query?: {
                 estado?: components["schemas"]["EstadoViaje"] | null;
                 idRuta?: number | null;
+                limite?: number;
+                desde?: number;
             };
             header?: never;
             path?: never;
@@ -2356,6 +2483,8 @@ export interface operations {
                 idDestino?: number | null;
                 /** @description Día del viaje en hora de Colombia, ej. 2026-12-01 */
                 fecha?: string | null;
+                limite?: number;
+                desde?: number;
             };
             header?: never;
             path?: never;
@@ -2705,7 +2834,10 @@ export interface operations {
     };
     mis_compras_api_v1_ventas_compras_mias_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limite?: number;
+                desde?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2719,6 +2851,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompraRespuesta"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3059,6 +3200,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReembolsoRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conciliar_reembolso_api_v1_pagos_reembolsos__id_reembolso__conciliar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_reembolso: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReembolsoRespuesta"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conciliar_pago_api_v1_pagos__id_pago__conciliar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id_pago: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagoRespuesta"];
                 };
             };
             /** @description Validation Error */

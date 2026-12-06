@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Mail,
-  Phone,
   Ticket,
   User,
 } from 'lucide-react';
@@ -26,13 +25,9 @@ import {
 import { useViaje } from '@/hooks/useViajes';
 import { formatTimeShort } from '@/lib/date';
 import {
-  EMAIL_DOMAIN_PATTERN,
-  isValidEmail,
   sanitizeDigits,
-  sanitizeEmail,
   sanitizeLetters,
   sanitizePassport,
-  validateEmailOnBlur,
 } from '@/lib/inputValidation';
 import { parseSeatSelection } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -41,30 +36,24 @@ const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'PASAPORTE', 'PPT'] as const;
 
 type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
 
+const esDocAlfanumerico = (tipo: TipoDocumento) =>
+  tipo === 'PASAPORTE' || tipo === 'PPT';
+
 interface PasajeroForm {
-  nombreCompleto: string;
+  nombres: string;
+  apellidos: string;
   tipoDocumento: TipoDocumento;
   numeroDocumento: string;
 }
 
 const EMPTY_PASAJERO: PasajeroForm = {
-  nombreCompleto: '',
+  nombres: '',
+  apellidos: '',
   tipoDocumento: 'CC',
   numeroDocumento: '',
 };
 
 const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
-
-function splitNombreCompleto(
-  raw: string,
-): { nombres: string; apellidos: string } | null {
-  const parts = raw.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
-  if (parts.length < 2) return null;
-  const apellidos = parts.slice(-1)[0];
-  const nombres = parts.slice(0, -1).join(' ');
-  if (nombres.length < 2 || apellidos.length < 2) return null;
-  return { nombres, apellidos };
-}
 
 export function Compra() {
   const navigate = useNavigate();
@@ -104,8 +93,6 @@ export function Compra() {
       : null;
 
   const [pasajeros, setPasajeros] = useState<Record<string, PasajeroForm>>({});
-  const [correo, setCorreo] = useState(() => user?.correo ?? '');
-  const [telefono, setTelefono] = useState(() => user?.telefono ?? '');
   const [warnings, setWarnings] = useState<Record<string, string | null>>({});
   const [reservaActiva, setReservaActiva] = useState<CompraRespuesta | null>(
     null,
@@ -132,24 +119,35 @@ export function Compra() {
     );
   };
 
-  const handleNombreChange = (silla: string, raw: string) => {
+  const handleNombresChange = (silla: string, raw: string) => {
     const res = sanitizeLetters(raw);
-    setFieldWarning(`nombre-${silla}`, res.warning);
+    setFieldWarning(`nombres-${silla}`, res.warning);
     setPasajeros((prev) => ({
       ...prev,
       [silla]: {
         ...(prev[silla] ?? EMPTY_PASAJERO),
-        nombreCompleto: res.value,
+        nombres: res.value,
+      },
+    }));
+  };
+
+  const handleApellidosChange = (silla: string, raw: string) => {
+    const res = sanitizeLetters(raw);
+    setFieldWarning(`apellidos-${silla}`, res.warning);
+    setPasajeros((prev) => ({
+      ...prev,
+      [silla]: {
+        ...(prev[silla] ?? EMPTY_PASAJERO),
+        apellidos: res.value,
       },
     }));
   };
 
   const handleTipoDocChange = (silla: string, nextTipo: TipoDocumento) => {
     const current = pasajeros[silla] ?? EMPTY_PASAJERO;
-    const res =
-      nextTipo === 'PASAPORTE'
-        ? sanitizePassport(current.numeroDocumento)
-        : sanitizeDigits(current.numeroDocumento, 12);
+    const res = esDocAlfanumerico(nextTipo)
+      ? sanitizePassport(current.numeroDocumento, 20)
+      : sanitizeDigits(current.numeroDocumento, 12);
     setFieldWarning(`doc-${silla}`, res.warning);
     setPasajeros((prev) => ({
       ...prev,
@@ -163,10 +161,9 @@ export function Compra() {
 
   const handleDocChange = (silla: string, raw: string) => {
     const current = pasajeros[silla] ?? EMPTY_PASAJERO;
-    const res =
-      current.tipoDocumento === 'PASAPORTE'
-        ? sanitizePassport(raw)
-        : sanitizeDigits(raw, 12);
+    const res = esDocAlfanumerico(current.tipoDocumento)
+      ? sanitizePassport(raw, 20)
+      : sanitizeDigits(raw, 12);
     setFieldWarning(`doc-${silla}`, res.warning);
     setPasajeros((prev) => ({
       ...prev,
@@ -183,14 +180,6 @@ export function Compra() {
     event.preventDefault();
     if (!idViajeNum || isSubmitting) return;
 
-    if (!isValidEmail(correo)) {
-      setFieldWarning(
-        'correo',
-        'Ingresa un correo completo con dominio (ej. nombre@gmail.com).',
-      );
-      return;
-    }
-
     const pasajerosValidados: Record<
       string,
       {
@@ -203,10 +192,11 @@ export function Compra() {
 
     for (const silla of sillasSeleccionadas) {
       const formPasajero = pasajeros[silla] ?? EMPTY_PASAJERO;
-      const nombreSplit = splitNombreCompleto(formPasajero.nombreCompleto);
-      if (!nombreSplit) {
+      const nombres = formPasajero.nombres.trim().replace(/\s+/g, ' ');
+      const apellidos = formPasajero.apellidos.trim().replace(/\s+/g, ' ');
+      if (nombres.length < 2 || apellidos.length < 2) {
         setSubmitError({
-          message: `Ingresa nombre y apellido completos para el pasajero de la silla ${silla}.`,
+          message: `Ingresa nombres y apellidos (mínimo 2 caracteres cada uno) para el pasajero de la silla ${silla}.`,
           isConflict: false,
         });
         return;
@@ -214,7 +204,7 @@ export function Compra() {
       const docClean = formPasajero.numeroDocumento.replace(/[^A-Za-z0-9]/g, '');
       if (docClean.length < 5) {
         setSubmitError({
-          message: `Ingresa un documento valido (minimo 5 caracteres) para la silla ${silla}.`,
+          message: `Ingresa un documento válido (mínimo 5 caracteres) para la silla ${silla}.`,
           isConflict: false,
         });
         return;
@@ -222,12 +212,13 @@ export function Compra() {
       pasajerosValidados[silla] = {
         tipoDocumento: formPasajero.tipoDocumento,
         numeroDocumento: docClean,
-        nombres: nombreSplit.nombres,
-        apellidos: nombreSplit.apellidos,
+        nombres,
+        apellidos,
       };
     }
 
     setSubmitError(null);
+    let fase: 'reserva' | 'pasajeros' = 'reserva';
 
     try {
       let compra = reservaActiva;
@@ -238,7 +229,7 @@ export function Compra() {
           const sillaReal = sillasMapa.find((s) => s.numero === numero);
           if (!sillaReal || sillaReal.estado !== 'DISPONIBLE') {
             setSubmitError({
-              message: `La silla ${silla} ya no esta disponible. Te redirigimos al mapa para elegir nuevamente.`,
+              message: `La silla ${silla} ya no está disponible. Te redirigimos al mapa para elegir nuevamente.`,
               isConflict: true,
             });
             return;
@@ -252,6 +243,7 @@ export function Compra() {
         setReservaActiva(compra);
       }
 
+      fase = 'pasajeros';
       const pasajerosPayload: PasajeroDeTiquete[] = compra.tiquetes.map(
         (tiquete) => {
           const info = pasajerosValidados[String(tiquete.numeroSilla)];
@@ -281,8 +273,10 @@ export function Compra() {
         setSubmitError({
           message:
             error.message ||
-            'Una o mas sillas fueron apartadas por otro comprador. Te redirigimos al mapa para elegir nuevamente.',
-          isConflict: true,
+            (fase === 'reserva'
+              ? 'Una o más sillas fueron apartadas por otro comprador. Te redirigimos al mapa para elegir nuevamente.'
+              : 'Revisa los datos de los pasajeros registrados antes de continuar al pago.'),
+          isConflict: fase === 'reserva',
         });
         return;
       }
@@ -385,9 +379,10 @@ export function Compra() {
         <form id="form-compra" onSubmit={handleSubmit} className="space-y-4">
           {sillasSeleccionadas.map((silla, index) => {
             const datos = pasajeros[silla] ?? EMPTY_PASAJERO;
-            const nombreWarn = warnings[`nombre-${silla}`];
+            const nombresWarn = warnings[`nombres-${silla}`];
+            const apellidosWarn = warnings[`apellidos-${silla}`];
             const docWarn = warnings[`doc-${silla}`];
-            const esPasaporte = datos.tipoDocumento === 'PASAPORTE';
+            const permiteAlfanumerico = esDocAlfanumerico(datos.tipoDocumento);
 
             return (
               <BentoCard
@@ -408,31 +403,63 @@ export function Compra() {
                   </span>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-[1.4fr_0.7fr_1fr]">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <label
-                    htmlFor={`pasajero-nombre-${silla}`}
+                    htmlFor={`pasajero-nombres-${silla}`}
                     className="block space-y-1 text-xs font-medium text-muted-foreground"
                   >
-                    <span>Nombre completo</span>
+                    <span>Nombres</span>
                     <input
-                      id={`pasajero-nombre-${silla}`}
-                      name={`pasajero-nombre-${silla}`}
+                      id={`pasajero-nombres-${silla}`}
+                      name={`pasajero-nombres-${silla}`}
                       type="text"
                       required
-                      aria-invalid={Boolean(nombreWarn)}
-                      value={datos.nombreCompleto}
+                      minLength={2}
+                      maxLength={80}
+                      aria-invalid={Boolean(nombresWarn)}
+                      value={datos.nombres}
                       onChange={(e) =>
-                        handleNombreChange(silla, e.target.value)
+                        handleNombresChange(silla, e.target.value)
                       }
-                      placeholder="Nombre y apellidos"
+                      placeholder="Ej. Laura Camila"
                       className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                    {nombreWarn && (
+                    {nombresWarn && (
                       <p
                         role="alert"
                         className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
                       >
-                        {nombreWarn}
+                        {nombresWarn}
+                      </p>
+                    )}
+                  </label>
+
+                  <label
+                    htmlFor={`pasajero-apellidos-${silla}`}
+                    className="block space-y-1 text-xs font-medium text-muted-foreground"
+                  >
+                    <span>Apellidos</span>
+                    <input
+                      id={`pasajero-apellidos-${silla}`}
+                      name={`pasajero-apellidos-${silla}`}
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      aria-invalid={Boolean(apellidosWarn)}
+                      value={datos.apellidos}
+                      onChange={(e) =>
+                        handleApellidosChange(silla, e.target.value)
+                      }
+                      placeholder="Ej. Gómez Rodríguez"
+                      className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    {apellidosWarn && (
+                      <p
+                        role="alert"
+                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      >
+                        {apellidosWarn}
                       </p>
                     )}
                   </label>
@@ -441,7 +468,7 @@ export function Compra() {
                     htmlFor={`pasajero-tipo-${silla}`}
                     className="block space-y-1 text-xs font-medium text-muted-foreground"
                   >
-                    <span>Documento</span>
+                    <span>Tipo de documento</span>
                     <select
                       id={`pasajero-tipo-${silla}`}
                       name={`pasajero-tipo-${silla}`}
@@ -466,19 +493,23 @@ export function Compra() {
                     htmlFor={`pasajero-doc-${silla}`}
                     className="block space-y-1 text-xs font-medium text-muted-foreground"
                   >
-                    <span>Número</span>
+                    <span>Número de documento</span>
                     <input
                       id={`pasajero-doc-${silla}`}
                       name={`pasajero-doc-${silla}`}
                       type="text"
-                      inputMode={esPasaporte ? 'text' : 'numeric'}
-                      pattern={esPasaporte ? '[A-Za-z0-9-]{5,15}' : '[0-9]{5,12}'}
-                      maxLength={esPasaporte ? 15 : 12}
+                      inputMode={permiteAlfanumerico ? 'text' : 'numeric'}
+                      pattern={
+                        permiteAlfanumerico
+                          ? '[A-Za-z0-9]{5,20}'
+                          : '[0-9]{5,12}'
+                      }
+                      maxLength={permiteAlfanumerico ? 20 : 12}
                       required
                       aria-invalid={Boolean(docWarn)}
                       value={datos.numeroDocumento}
                       onChange={(e) => handleDocChange(silla, e.target.value)}
-                      placeholder={esPasaporte ? 'AB123456' : '1098742310'}
+                      placeholder={permiteAlfanumerico ? 'AB123456' : '1098742310'}
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     {docWarn && (
@@ -495,98 +526,25 @@ export function Compra() {
             );
           })}
 
-          <BentoCard
-            data-tour="compra-contacto"
-            className="space-y-4 p-5 sm:p-6"
-          >
-            <div className="space-y-0.5">
-              <h2 className="font-display text-lg font-semibold">
-                Datos de contacto
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Enviaremos tus tiquetes y el código QR a estos datos.
-              </p>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label
-                htmlFor="compra-correo"
-                className="block space-y-1 text-xs font-medium text-muted-foreground"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                  Correo electrónico
-                </span>
-                <input
-                  id="compra-correo"
-                  name="correo"
-                  type="email"
-                  pattern={EMAIL_DOMAIN_PATTERN}
-                  title="Ingresa un correo completo con dominio (ej. nombre@gmail.com)"
-                  required
-                  aria-invalid={Boolean(warnings.correo)}
-                  value={correo}
-                  onChange={(e) => {
-                    const res = sanitizeEmail(e.target.value);
-                    setCorreo(res.value);
-                    setFieldWarning('correo', res.warning);
-                  }}
-                  onBlur={(e) =>
-                    setFieldWarning(
-                      'correo',
-                      validateEmailOnBlur(e.currentTarget.value),
-                    )
-                  }
-                  placeholder="pasajero@correo.com"
-                  className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                {warnings.correo && (
-                  <p
-                    role="alert"
-                    className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
-                  >
-                    {warnings.correo}
-                  </p>
-                )}
-              </label>
-
-              <label
-                htmlFor="compra-telefono"
-                className="block space-y-1 text-xs font-medium text-muted-foreground"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  Teléfono celular
-                </span>
-                <input
-                  id="compra-telefono"
-                  name="telefono"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[0-9]{7,10}"
-                  maxLength={10}
-                  required
-                  aria-invalid={Boolean(warnings.telefono)}
-                  value={telefono}
-                  onChange={(e) => {
-                    const res = sanitizeDigits(e.target.value, 10);
-                    setTelefono(res.value);
-                    setFieldWarning('telefono', res.warning);
-                  }}
-                  placeholder="3001234567"
-                  className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                {warnings.telefono && (
-                  <p
-                    role="alert"
-                    className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
-                  >
-                    {warnings.telefono}
-                  </p>
-                )}
-              </label>
-            </div>
-          </BentoCard>
+          {user?.correo && (
+            <BentoCard
+              data-tour="compra-contacto"
+              className="flex items-center gap-3 px-5 py-4 text-xs text-muted-foreground sm:px-6"
+            >
+              <Mail
+                className="h-4 w-4 shrink-0 text-primary dark:text-secondary"
+                aria-hidden="true"
+              />
+              <span>
+                Al confirmar el pago enviaremos tus tiquetes al correo de tu
+                cuenta:{' '}
+                <strong className="font-medium text-foreground">
+                  {user.correo}
+                </strong>
+                .
+              </span>
+            </BentoCard>
+          )}
         </form>
 
         {/* Resumen lateral sticky */}

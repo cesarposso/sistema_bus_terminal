@@ -141,7 +141,7 @@ export function SeatSelectionPage() {
     if (sillasMapa.length > 0) {
       return sillasMapa.filter((s) => s.estado === 'DISPONIBLE').length;
     }
-    return viaje?.cuposDisponibles;
+    return viaje?.cuposDisponibles ?? undefined;
   }, [sillasMapa, viaje?.cuposDisponibles]);
 
   const price = viaje?.precio ?? 0;
@@ -256,6 +256,11 @@ export function SeatSelectionPage() {
             occupied={occupied}
             selected={selected}
             locked={isFull}
+            totalSeats={
+              sillasMapa.length > 0
+                ? sillasMapa.length
+                : (viaje.capacidadTotal ?? undefined)
+            }
             availableSeats={availableSeats}
             onToggle={handleToggle}
           />

@@ -40,7 +40,7 @@ import {
 } from '@/lib/date';
 import { printTicketPdf } from '@/lib/printTicket';
 import { cn } from '@/lib/utils';
-import type { ClaseServicio, Tiquete, Viaje } from '@/types';
+import type { Tiquete, Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const CARD_OFFSET_PX = 18;
@@ -60,7 +60,6 @@ interface TiqueteVista extends Omit<Tiquete, 'estado'> {
   duracionMin: number;
   silla: string;
   placaBus: string;
-  claseServicio: ClaseServicio;
   pasajero: string;
   documento: string;
   anden: string;
@@ -124,13 +123,24 @@ function calcularReembolsoEstimado(
   ahoraMs: number,
 ) {
   const salidaMs = new Date(fechaSalida).getTime();
-  const horasAnticipacion = Number.isFinite(salidaMs)
-    ? Math.max(0, (salidaMs - ahoraMs) / 3_600_000)
+  const rawHoras = Number.isFinite(salidaMs)
+    ? (salidaMs - ahoraMs) / 3_600_000
     : 0;
+  if (rawHoras <= 0) {
+    return {
+      horasAnticipacion: 0,
+      porcentajeReembolso: 0,
+      valorReembolso: 0,
+      puedeCancelarse: false,
+      motivo: 'El viaje ya salio: ya no se puede cancelar el tiquete.' as
+        | string
+        | null,
+    };
+  }
   const porcentajeReembolso =
-    horasAnticipacion > 24 ? 90 : horasAnticipacion >= 2 ? 50 : 0;
+    rawHoras > 24 ? 90 : rawHoras >= 2 ? 50 : 0;
   return {
-    horasAnticipacion: Math.round(horasAnticipacion * 10) / 10,
+    horasAnticipacion: Math.round(rawHoras * 10) / 10,
     porcentajeReembolso,
     valorReembolso: Math.round((valor * porcentajeReembolso) / 100),
     puedeCancelarse: true,
@@ -141,8 +151,27 @@ function calcularReembolsoEstimado(
 const REGLAS_REEMBOLSO = [
   { porcentaje: 90, etiqueta: 'Mas de 24 horas antes de la salida' },
   { porcentaje: 50, etiqueta: 'Entre 24 y 2 horas antes de la salida' },
-  { porcentaje: 0, etiqueta: 'Menos de 2 horas antes (no reembolsable)' },
+  {
+    porcentaje: 0,
+    etiqueta: 'Menos de 2 horas antes (sin reembolso, libera la silla)',
+  },
 ] as const;
+
+function formatearEstadoReembolso(cancelacion: CancelacionRespuesta): string {
+  if (cancelacion.valorReembolso <= 0) {
+    return 'Sin reembolso';
+  }
+  switch (cancelacion.estadoReembolso) {
+    case 'PROCESADO':
+      return 'Procesado';
+    case 'PENDIENTE':
+      return 'En verificacion';
+    case 'FALLIDO':
+      return 'Fallido (requiere soporte)';
+    default:
+      return 'Pendiente de gestion';
+  }
+}
 
 function CancelacionModal({
   tiquete,
@@ -285,6 +314,16 @@ function CancelacionModal({
             })}
           </ul>
 
+          {calculo.puedeCancelarse && calculo.porcentajeReembolso === 0 && (
+            <p
+              role="status"
+              className="rounded-sm border border-[#C5A880]/45 bg-[#C5A880]/15 px-3 py-2 text-xs text-[#856033] dark:text-[#C5A880]"
+            >
+              Al faltar menos de 2 horas para la salida, la cancelacion tiene 0%
+              de reembolso: la silla quedara libre sin devolucion de dinero.
+            </p>
+          )}
+
           {!calculo.puedeCancelarse && (
             <p
               role="alert"
@@ -422,13 +461,21 @@ function PaseAbordajeCard({
           </dd>
         </div>
         {tiquete.estado === 'CANCELADO' && tiquete.cancelacion && (
-          <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2.5 text-xs">
-            <dt className="text-muted-foreground">Reembolso</dt>
-            <dd className="tabular-nums font-medium text-foreground">
-              {tiquete.cancelacion.porcentajeReembolso}% ·{' '}
-              {formatCop(tiquete.cancelacion.valorReembolso)}
-            </dd>
-          </div>
+          <>
+            <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2.5 text-xs">
+              <dt className="text-muted-foreground">Reembolso</dt>
+              <dd className="tabular-nums font-medium text-foreground">
+                {tiquete.cancelacion.porcentajeReembolso}% ·{' '}
+                {formatCop(tiquete.cancelacion.valorReembolso)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 text-xs">
+              <dt className="text-muted-foreground">Estado del reembolso</dt>
+              <dd className="font-medium text-foreground">
+                {formatearEstadoReembolso(tiquete.cancelacion)}
+              </dd>
+            </div>
+          </>
         )}
       </dl>
 
@@ -442,14 +489,16 @@ function PaseAbordajeCard({
               </Button>
             </Link>
           )}
-        <Button
-          type="button"
-          className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
-          onClick={() => printTicketPdf(tiquete)}
-        >
-          <Printer className="h-4 w-4" aria-hidden="true" />
-          <span>Descargar / Imprimir PDF</span>
-        </Button>
+        {tiquete.estadoCompra === 'PAGADA' && (
+          <Button
+            type="button"
+            className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+            onClick={() => printTicketPdf(tiquete)}
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            <span>Descargar / Imprimir PDF</span>
+          </Button>
+        )}
         {tiquete.estado === 'ACTIVO' &&
           tiquete.estadoCompra === 'PAGADA' &&
           onRequestCancel && (
@@ -546,9 +595,6 @@ function TiqueteCardItem({
                     aria-hidden="true"
                   />
                   {estadoStyle.label}
-                </span>
-                <span className="rounded-full bg-secondary/25 px-2.5 py-0.5 text-xs font-medium text-foreground">
-                  {tiquete.claseServicio}
                 </span>
                 <span className="tabular-nums text-xs text-muted-foreground">
                   Silla {tiquete.silla}
@@ -697,7 +743,6 @@ export function Confirmacion() {
           duracionMin,
           silla: String(t.numeroSilla).padStart(2, '0'),
           placaBus: viaje?.placaBus ?? 'Por asignar',
-          claseServicio: viaje?.claseServicio ?? 'Clásico',
           pasajero: nombrePasajero,
           documento,
           anden: 'Por confirmar en terminal',
@@ -792,7 +837,9 @@ export function Confirmacion() {
   ) => {
     setCancelTarget(null);
     setCancelFeedback(
-      `Tiquete silla ${tiquete.silla} cancelado. Reembolso calculado: ${respuesta.porcentajeReembolso}% (${formatCop(respuesta.valorReembolso)}).`,
+      respuesta.valorReembolso > 0
+        ? `Tiquete silla ${tiquete.silla} cancelado. Reembolso calculado: ${respuesta.porcentajeReembolso}% (${formatCop(respuesta.valorReembolso)}).`
+        : `Tiquete silla ${tiquete.silla} cancelado sin reembolso (0%). La silla fue liberada.`,
     );
   };
 

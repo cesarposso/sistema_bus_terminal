@@ -20,10 +20,11 @@ if str(ROOT_BACKEND) not in sys.path:
 
 import app.models  # noqa: E402,F401 - registra todas las tablas en Base.metadata
 from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
-from app.core.database import Base, SessionLocal, confirmar, engine  # noqa: E402
+from app.core.database import SessionLocal, confirmar  # noqa: E402
 from app.core.security import contrasena_hash  # noqa: E402
 from app.core.tiempo import a_utc, ahora_utc  # noqa: E402
 from app.enums import (  # noqa: E402
@@ -110,7 +111,7 @@ def _asegurar_usuario(
 ) -> tuple[Usuario, bool]:
     existente = db.scalars(
         select(Usuario).where(
-            (func.lower(Usuario.correo) == correo.lower())
+            (func.lower(Usuario.correo) == func.lower(correo))
             | (Usuario.numero_documento == numero_documento)
         )
     ).first()
@@ -145,6 +146,9 @@ def poblar_base(db: Session) -> dict[str, int]:
         "viajes": 0,
     }
 
+    if db.scalars(select(Ciudad)).first() is not None:
+        return creados
+
     admin_clave = _clave_seed("SEED_ADMIN_CLAVE", "Admin2026!")
     cliente_clave = _clave_seed("SEED_CLIENTE_CLAVE", "Cliente2026!")
 
@@ -178,8 +182,8 @@ def poblar_base(db: Session) -> dict[str, int]:
     for nombre, departamento in CIUDADES_BASE:
         ciudad = db.scalars(
             select(Ciudad).where(
-                func.lower(Ciudad.nombre) == nombre.lower(),
-                func.lower(Ciudad.departamento) == departamento.lower(),
+                func.lower(Ciudad.nombre) == func.lower(nombre),
+                func.lower(Ciudad.departamento) == func.lower(departamento),
             )
         ).first()
         if ciudad is None:
@@ -296,9 +300,13 @@ def poblar_base(db: Session) -> dict[str, int]:
 
 
 def main() -> None:
-    Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
-        creados = poblar_base(db)
+        try:
+            creados = poblar_base(db)
+        except IntegrityError:
+            db.rollback()
+            print("Seed omitido: la base de datos ya contiene los registros iniciales.")
+            return
     print("Seed completado. Registros creados:", creados)
     print("Usuario administrador demo: admin@viajandoya.com")
     print("Usuario cliente demo: cliente@viajandoya.com")
