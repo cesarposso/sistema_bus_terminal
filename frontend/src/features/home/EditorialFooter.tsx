@@ -16,6 +16,7 @@ import {
   sanitizeEmail,
   validateEmailOnBlur,
 } from '@/lib/inputValidation';
+import { useAuthStore } from '@/store/auth.store';
 
 const gridVariants = {
   hidden: {},
@@ -42,6 +43,7 @@ const linkClass =
   'inline-block underline-offset-4 transition-colors duration-150 hover:text-primary hover:underline dark:hover:text-secondary';
 
 export function EditorialFooter() {
+  const user = useAuthStore((s) => s.user);
   const containerRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({
     target: containerRef,
@@ -51,7 +53,6 @@ export function EditorialFooter() {
   const shouldReduceMotion = useReducedMotion();
   const reduceMotion = Boolean(shouldReduceMotion);
 
-  // Latch: el texto se escribe una vez, cuando la cortina ya despejó ~75%.
   const [revealText, setRevealText] = useState(false);
   useMotionValueEvent(scrollYProgress, 'change', (latest) => {
     if (latest > 0.75 && !revealText) setRevealText(true);
@@ -91,13 +92,13 @@ export function EditorialFooter() {
           initial="hidden"
           animate={visible ? 'visible' : 'hidden'}
         >
-          {/* Columna 1: Terminales VIP y Sedes */}
+          {/* Columna 1: Terminales y Sedes */}
           <motion.div className="space-y-4" variants={columnVariants}>
             <motion.h2 className={headingClass} variants={itemVariants}>
-              <ScrambleText text="Terminales VIP y Sedes" trigger={visible} />
+              <ScrambleText text="Terminales y Sedes" trigger={visible} />
             </motion.h2>
             <address className="space-y-1.5 text-sm leading-relaxed not-italic text-foreground/90">
-              <motion.p variants={itemVariants}>Bogotá Salitre · Sala VIP Piso 2</motion.p>
+              <motion.p variants={itemVariants}>Bogotá Salitre · Módulo Principal Piso 2</motion.p>
               <motion.p variants={itemVariants}>Medellín Norte · Módulo Ejecutivo A</motion.p>
               <motion.p variants={itemVariants}>Barranquilla Metropolitana · Puerta 4</motion.p>
               <motion.p variants={itemVariants} className="text-muted-foreground">
@@ -123,11 +124,13 @@ export function EditorialFooter() {
                     Mis Tiquetes
                   </Link>
                 </motion.div>
-                <motion.div variants={itemVariants}>
-                  <Link to="/panel" className={linkClass}>
-                    Panel Operativo
-                  </Link>
-                </motion.div>
+                {user?.rol === 'ADMINISTRADOR' && (
+                  <motion.div variants={itemVariants}>
+                    <Link to="/panel" className={linkClass}>
+                      Panel Operativo
+                    </Link>
+                  </motion.div>
+                )}
               </nav>
             </div>
 
@@ -196,8 +199,8 @@ export function EditorialFooter() {
             >
               {emailWarning ??
                 (subscribed
-                  ? 'Registro confirmado. Recibirás nuestras aperturas de rutas VIP.'
-                  : 'Sin spam. Solo nuevas frecuencias nocturnas y beneficios en Sala VIP.')}
+                  ? 'Registro confirmado. Recibirás nuestras aperturas de rutas y horarios.'
+                  : 'Sin spam. Solo nuevas frecuencias nocturnas y actualizaciones de rutas.')}
             </motion.p>
           </motion.div>
         </motion.div>

@@ -10,6 +10,9 @@ export type SillaViajeRespuesta = components['schemas']['SillaViajeRespuesta'];
 export type SimulacionCancelacion =
   components['schemas']['SimulacionCancelacion'];
 export type TiqueteRespuesta = components['schemas']['TiqueteRespuesta'];
+export type PasajeroVendido = components['schemas']['PasajeroVendido'];
+export type VentasDeViajeRespuesta =
+  components['schemas']['VentasDeViajeRespuesta'];
 
 export const ventasApi = {
   async misCompras(): Promise<CompraRespuesta[]> {
@@ -68,5 +71,12 @@ export const ventasApi = {
       },
     );
     return unwrapApiResponse(res, 'Error al cancelar el tiquete');
+  },
+
+  async ventasDeViaje(idViaje: number): Promise<VentasDeViajeRespuesta> {
+    const res = await apiClient.GET('/api/v1/ventas/viajes/{id_viaje}/ventas', {
+      params: { path: { id_viaje: idViaje } },
+    });
+    return unwrapApiResponse(res, 'Error al consultar las ventas del viaje');
   },
 };

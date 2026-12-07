@@ -116,7 +116,7 @@ export function OnboardingController({
               y: shouldReduceMotion ? 0 : 6,
             }}
             transition={{ duration: 0.2, ease: EASE_OUT }}
-            className="glass-island fixed right-4 bottom-24 z-40 inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-card/90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:right-6 md:bottom-6"
+            className="glass-island fixed right-4 bottom-28 z-40 inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-card/90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:right-6 md:bottom-6"
           >
             <CircleHelp
               className="h-4 w-4 text-primary dark:text-secondary"

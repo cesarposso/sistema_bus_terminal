@@ -37,12 +37,12 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
     fechaOffset: 0,
     tarifaBase: 142000,
     duracion: '8h 30m',
-    disponibilidad: '3 cupos VIP',
+    disponibilidad: '3 cupos hoy',
     critico: true,
-    amenidades: 'SUITE CAMA 160° • WIFI STARLINK • SALA VIP',
+    amenidades: 'SUITE CAMA 160° • WIFI STARLINK • EMBARQUE DIGITAL',
     corredor: 'CORREDOR ANDINO',
-    image: '/frames/ezgif-frame-180.jpg',
-    alt: 'Bus ejecutivo Viajando ya llegando a estación para la ruta Bogotá — Medellín',
+    image: '/images/destinos/medellin.jpg',
+    alt: 'Panorámica de Medellín en el Valle de Aburrá para la ruta Bogotá — Medellín',
   },
   {
     origen: 'Bucaramanga',
@@ -50,12 +50,12 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
     fechaOffset: 0,
     tarifaBase: 128000,
     duracion: '7h 45m',
-    disponibilidad: 'Últimas 2 VIP',
+    disponibilidad: 'Últimas 2 sillas',
     critico: true,
     amenidades: 'CABINA DIAMANTE • PANTALLA 4K • SNACK GOURMET',
     corredor: 'RUTA ORIENTE',
-    image: '/frames/ezgif-frame-120.jpg',
-    alt: 'Flota boutique avanzando hacia la parada en la ruta Bucaramanga — Bogotá',
+    image: '/images/destinos/bogota.jpg',
+    alt: 'Vista panorámica de Bogotá desde Monserrate para la ruta Bucaramanga — Bogotá',
   },
   {
     origen: 'Barranquilla',
@@ -67,8 +67,8 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
     critico: false,
     amenidades: 'COSTA EXPRESS • WIFI A BORDO • EMBARQUE QR',
     corredor: 'LITORAL CARIBE',
-    image: '/frames/ezgif-frame-075.jpg',
-    alt: 'Unidad intermunicipal recorriendo el corredor Barranquilla — Cartagena',
+    image: '/images/destinos/cartagena.jpg',
+    alt: 'Ciudad Amurallada de Cartagena para la ruta Barranquilla — Cartagena',
   },
   {
     origen: 'Bogotá',
@@ -80,8 +80,8 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
     critico: false,
     amenidades: 'SUITE NOCTURNA • MANTA TÉRMICA • CONCIERGE',
     corredor: 'CORREDOR PACÍFICO',
-    image: '/frames/ezgif-frame-045.jpg',
-    alt: 'Bus saliendo del túnel hacia la ruta nocturna Bogotá — Cali',
+    image: '/images/destinos/cali.jpg',
+    alt: 'Iglesia La Ermita en Cali para la ruta Bogotá — Cali',
   },
 ] as const;
 
@@ -140,7 +140,7 @@ function FeaturedRouteCard({ ruta, fechaIso }: FeaturedRouteCardProps) {
               ease: EASE_OUT,
             }}
           >
-            <div className="route-frame relative aspect-[4/3] min-h-[340px] overflow-hidden rounded-[28px] border border-border bg-card shadow-[var(--shadow-bento)] sm:min-h-[380px] lg:min-h-[420px]">
+            <div className="route-frame relative aspect-[4/3] min-h-[240px] overflow-hidden rounded-[28px] border border-border bg-card shadow-[var(--shadow-bento)] sm:min-h-[380px] lg:min-h-[420px]">
               <motion.div
                 style={shouldReduceMotion ? undefined : { y: imageY }}
                 className="absolute inset-x-0 -inset-y-6"
@@ -158,7 +158,7 @@ function FeaturedRouteCard({ ruta, fechaIso }: FeaturedRouteCardProps) {
                 className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2F3E46]/72 via-[#2F3E46]/12 to-transparent"
               />
 
-              <div className="absolute inset-x-6 top-6 flex items-center justify-between gap-2">
+              <div className="absolute inset-x-4 top-4 flex flex-wrap items-center justify-between gap-2 sm:inset-x-6 sm:top-6">
                 <span className="rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-3.5 py-1 text-[11px] font-medium tracking-[0.12em] text-[#CAD2C5] backdrop-blur-md">
                   {ruta.corredor}
                 </span>
@@ -216,7 +216,7 @@ function FeaturedRouteCard({ ruta, fechaIso }: FeaturedRouteCardProps) {
                 aria-hidden="true"
               />
               <span className="route-title-text inline-block">
-                {ruta.origen} — {ruta.destino}
+                {ruta.origen} → {ruta.destino}
               </span>
             </h3>
 
@@ -279,7 +279,7 @@ export function FeaturedRoutesSection() {
                   : 0.2,
               ease: EASE_OUT,
             }}
-            className="font-display text-4xl font-bold leading-[1.02] tracking-[-0.03em] text-foreground md:text-6xl"
+            className="font-display text-3xl font-bold leading-[1.02] tracking-[-0.03em] text-foreground sm:text-4xl md:text-6xl"
           >
             Rutas Insignia
           </motion.h2>

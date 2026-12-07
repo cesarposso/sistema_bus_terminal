@@ -176,7 +176,7 @@ export function ManifestoVideoSection() {
       <div className="mx-auto w-full max-w-[1440px] px-6 pt-16 md:pt-24 md:pr-14 md:pl-24">
         <h2
           id="heading-manifiesto"
-          className="font-display text-[clamp(3.2rem,7.2vw,6.8rem)] font-bold leading-[0.95] tracking-[-0.03em] text-balance"
+          className="font-display text-[clamp(2rem,7.2vw,6.8rem)] font-bold leading-[0.98] tracking-[-0.03em] text-balance"
         >
           Viajar por tierra, elevado a primera clase
         </h2>
@@ -192,7 +192,7 @@ export function ManifestoVideoSection() {
               Cada trayecto intermunicipal está diseñado como una cabina privada
               en movimiento: poltronas cama de reclinación 160°, conectividad
               Starlink de baja latencia, aislamiento acústico en doble piso y
-              embarque preferencial en nuestras salas VIP.
+              embarque preferencial en nuestras terminales.
             </p>
 
             <a
@@ -264,7 +264,7 @@ export function ManifestoVideoSection() {
             >
               <img
                 src={EXPERIENCE_POSTER_SRC}
-                alt="Flota ejecutiva Viajando ya llegando a estación"
+                alt="Bus intermunicipal Viajando ya llegando a la terminal"
                 className="h-full w-full object-cover"
               />
 
@@ -276,7 +276,7 @@ export function ManifestoVideoSection() {
                   playsInline
                   poster={EXPERIENCE_POSTER_SRC}
                   onError={() => setVideoFailed(true)}
-                  aria-label="Vista previa en bucle de la experiencia a bordo Viajando ya"
+                  aria-label="Vista previa del transporte intermunicipal Viajando ya"
                   className="absolute inset-0 h-full w-full object-cover"
                 >
                   <source src={EXPERIENCE_VIDEO_SRC} type="video/mp4" />

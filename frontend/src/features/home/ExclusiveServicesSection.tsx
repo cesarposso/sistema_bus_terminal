@@ -2,9 +2,8 @@ import { useState } from 'react';
 import {
   Armchair,
   ArrowRight,
-  Crown,
-  Package,
-  Tv,
+  CreditCard,
+  RotateCcw,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -34,48 +33,37 @@ interface ServicioPilar {
 
 const PILARES_SERVICIO: readonly ServicioPilar[] = [
   {
-    id: 'cabinas',
-    title: 'Cabinas Privadas',
-    subtitle: 'Suites de descanso en primer piso',
+    id: 'sillas',
+    title: 'Selección de sillas',
+    subtitle: 'Reserva temporal por 10 minutos',
     description:
-      'Poltronas ergonómicas con reclinación de 160°, cortina divisoria de privacidad acústica, iluminación regulable de lectura y carga rápida USB-C de 65W.',
-    specs: ['Reclinación 160°', 'USB-C 65W individual', 'Kit de descanso nocturno'],
+      'Consulta rutas y horarios filtrando por origen, destino y fecha. Puedes comprar hasta 5 tiquetes en una sola operación; las sillas elegidas se reservan durante 10 minutos mientras completas el pago.',
+    specs: ['Hasta 5 pasajeros', 'Reserva por 10 min', 'Nombre, documento y silla'],
     href: '/buscar',
-    cta: 'Explorar salidas',
+    cta: 'Consultar horarios',
     icon: Armchair,
   },
   {
-    id: 'sala-vip',
-    title: 'Sala VIP en Terminal',
-    subtitle: 'Espera serena antes de abordar',
+    id: 'pago',
+    title: 'Pago en línea',
+    subtitle: 'Validado por pasarela externa',
     description:
-      'Acceso prioritario en terminales principales con barras de café de origen, zonas de trabajo silenciosas, custodia de equipaje y embarque directo sin filas.',
-    specs: ['Check-in con QR', 'Café de especialidad', 'Embarque preferencial'],
+      'Paga tus tiquetes en línea con tarjeta de crédito, tarjeta débito o PSE. Si el pago es rechazado o vence el tiempo de reserva, las sillas se liberan automáticamente para otros viajeros.',
+    specs: ['Tarjeta o PSE', 'Pasarela externa', 'Liberación automática'],
     href: '/buscar',
-    cta: 'Consultar terminales',
-    icon: Crown,
+    cta: 'Buscar un viaje',
+    icon: CreditCard,
   },
   {
-    id: 'encomiendas',
-    title: 'Encomiendas Express',
-    subtitle: 'Logística segura entre ciudades',
+    id: 'cancelacion',
+    title: 'Cancelación y reembolso',
+    subtitle: 'Según la anticipación del viaje',
     description:
-      'Despacho puerta a puerta o terminal a terminal en bodega climatizada, con sellado inviolable, manifiesto digital y seguimiento por número de guía.',
-    specs: ['Trazabilidad por lote', 'Bodega climatizada', 'Entrega en el mismo día'],
-    href: '/buscar',
-    cta: 'Ver rutas activas',
-    icon: Package,
-  },
-  {
-    id: 'entretenimiento',
-    title: 'Entretenimiento a Bordo',
-    subtitle: 'Conectividad continua en carretera',
-    description:
-      'Wi-Fi satelital Starlink de alta velocidad para videollamadas estables, pantallas táctiles individuales y catálogo curado de cine y audio sin conexión.',
-    specs: ['Wi-Fi Starlink', 'Pantalla táctil 4K', 'Audio Bluetooth dual'],
-    href: '/buscar',
-    cta: 'Ver flota equipada',
-    icon: Tv,
+      'Desde tu cuenta registrada puedes cancelar tiquetes comprados en cualquier momento antes de la salida: más de 24 horas antes devuelve el 90 %, entre 24 y 2 horas el 50 %, y con menos de 2 horas no tiene reembolso.',
+    specs: ['> 24 h: 90 %', '24 a 2 h: 50 %', '< 2 h: sin reembolso'],
+    href: '/confirmacion',
+    cta: 'Ir a Mis Tiquetes',
+    icon: RotateCcw,
   },
 ] as const;
 
@@ -98,19 +86,19 @@ export function ExclusiveServicesSection() {
           id="heading-servicios"
           className="font-display text-3xl font-semibold tracking-tight sm:text-4xl"
         >
-          Servicios exclusivos
+          Cómo funciona tu reserva
         </h2>
         <p className="max-w-md text-sm text-muted-foreground">
-          Cuatro pilares pensados para transformar cada traslado intermunicipal
-          en una estancia confortable.
+          Todo lo que necesitas para consultar rutas, pagar en línea y gestionar
+          tus tiquetes desde tu cuenta.
         </p>
       </div>
 
       <LayoutGroup id="exclusive-services">
         <div
           role="tablist"
-          aria-label="Pilares de servicio exclusivo"
-          className="grid grid-cols-1 gap-1.5 rounded-[24px] border border-border bg-card/70 p-1.5 sm:grid-cols-2 lg:grid-cols-4"
+          aria-label="Servicios de reserva"
+          className="grid grid-cols-1 gap-1.5 rounded-[24px] border border-border bg-card/70 p-1.5 sm:grid-cols-3"
         >
           {PILARES_SERVICIO.map((servicio) => {
             const Icon = servicio.icon;

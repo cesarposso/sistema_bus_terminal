@@ -239,7 +239,6 @@ function CancelacionModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
-      onClick={() => !cancelarMutation.isPending && onClose()}
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
     >
       <motion.div
@@ -247,7 +246,6 @@ function CancelacionModal({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
         transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
-        onClick={(event) => event.stopPropagation()}
         className="w-full max-w-md"
       >
         <BentoCard className="space-y-5 p-6">

@@ -1,5 +1,6 @@
 export {
   authApi,
+  type EstadoUsuario,
   type LoginPayload,
   type MensajeRespuesta,
   type RegisterPayload,
@@ -35,9 +36,11 @@ export {
   type CompraRespuesta,
   type PasajeroDeTiquete,
   type PasajerosAsignar,
+  type PasajeroVendido,
   type SillaViajeRespuesta,
   type SimulacionCancelacion,
   type TiqueteRespuesta,
+  type VentasDeViajeRespuesta,
 } from './ventas.api';
 export {
   viajesApi,
@@ -47,6 +50,7 @@ export {
   type BuscarViajesParams,
   type BusRespuesta,
   type CategoriaLicencia,
+  type CiudadCrear,
   type ConductorActualizar,
   type ConductorCrear,
   type ConductorRespuesta,
@@ -54,6 +58,7 @@ export {
   type EstadoConductor,
   type ListarViajesAdminParams,
   type RutaCrear,
+  type RutaModificar,
   type RutaRespuesta,
   type ViajeCrear,
 } from './viajes.api';

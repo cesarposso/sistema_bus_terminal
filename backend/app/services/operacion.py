@@ -296,6 +296,19 @@ def obtener_conductor(db: Session, id_conductor: int) -> Conductor:
 
 def actualizar_conductor(db: Session, id_conductor: int, datos: ConductorActualizar) -> Conductor:
     conductor = _conductor_bloqueado(db, id_conductor)
+    nuevo_doc = datos.numero_documento if datos.numero_documento != conductor.numero_documento else None
+    nueva_lic = datos.numero_licencia if datos.numero_licencia != conductor.numero_licencia else None
+    if nuevo_doc is not None or nueva_lic is not None:
+        if repo.buscar_conductor_por_documento_o_licencia(db, nuevo_doc, nueva_lic, excluir_id=id_conductor):
+            raise ReglaNegocioError("Ya existe otro conductor con ese documento o esa licencia")
+    if (
+        datos.categoria_licencia is not None
+        and datos.categoria_licencia not in CATEGORIAS_PARA_BUS
+        and repo.hay_viajes_pendientes(db, id_conductor=id_conductor)
+    ):
+        raise ReglaNegocioError(
+            "No puede cambiar la categoría a C1 mientras el conductor tenga viajes pendientes; reasígnelos primero"
+        )
     if datos.fecha_vencimiento_licencia is not None:
         # Que la licencia nueva no deje sin cubrir un viaje que ya tiene asignado.
         for viaje in repo.conductor_en_viajes_pendientes_hasta(db, id_conductor):
@@ -303,7 +316,16 @@ def actualizar_conductor(db: Session, id_conductor: int, datos: ConductorActuali
                 raise ReglaNegocioError(
                     f"Con esa fecha la licencia vencería antes del viaje {viaje.id_viaje}; reasígnelo primero"
                 )
-    conductor.actualizar_datos(datos.telefono, datos.fecha_vencimiento_licencia)
+    conductor.actualizar_datos(
+        datos.telefono,
+        datos.fecha_vencimiento_licencia,
+        tipo_documento=datos.tipo_documento,
+        numero_documento=datos.numero_documento,
+        nombres=datos.nombres,
+        apellidos=datos.apellidos,
+        numero_licencia=datos.numero_licencia,
+        categoria_licencia=datos.categoria_licencia,
+    )
     confirmar(db)
     db.refresh(conductor)
     return conductor

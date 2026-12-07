@@ -8,7 +8,7 @@ export function cn(...inputs: ClassValue[]) {
 export function parseSeatSelection(
   raw: string,
   maxSeats = 5,
-  totalSeats = 40,
+  totalSeats = 60,
 ): string[] | null {
   const tokens = raw
     .split(',')

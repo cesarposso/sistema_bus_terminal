@@ -16,6 +16,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authApi, type TipoDocumento, type Usuario } from '@/api';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { SelectPopover } from '@/components/ui/popover-dropdown';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import {
   EMAIL_DOMAIN_PATTERN,
@@ -649,26 +650,22 @@ export function Login() {
               ) : (
                 <form onSubmit={handleRegisterSubmit} className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[0.9fr_1.1fr]">
-                    <label
-                      htmlFor="reg-tipo-doc"
-                      className="block space-y-1 text-xs font-medium text-muted-foreground"
-                    >
-                      <span>Tipo de documento</span>
-                      <select
-                        id="reg-tipo-doc"
-                        value={regTipoDoc}
-                        onChange={(e) =>
-                          setRegTipoDoc(e.target.value as TipoDocumento)
-                        }
-                        className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="reg-tipo-doc"
+                        className="block text-xs font-medium text-muted-foreground"
                       >
-                        {TIPOS_DOCUMENTO.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        Tipo de documento
+                      </label>
+                      <SelectPopover
+                        id="reg-tipo-doc"
+                        ariaLabel="Tipo de documento"
+                        value={regTipoDoc}
+                        options={TIPOS_DOCUMENTO}
+                        onChange={setRegTipoDoc}
+                        triggerClassName="h-9 text-xs"
+                      />
+                    </div>
 
                     <label
                       htmlFor="reg-num-doc"

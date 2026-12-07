@@ -106,10 +106,23 @@ def obtener_conductor_para_actualizar(db: Session, id_conductor: int) -> Conduct
     return _bloquear(db, Conductor, Conductor.id_conductor == id_conductor)
 
 
-def buscar_conductor_por_documento_o_licencia(db: Session, documento: str, licencia: str) -> Conductor | None:
-    consulta = select(Conductor).where(
-        (Conductor.numero_documento == documento) | (Conductor.numero_licencia == licencia)
-    )
+def buscar_conductor_por_documento_o_licencia(
+    db: Session,
+    documento: str | None,
+    licencia: str | None,
+    excluir_id: int | None = None,
+) -> Conductor | None:
+    condiciones = []
+    if documento is not None:
+        condiciones.append(Conductor.numero_documento == documento)
+    if licencia is not None:
+        condiciones.append(Conductor.numero_licencia == licencia)
+    if not condiciones:
+        return None
+    filtro = condiciones[0] if len(condiciones) == 1 else (condiciones[0] | condiciones[1])
+    consulta = select(Conductor).where(filtro)
+    if excluir_id is not None:
+        consulta = consulta.where(Conductor.id_conductor != excluir_id)
     return db.scalars(consulta).first()
 
 

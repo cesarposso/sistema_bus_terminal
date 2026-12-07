@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useLocation } from 'react-router-dom';
 
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { useUiStore } from '@/store/ui.store';
@@ -8,6 +9,7 @@ const PRELOAD_COUNT = 24;
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 export function PreloaderIntro() {
+  const { pathname } = useLocation();
   const shouldReduceMotion = useReducedMotion();
   const preloaderDone = useUiStore((state) => state.preloaderDone);
   const finishPreloader = useUiStore((state) => state.finishPreloader);
@@ -20,7 +22,7 @@ export function PreloaderIntro() {
   useEffect(() => {
     if (preloaderDone) return;
 
-    if (shouldReduceMotion) {
+    if (shouldReduceMotion || pathname !== '/') {
       finishPreloader();
       return;
     }
@@ -101,7 +103,7 @@ export function PreloaderIntro() {
       window.clearTimeout(finishTimer);
       document.body.style.overflow = previousOverflow;
     };
-  }, [finishPreloader, preloaderDone, shouldReduceMotion]);
+  }, [finishPreloader, pathname, preloaderDone, shouldReduceMotion]);
 
   return (
     <AnimatePresence>

@@ -73,10 +73,29 @@ export function Layout() {
   useEffect(() => {
     if (!location.hash) {
       window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
     }
-  }, [location.pathname, location.hash]);
+    const targetId = location.hash.slice(1);
+    if (!targetId) return;
+    const scrollToHash = () => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({
+          behavior: shouldReduceMotion ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
+    };
+    const raf = window.requestAnimationFrame(() => {
+      scrollToHash();
+      window.setTimeout(scrollToHash, 260);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [location.pathname, location.hash, shouldReduceMotion]);
 
   const isHome = location.pathname === '/';
+  const skipRouteVeil =
+    location.pathname === '/buscar' || location.hash === '#servicios';
   const showIslands =
     preloaderDone && (!isHome || introComplete || Boolean(shouldReduceMotion));
   const routeLabel = ROUTE_LABELS[location.pathname] ?? 'Viajando ya';
@@ -101,8 +120,8 @@ export function Layout() {
         <LeftDock visible={showIslands} />
         <OnboardingController showIslands={showIslands} />
 
-        {/* Cortina intermedia breve al cambiar entre rutas (bajo el z-[60] de la intro de /buscar) */}
-        {transitionId > 0 && !shouldReduceMotion && (
+        {/* Cortina intermedia breve al cambiar entre rutas (omitida en servicios y /buscar) */}
+        {transitionId > 0 && !shouldReduceMotion && !skipRouteVeil && (
           <motion.div
             key={`route-veil-${transitionId}`}
             aria-hidden="true"
@@ -162,7 +181,7 @@ export function Layout() {
             className={cn(
               'relative z-10 min-h-screen',
               !isHome &&
-                'mx-auto max-w-6xl px-4 pt-24 pb-24 sm:px-6 md:pb-12 md:pl-24',
+                'mx-auto max-w-6xl px-4 pt-28 pb-28 sm:px-6 lg:pt-24 md:pb-12 md:pl-24',
             )}
           >
             <FrozenOutlet />

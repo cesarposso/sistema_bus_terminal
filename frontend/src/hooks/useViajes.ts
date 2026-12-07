@@ -7,12 +7,15 @@ import {
 
 import {
   type BusCrear,
+  type CiudadCrear,
   type ConductorActualizar,
   type ConductorCrear,
+  type ConductorRespuesta,
   type EstadoBus,
   type EstadoConductor,
   type ListarViajesAdminParams,
   type RutaCrear,
+  type RutaModificar,
   type ViajeCrear,
   viajesApi,
 } from '@/api';
@@ -28,6 +31,17 @@ export function useCiudades() {
     queryKey: ['ciudades'],
     queryFn: () => viajesApi.listarCiudades(),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useCrearCiudad() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: CiudadCrear) => viajesApi.crearCiudad(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['ciudades'] });
+    },
   });
 }
 
@@ -165,6 +179,19 @@ export function useCrearRuta() {
   });
 }
 
+export function useModificarRuta() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ idRuta, body }: { idRuta: number; body: RutaModificar }) =>
+      viajesApi.modificarRuta(idRuta, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['operacion', 'rutas'] });
+      invalidateViajes(queryClient);
+    },
+  });
+}
+
 export function useDesactivarRuta() {
   const queryClient = useQueryClient();
 
@@ -237,10 +264,18 @@ export function useActualizarConductor() {
       idConductor: number;
       body: ConductorActualizar;
     }) => viajesApi.actualizarConductor(idConductor, body),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ConductorRespuesta[]>(
+        ['operacion', 'conductores'],
+        (prev) =>
+          prev?.map((c) =>
+            c.idConductor === updated.idConductor ? updated : c,
+          ),
+      );
       void queryClient.invalidateQueries({
         queryKey: ['operacion', 'conductores'],
       });
+      invalidateViajes(queryClient);
     },
   });
 }

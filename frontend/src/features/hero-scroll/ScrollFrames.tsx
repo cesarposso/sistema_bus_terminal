@@ -1,10 +1,16 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
   Calendar,
   ChevronDown,
-  MapPin,
   Search,
   Users,
 } from 'lucide-react';
@@ -20,14 +26,18 @@ import { useNavigate } from 'react-router-dom';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { MagneticSurface } from '@/components/ui/magnetic-surface';
+import {
+  CitySelectPopover,
+  DatePickerPopover,
+} from '@/components/ui/popover-dropdown';
 import { ScrambleText } from '@/components/ui/scramble-text';
+import { useCiudades } from '@/hooks/useViajes';
 import { getLocalDateIso } from '@/lib/date';
 import {
   getDioramaFrameUrl,
   REVEAL_SCROLL_THRESHOLD,
   TOTAL_DIORAMA_FRAMES,
 } from '@/lib/frames';
-import { sanitizeLetters } from '@/lib/inputValidation';
 import { initLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
 import { ciudadesMock } from '@/mocks/data/ciudades';
@@ -54,10 +64,14 @@ export function ScrollFrames() {
 
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
+  const { data: ciudadesApi } = useCiudades();
+  const ciudades = useMemo(
+    () => (ciudadesApi && ciudadesApi.length > 0 ? ciudadesApi : ciudadesMock),
+    [ciudadesApi],
+  );
 
   const [origen, setOrigen] = useState('Bogotá');
   const [destino, setDestino] = useState('Medellín');
-  const [cityWarning, setCityWarning] = useState<string | null>(null);
   const [fecha, setFecha] = useState(hoyIso);
   const [pasajeros, setPasajeros] = useState(1);
 
@@ -297,17 +311,17 @@ export function ScrollFrames() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.24, ease: EASE_OUT }}
-              className="pointer-events-none absolute inset-x-0 bottom-6 z-30 flex items-center justify-center px-6"
+              className="pointer-events-none absolute inset-x-0 bottom-6 z-30 flex items-center justify-between gap-2 px-4 sm:justify-center sm:px-6"
             >
-              <div className="flex items-center gap-2 rounded-full border border-[#CAD2C5]/20 bg-[#000000]/55 px-4 py-2 text-xs text-[#CAD2C5] backdrop-blur-md">
+              <div className="flex items-center gap-2 rounded-full border border-[#CAD2C5]/20 bg-[#000000]/55 px-3.5 py-2 text-xs text-[#CAD2C5] backdrop-blur-md sm:px-4">
                 <span>Desliza para continuar</span>
-                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </div>
 
               <button
                 type="button"
                 onClick={handleSkipIntro}
-                className="pointer-events-auto fixed right-6 bottom-6 cursor-pointer rounded-full border border-[#CAD2C5]/25 bg-[#000000]/60 px-3.5 py-2 text-xs font-medium text-[#CAD2C5] backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[#354F52] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="pointer-events-auto shrink-0 cursor-pointer rounded-full border border-[#CAD2C5]/25 bg-[#000000]/60 px-3.5 py-2 text-xs font-medium text-[#CAD2C5] backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[#354F52] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:fixed sm:right-6 sm:bottom-6"
               >
                 Saltar intro
               </button>
@@ -334,17 +348,17 @@ export function ScrollFrames() {
                 delay: shouldReduceMotion ? 0 : 0.15,
                 ease: EASE_OUT,
               }}
-              className="pointer-events-none absolute inset-0 flex items-end justify-center bg-gradient-to-t from-[#2F3E46]/88 via-[#2F3E46]/25 to-transparent px-4 pt-24 pb-24 sm:px-8 md:pb-12 md:pl-24"
+              className="pointer-events-auto absolute inset-0 flex items-start justify-center overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-t from-[#2F3E46]/88 via-[#2F3E46]/25 to-transparent px-4 pt-[104px] pb-24 sm:px-8 lg:pointer-events-none lg:items-end lg:overflow-visible lg:pt-24 md:pb-12 md:pl-24"
             >
-              <div className="pointer-events-auto mx-auto grid w-full max-w-5xl items-end gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-                <div className="space-y-3 text-white">
+              <div className="pointer-events-auto mx-auto my-auto grid w-full max-w-5xl grid-cols-1 items-end gap-4 sm:gap-6 lg:my-0 lg:grid-cols-[1.05fr_0.95fr]">
+                <div className="min-w-0 space-y-2 text-white sm:space-y-3">
                   <ScrambleText
                     as="h1"
                     text="EXPLORA NUEVAS RUTAS"
                     trigger={showReveal}
-                    className="font-display text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl"
+                    className="font-display text-2xl font-bold leading-[1.05] tracking-tight text-balance sm:text-4xl lg:text-6xl"
                   />
-                  <p className="max-w-lg text-sm text-[#CAD2C5] sm:text-base">
+                  <p className="max-w-lg text-xs leading-relaxed text-[#CAD2C5] sm:text-base">
                     Reserva tus tiquetes intermunicipales con selección de
                     asientos en tiempo real desde la terminal.
                   </p>
@@ -352,41 +366,25 @@ export function ScrollFrames() {
 
                 <BentoCard
                   data-tour="home-search"
-                  className="glass-island p-5 sm:p-6"
+                  className="glass-island min-w-0 p-4 sm:p-6"
                 >
-                  <datalist id="ciudades-mer">
-                    {ciudadesMock.map((ciudad) => (
-                      <option key={ciudad.idCiudad} value={ciudad.nombre} />
-                    ))}
-                  </datalist>
-
-                  <form onSubmit={handleSearch} className="space-y-3.5">
-                    <div className="grid items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
-                      <label className="block space-y-1 text-xs font-medium text-foreground/85">
-                        <span className="flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          Origen
-                        </span>
-                        <input
-                          list="ciudades-mer"
-                          type="text"
-                          value={origen}
-                          onChange={(e) => {
-                            const res = sanitizeLetters(e.target.value);
-                            setOrigen(res.value);
-                            setCityWarning(res.warning);
-                          }}
-                          placeholder="Ciudad de origen"
-                          className="h-10 w-full rounded-sm border border-border bg-card/85 px-3 text-sm text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                      </label>
+                  <form onSubmit={handleSearch} className="space-y-3 sm:space-y-3.5">
+                    <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                      <CitySelectPopover
+                        id="hero-origen"
+                        label="Origen"
+                        placeholder="Ciudad de origen"
+                        value={origen}
+                        cities={ciudades}
+                        onChange={setOrigen}
+                      />
 
                       <button
                         type="button"
                         onClick={handleSwapCities}
                         aria-label="Intercambiar origen y destino"
                         title="Intercambiar origen y destino"
-                        className="mb-0.5 flex h-9 w-9 cursor-pointer items-center justify-center self-center rounded-full border border-border bg-card/80 text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] sm:self-end"
+                        className="mb-0.5 flex h-9 w-9 cursor-pointer items-center justify-center self-center justify-self-center rounded-full border border-border bg-card/80 text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] sm:self-end"
                       >
                         <ArrowLeftRight
                           className="h-3.5 w-3.5"
@@ -394,40 +392,22 @@ export function ScrollFrames() {
                         />
                       </button>
 
-                      <label className="block space-y-1 text-xs font-medium text-foreground/85">
-                        <span className="flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                          Destino
-                        </span>
-                        <input
-                          list="ciudades-mer"
-                          type="text"
-                          value={destino}
-                          onChange={(e) => {
-                            const res = sanitizeLetters(e.target.value);
-                            setDestino(res.value);
-                            setCityWarning(res.warning);
-                          }}
-                          placeholder="Ciudad de destino"
-                          className="h-10 w-full rounded-sm border border-border bg-card/85 px-3 text-sm text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                      </label>
+                      <CitySelectPopover
+                        id="hero-destino"
+                        label="Destino"
+                        placeholder="Ciudad de destino"
+                        value={destino}
+                        cities={ciudades}
+                        onChange={setDestino}
+                      />
                     </div>
-                    {cityWarning && (
-                      <p
-                        role="alert"
-                        className="text-xs font-medium text-rose-700 dark:text-rose-300"
-                      >
-                        {cityWarning}
-                      </p>
-                    )}
 
-                    <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-xs font-medium text-foreground/85">
                             <Calendar
-                              className="h-3.5 w-3.5"
+                              className="h-3.5 w-3.5 text-primary dark:text-secondary"
                               aria-hidden="true"
                             />
                             Fecha de salida
@@ -459,12 +439,12 @@ export function ScrollFrames() {
                             </button>
                           </div>
                         </div>
-                        <input
-                          type="date"
-                          aria-label="Fecha de salida"
+                        <DatePickerPopover
+                          id="hero-fecha"
+                          ariaLabel="Fecha de salida"
                           value={fecha}
-                          onChange={(e) => setFecha(e.target.value)}
-                          className="tabular-nums h-10 w-full rounded-sm border border-border bg-card/85 px-3 text-sm text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          minDate={hoyIso}
+                          onChange={setFecha}
                         />
                       </div>
 
@@ -491,7 +471,7 @@ export function ScrollFrames() {
                             type="button"
                             aria-label="Aumentar pasajeros"
                             onClick={() =>
-                              setPasajeros((p) => Math.min(6, p + 1))
+                              setPasajeros((p) => Math.min(5, p + 1))
                             }
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm font-semibold hover:bg-muted active:scale-[0.97]"
                           >
@@ -504,11 +484,11 @@ export function ScrollFrames() {
                     <MagneticSurface>
                       <Button
                         type="submit"
-                        className="h-11 w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                        className="h-auto min-h-11 w-full border-transparent bg-[#9B7240] px-3 py-2.5 text-xs whitespace-normal text-white hover:bg-[#856033] sm:px-4 sm:text-sm dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
                       >
-                        <Search className="h-4 w-4" aria-hidden="true" />
+                        <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>Buscar horarios disponibles</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                       </Button>
                     </MagneticSurface>
                   </form>

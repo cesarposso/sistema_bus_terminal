@@ -174,9 +174,32 @@ class Conductor(Base):
     def licencia_vigente(self, fecha: date) -> bool:
         return self.fecha_vencimiento_licencia >= fecha
 
-    def actualizar_datos(self, telefono: str | None, vencimiento: date | None) -> None:
+    def actualizar_datos(
+        self,
+        telefono: str | None = None,
+        vencimiento: date | None = None,
+        *,
+        tipo_documento: TipoDocumento | None = None,
+        numero_documento: str | None = None,
+        nombres: str | None = None,
+        apellidos: str | None = None,
+        numero_licencia: str | None = None,
+        categoria_licencia: CategoriaLicencia | None = None,
+    ) -> None:
+        if tipo_documento is not None:
+            self.tipo_documento = tipo_documento
+        if numero_documento is not None:
+            self.numero_documento = numero_documento
+        if nombres is not None:
+            self.nombres = nombres
+        if apellidos is not None:
+            self.apellidos = apellidos
         if telefono is not None:
             self.telefono = telefono
+        if numero_licencia is not None:
+            self.numero_licencia = numero_licencia
+        if categoria_licencia is not None:
+            self.categoria_licencia = categoria_licencia
         if vencimiento is not None:
             self.fecha_vencimiento_licencia = vencimiento
 

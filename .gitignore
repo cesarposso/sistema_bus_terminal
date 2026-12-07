@@ -25,6 +25,10 @@ service-account*.json
 *.sqlite3
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3-wal
+*.sqlite3-shm
 *.sql.bak
 dumps/
 backups/
@@ -106,6 +110,14 @@ env/
 .ruff_cache/
 *.egg-info/
 htmlcov/
+.coverage
+.coverage.*
+
+# Scripts locales de arranque (no afectan código de back ni front)
+*.bat
+*.cmd
+*.tmp
+*.bak
 
 # Frontend
 # frontend/public/frames/  # TODO equipo: si los fotogramas pesan mucho, usar Git LFS en lugar de git normal

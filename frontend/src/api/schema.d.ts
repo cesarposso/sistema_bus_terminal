@@ -1038,8 +1038,18 @@ export interface components {
         };
         /** ConductorActualizar */
         ConductorActualizar: {
+            tipoDocumento?: components["schemas"]["TipoDocumento"] | null;
+            /** Numerodocumento */
+            numeroDocumento?: string | null;
+            /** Nombres */
+            nombres?: string | null;
+            /** Apellidos */
+            apellidos?: string | null;
             /** Telefono */
             telefono?: string | null;
+            /** Numerolicencia */
+            numeroLicencia?: string | null;
+            categoriaLicencia?: components["schemas"]["CategoriaLicencia"] | null;
             /** Fechavencimientolicencia */
             fechaVencimientoLicencia?: string | null;
         };

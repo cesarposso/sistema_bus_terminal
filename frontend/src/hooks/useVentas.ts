@@ -98,3 +98,11 @@ export function useCancelarTiquete() {
     },
   });
 }
+
+export function useVentasViaje(idViaje: number | null) {
+  return useQuery({
+    queryKey: ['ventas', 'viaje', idViaje],
+    queryFn: () => ventasApi.ventasDeViaje(idViaje!),
+    enabled: idViaje !== null && idViaje > 0,
+  });
+}

@@ -17,6 +17,7 @@ import {
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { SelectPopover } from '@/components/ui/popover-dropdown';
 import {
   useAsignarPasajeros,
   useCrearReserva,
@@ -35,6 +36,11 @@ import { useAuthStore } from '@/store/auth.store';
 const TIPOS_DOCUMENTO = ['CC', 'CE', 'TI', 'PASAPORTE', 'PPT'] as const;
 
 type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
+
+const TIPOS_DOCUMENTO_OPTIONS = TIPOS_DOCUMENTO.map((tipo) => ({
+  value: tipo,
+  label: tipo,
+}));
 
 const esDocAlfanumerico = (tipo: TipoDocumento) =>
   tipo === 'PASAPORTE' || tipo === 'PPT';
@@ -72,9 +78,19 @@ export function Compra() {
 
   const rawSillas = searchParams.get('sillas') ?? '';
 
+  const maxSeatNumber = useMemo(() => {
+    if (sillasMapa.length > 0) {
+      return sillasMapa.reduce((max, s) => Math.max(max, s.numero), 0);
+    }
+    if (viaje?.capacidadTotal && viaje.capacidadTotal > 0) {
+      return viaje.capacidadTotal;
+    }
+    return 60;
+  }, [sillasMapa, viaje?.capacidadTotal]);
+
   const sillasParsed = useMemo(
-    () => parseSeatSelection(rawSillas),
-    [rawSillas],
+    () => parseSeatSelection(rawSillas, 5, maxSeatNumber),
+    [maxSeatNumber, rawSillas],
   );
   const sillasSeleccionadas = sillasParsed ?? [];
 
@@ -464,30 +480,21 @@ export function Compra() {
                     )}
                   </label>
 
-                  <label
-                    htmlFor={`pasajero-tipo-${silla}`}
-                    className="block space-y-1 text-xs font-medium text-muted-foreground"
-                  >
-                    <span>Tipo de documento</span>
-                    <select
-                      id={`pasajero-tipo-${silla}`}
-                      name={`pasajero-tipo-${silla}`}
-                      value={datos.tipoDocumento}
-                      onChange={(e) =>
-                        handleTipoDocChange(
-                          silla,
-                          e.target.value as TipoDocumento,
-                        )
-                      }
-                      className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`pasajero-tipo-${silla}`}
+                      className="block text-xs font-medium text-muted-foreground"
                     >
-                      {TIPOS_DOCUMENTO.map((tipo) => (
-                        <option key={tipo} value={tipo}>
-                          {tipo}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      Tipo de documento
+                    </label>
+                    <SelectPopover
+                      id={`pasajero-tipo-${silla}`}
+                      ariaLabel="Tipo de documento"
+                      value={datos.tipoDocumento}
+                      options={TIPOS_DOCUMENTO_OPTIONS}
+                      onChange={(tipo) => handleTipoDocChange(silla, tipo)}
+                    />
+                  </div>
 
                   <label
                     htmlFor={`pasajero-doc-${silla}`}

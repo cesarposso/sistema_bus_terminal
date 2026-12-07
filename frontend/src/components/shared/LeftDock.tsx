@@ -31,16 +31,12 @@ export interface DockNavItem {
   end?: boolean;
 }
 
-const PUBLIC_DOCK_LINKS: readonly DockNavItem[] = [
+const DEFAULT_DOCK_LINKS: readonly DockNavItem[] = [
   { to: '/', label: 'Inicio', icon: Home, end: true },
   { to: '/buscar', label: 'Buscar rutas', icon: Search, end: false },
+  { to: '/confirmacion', label: 'Mis tiquetes', icon: Ticket, end: false },
 ];
-const TICKETS_DOCK_LINK: DockNavItem = {
-  to: '/confirmacion',
-  label: 'Mis tiquetes',
-  icon: Ticket,
-  end: false,
-};
+
 const PANEL_DOCK_LINK: DockNavItem = {
   to: '/panel',
   label: 'Panel operativo',
@@ -149,22 +145,19 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
   const location = useLocation();
   const user = useAuthStore((s) => s.user);
 
-  const roleDockLinks = useMemo(() => {
-    const links: DockNavItem[] = [...PUBLIC_DOCK_LINKS];
-    if (user) {
-      links.push(TICKETS_DOCK_LINK);
-    }
-    if (user?.rol === 'ADMINISTRADOR') {
-      links.push(PANEL_DOCK_LINK);
-    }
-    return links;
-  }, [user]);
+  const visibleDockLinks = useMemo(
+    () =>
+      user?.rol === 'ADMINISTRADOR'
+        ? [...DEFAULT_DOCK_LINKS, PANEL_DOCK_LINK]
+        : DEFAULT_DOCK_LINKS,
+    [user?.rol],
+  );
 
   const navItems =
     items ??
     (extraItems && extraItems.length > 0
-      ? [...roleDockLinks, ...extraItems]
-      : roleDockLinks);
+      ? [...visibleDockLinks, ...extraItems]
+      : visibleDockLinks);
 
   const activeIndex = navItems.findIndex((item) =>
     Boolean(matchPath({ path: item.to, end: Boolean(item.end) }, location.pathname)),
@@ -471,7 +464,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
             }}
             transition={{ duration: shouldReduceMotion ? 0.12 : 0.24, ease: EASE_OUT }}
             style={{ width: totalLength, height: PILL_THICKNESS }}
-            className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 select-none md:hidden"
+            className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 origin-bottom -translate-x-1/2 select-none max-[360px]:scale-[0.88] md:hidden"
           >
             <svg
               width={0}

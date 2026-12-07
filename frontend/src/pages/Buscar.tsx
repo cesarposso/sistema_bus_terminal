@@ -17,13 +17,18 @@ import {
   Search,
   Users,
 } from 'lucide-react';
-import { motion, useInView, useReducedMotion, type Variants } from 'motion/react';
-import { createPortal } from 'react-dom';
+import { motion, useInView, useReducedMotion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import {
+  ComboboxPopover,
+  DatePickerPopover,
+  type SelectOption,
+  SelectPopover,
+} from '@/components/ui/popover-dropdown';
 import { useOnboardingStore } from '@/features/onboarding/onboarding.store';
 import { useBuscarViajes, useCiudades } from '@/hooks/useViajes';
 import {
@@ -32,6 +37,7 @@ import {
   formatTimeShort,
   getLocalDateIso,
 } from '@/lib/date';
+import { getDestinationMedia } from '@/lib/destinationImages';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
@@ -39,36 +45,8 @@ import { ciudadesMock } from '@/mocks/data/ciudades';
 import type { Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-const BUSCAR_INTRO_SESSION_KEY = 'transp-buscar-intro-seen';
-const BUS_DURATION_MS = 950;
-const TITLE_TRIGGER_MS = 320;
 const MAX_PASAJEROS = 5;
-const CONTENT_TRIGGER_MS = 580;
 const CARD_OFFSET_PX = 20;
-
-function hasSeenBuscarIntro(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    return window.sessionStorage.getItem(BUSCAR_INTRO_SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markBuscarIntroSeen(): void {
-  try {
-    window.sessionStorage.setItem(BUSCAR_INTRO_SESSION_KEY, '1');
-  } catch {
-    // Ignora errores de sessionStorage en contextos restringidos.
-  }
-}
-
-type IntroPhase = 'bus' | 'title' | 'blocks' | 'static';
-
-const blockVariants: Variants = {
-  hidden: { opacity: 0, y: 18, scale: 0.96 },
-  shown: { opacity: 1, y: 0, scale: 1 },
-};
 
 type FranjaHoraria = 'todos' | 'manana' | 'tarde' | 'noche';
 type OrdenViaje = 'precio-asc' | 'precio-desc' | 'salida-asc';
@@ -78,6 +56,12 @@ const FRANJAS: { id: FranjaHoraria; label: string }[] = [
   { id: 'manana', label: 'Mañana (05–11h)' },
   { id: 'tarde', label: 'Tarde (12–17h)' },
   { id: 'noche', label: 'Noche (18–23h)' },
+];
+
+const ORDEN_OPTIONS: readonly SelectOption<OrdenViaje>[] = [
+  { value: 'salida-asc', label: 'Salida más próxima' },
+  { value: 'precio-asc', label: 'Menor precio' },
+  { value: 'precio-desc', label: 'Mayor precio' },
 ];
 
 function matchesFranja(isoDate: string, franja: FranjaHoraria): boolean {
@@ -113,7 +97,6 @@ interface ViajeCardProps {
   viaje: Viaje;
   index: number;
   pasajeros: number;
-  showBlocks: boolean;
   reduceMotion: boolean;
 }
 
@@ -121,7 +104,6 @@ function ViajeCard({
   viaje,
   index,
   pasajeros,
-  showBlocks,
   reduceMotion,
 }: ViajeCardProps) {
   const itemRef = useRef<HTMLLIElement | null>(null);
@@ -145,8 +127,9 @@ function ViajeCard({
     );
   const totalEstimado = viaje.precio * pasajeros;
   const seatsUrl = `/asientos?viaje=${viaje.idViaje}&pasajeros=${pasajeros}`;
+  const destinationMedia = getDestinationMedia(viaje.destino);
   const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
-  const visible = reduceMotion || (showBlocks && isInView);
+  const visible = reduceMotion || isInView;
 
   return (
     <li ref={itemRef}>
@@ -168,8 +151,24 @@ function ViajeCard({
             }
         }
       >
-        <BentoCard className="interactive-hover grid items-center gap-6 p-6 md:grid-cols-[1.2fr_1fr_auto]">
-          <div className="space-y-2.5">
+        <BentoCard className="interactive-hover grid items-center gap-4 p-4 sm:gap-5 sm:p-5 md:grid-cols-[148px_1.05fr_1fr_auto] lg:grid-cols-[172px_1.1fr_1fr_auto]">
+          <div className="relative h-36 w-full overflow-hidden rounded-[18px] border border-border/70 bg-muted md:h-28">
+            <img
+              src={destinationMedia.src}
+              alt={destinationMedia.alt}
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-out)] group-hover:scale-[1.03]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2F3E46]/70 via-transparent to-transparent"
+            />
+            <span className="absolute bottom-2 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+              {viaje.destino}
+            </span>
+          </div>
+
+          <div className="min-w-0 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               {viaje.placaBus && (
                 <span className="tabular-nums text-xs text-muted-foreground">
@@ -194,40 +193,70 @@ function ViajeCard({
               </span>
             </div>
 
-            <h2 className="font-display text-xl font-semibold">
+            <h2 className="font-display text-lg font-semibold sm:text-xl">
               {viaje.origen} → {viaje.destino}
             </h2>
           </div>
 
-          <div className="flex items-center gap-4 border-y border-border py-3 md:border-y-0 md:border-x md:px-6 md:py-0">
-            <div>
-              <p className="tabular-nums text-xl font-semibold">
+          <div className="flex min-w-0 items-center gap-2.5 border-y border-border py-3 sm:gap-4 md:border-y-0 md:border-x md:px-6 md:py-0">
+            <div className="min-w-0 shrink-0">
+              <p className="tabular-nums text-lg font-semibold sm:text-xl">
                 {formatTimeShort(viaje.fechaHoraSalida)}
               </p>
-              <p className="text-xs text-muted-foreground">{viaje.origen}</p>
+              <p className="max-w-[92px] truncate text-xs text-muted-foreground sm:max-w-[120px]">
+                {viaje.origen}
+              </p>
             </div>
 
-            <div className="flex flex-1 flex-col items-center gap-1 text-xs text-muted-foreground">
-              <span className="tabular-nums inline-flex items-center gap-1">
-                <Clock className="h-3 w-3" aria-hidden="true" />
+            <div className="flex min-w-[56px] flex-1 flex-col items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="tabular-nums inline-flex items-center gap-1 whitespace-nowrap">
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                 {formatDuration(duracionMin)}
               </span>
-              <span className="h-px w-full bg-border" />
+              <span
+                className="flex w-full items-center"
+                aria-label={`Ruta de ${viaje.origen} hacia ${viaje.destino}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full border-[1.5px] border-primary bg-background dark:border-secondary"
+                />
+                <span
+                  aria-hidden="true"
+                  className="h-[1.5px] flex-1 bg-gradient-to-r from-primary/55 via-primary/85 to-primary dark:from-secondary/55 dark:via-secondary/85 dark:to-secondary"
+                />
+                <svg
+                  viewBox="0 0 10 10"
+                  aria-hidden="true"
+                  className="-ml-1 h-2.5 w-2.5 shrink-0 text-primary dark:text-secondary"
+                >
+                  <path
+                    d="M2 1.5L7.5 5L2 8.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
             </div>
 
-            <div className="text-right">
-              <p className="tabular-nums text-xl font-semibold">
+            <div className="min-w-0 shrink-0 text-right">
+              <p className="tabular-nums text-lg font-semibold sm:text-xl">
                 {viaje.fechaHoraLlegadaEstimada
                   ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
                   : getArrivalTimeShort(viaje.fechaHoraSalida, duracionMin)}
               </p>
-              <p className="text-xs text-muted-foreground">{viaje.destino}</p>
+              <p className="max-w-[92px] truncate text-xs text-muted-foreground sm:max-w-[120px]">
+                {viaje.destino}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4 md:flex-col md:items-end">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 md:flex-col md:items-end">
             <div className="md:text-right">
-              <p className="tabular-nums text-2xl font-bold">
+              <p className="tabular-nums text-xl font-bold sm:text-2xl">
                 ${viaje.precio.toLocaleString('es-CO')}
               </p>
               <p className="tabular-nums text-xs text-muted-foreground">
@@ -267,118 +296,16 @@ function ViajeCard({
 
 export function Buscar() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const forceIntro = searchParams.get('intro') === '1';
   const { data: ciudades = ciudadesMock } = useCiudades();
   const reduceMotion = Boolean(useReducedMotion());
-  const shouldPlayInitially =
-    !reduceMotion && (forceIntro || !hasSeenBuscarIntro());
-  const [introRunId, setIntroRunId] = useState(() =>
-    shouldPlayInitially ? 1 : 0,
-  );
-  const [rawPhase, setPhase] = useState<IntroPhase>(() =>
-    shouldPlayInitially ? 'bus' : 'static',
-  );
-  const [busVisible, setBusVisible] = useState(() => shouldPlayInitially);
-  const [prevForceIntro, setPrevForceIntro] = useState(forceIntro);
-  if (forceIntro !== prevForceIntro) {
-    setPrevForceIntro(forceIntro);
-    if (forceIntro && !reduceMotion) {
-      setIntroRunId((n) => n + 1);
-      setPhase('bus');
-      setBusVisible(true);
-    }
-  }
-  const phase: IntroPhase = reduceMotion ? 'static' : rawPhase;
-  const [titleOrigin, setTitleOrigin] = useState({ x: 0, y: 0 });
-  const curtainMoverRef = useRef<HTMLDivElement | null>(null);
-  const titleSlotRef = useRef<HTMLDivElement | null>(null);
-
-  const skipIntro = () => {
-    markBuscarIntroSeen();
-    setBusVisible(false);
-    setIntroRunId(0);
-    setPhase('static');
-  };
-
-  useEffect(() => {
-    if (introRunId === 0 || reduceMotion) return;
-    const mover = curtainMoverRef.current;
-
-    let busAnim: Animation | null = null;
-    let busDone = false;
-
-    const finishBus = () => {
-      if (busDone) return;
-      busDone = true;
-      setBusVisible(false);
-    };
-
-    const titleTimer = window.setTimeout(() => {
-      const rect = titleSlotRef.current?.getBoundingClientRect();
-      if (rect && rect.width > 0) {
-        setTitleOrigin({
-          x: window.innerWidth / 2 - (rect.left + rect.width / 2),
-          y: window.innerHeight / 2 - (rect.top + rect.height / 2),
-        });
-      }
-      markBuscarIntroSeen();
-      setPhase((p) => (p === 'bus' ? 'title' : p));
-    }, TITLE_TRIGGER_MS);
-
-    const contentTimer = window.setTimeout(() => {
-      setPhase((p) => (p === 'bus' || p === 'title' ? 'blocks' : p));
-    }, CONTENT_TRIGGER_MS);
-
-    let fallbackTimer: number | null = null;
-    if (mover) {
-      busAnim = mover.animate(
-        [
-          { transform: 'translate3d(calc(-100% + 100vw), 0, 0)' },
-          { transform: 'translate3d(100vw, 0, 0)' },
-        ],
-        {
-          duration: BUS_DURATION_MS,
-          easing: 'cubic-bezier(0.22, 0.78, 0.36, 1)',
-          fill: 'forwards',
-        },
-      );
-      busAnim.onfinish = finishBus;
-      fallbackTimer = window.setTimeout(finishBus, BUS_DURATION_MS + 200);
-    } else {
-      finishBus();
-    }
-
-    return () => {
-      busDone = true;
-      window.clearTimeout(titleTimer);
-      window.clearTimeout(contentTimer);
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
-      }
-      busAnim?.cancel();
-    };
-  }, [introRunId, reduceMotion]);
-
-  const isStatic = phase === 'static';
-  const showTitle = phase === 'title' || phase === 'blocks';
-  const showBlocks = phase === 'blocks' || isStatic;
   const setBuscarIntroReady = useOnboardingStore((s) => s.setBuscarIntroReady);
 
   useEffect(() => {
-    const ready = showBlocks && !busVisible;
-    setBuscarIntroReady(ready);
+    setBuscarIntroReady(true);
     return () => {
       setBuscarIntroReady(false);
     };
-  }, [busVisible, setBuscarIntroReady, showBlocks]);
-  const blocksState = showBlocks ? 'shown' : 'hidden';
-  const blocksInitial = isStatic ? false : 'hidden';
-  const blockTransition = isStatic
-    ? { duration: 0 }
-    : { duration: 0.3, delay: 0, ease: EASE_OUT };
-  const secondBlockTransition = isStatic
-    ? { duration: 0 }
-    : { duration: 0.3, delay: 0.05, ease: EASE_OUT };
+  }, [setBuscarIntroReady]);
 
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
@@ -496,215 +423,56 @@ export function Buscar() {
 
   return (
     <div className="isolate space-y-6">
-      {/* Capas fijas de la intro: `contents` evita el margen de space-y */}
-      <div className="contents">
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
-          <img
-            src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
-            alt=""
-            className="h-full w-full object-cover opacity-10"
-          />
-        </div>
-
-        {typeof document !== 'undefined' &&
-          !reduceMotion &&
-          busVisible &&
-          createPortal(
-            <>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none fixed inset-0 z-[60] overflow-hidden"
-              >
-                <div
-                  ref={curtainMoverRef}
-                  style={{ transform: 'translate3d(calc(-100% + 100vw), 0, 0)' }}
-                  className="flex h-full w-max items-end will-change-transform"
-                >
-                  {/* Franja degradada de disolución detrás del bus (transparente -> color de delante) */}
-                  <div
-                    className="h-full w-[30vw] shrink-0"
-                    style={{
-                      background:
-                        'linear-gradient(to right, transparent 0%, var(--foreground) 100%)',
-                    }}
-                  />
-
-                  {/* Bus gigante de perfil mirando a la derecha + bloque frontal opuesto al tema */}
-                  <div className="flex h-full w-max shrink-0 items-end bg-[var(--foreground)]">
-                    <svg
-                      viewBox="0 0 1000 420"
-                      preserveAspectRatio="xMidYMid meet"
-                      className="-mb-[1.5vh] -ml-[3.5vh] h-[96vh] w-auto shrink-0"
-                    >
-                      {/* Carrocería larga con techo curvo, frente inclinado y parachoques */}
-                      <path
-                        d="M 44 362 Q 16 362 16 334 L 16 86 Q 16 28 84 24 Q 480 10 854 24 Q 910 26 920 82 L 940 228 L 948 310 Q 952 362 904 362 Z"
-                        strokeWidth="16"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="fill-[var(--background)] stroke-[var(--background)]"
-                      />
-                      {/* Espejo lateral derecho */}
-                      <path
-                        d="M 914 78 L 962 78 Q 982 78 982 98 L 982 178"
-                        fill="none"
-                        strokeWidth="16"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="stroke-[var(--background)]"
-                      />
-                      {/* Hilera de ventanas laterales redondeadas y parabrisas inclinado */}
-                      <g className="fill-[var(--foreground)]">
-                        <rect x="68" y="68" width="146" height="162" rx="22" />
-                        <rect x="238" y="68" width="146" height="162" rx="22" />
-                        <rect x="408" y="68" width="146" height="162" rx="22" />
-                        <rect x="578" y="68" width="146" height="162" rx="22" />
-                        <path d="M 776 68 L 878 68 Q 896 68 900 86 L 916 210 Q 918 230 898 230 L 776 230 Q 754 230 754 208 L 754 90 Q 754 68 776 68 Z" />
-                      </g>
-                      {/* Rueda trasera y delantera: paso de rueda + neumático + aro interior */}
-                      <g>
-                        <circle
-                          cx="235"
-                          cy="358"
-                          r="62"
-                          className="fill-[var(--foreground)]"
-                        />
-                        <circle
-                          cx="235"
-                          cy="358"
-                          r="52"
-                          className="fill-[var(--background)]"
-                        />
-                        <circle
-                          cx="235"
-                          cy="358"
-                          r="24"
-                          className="fill-[var(--foreground)]"
-                        />
-                        <circle
-                          cx="775"
-                          cy="358"
-                          r="62"
-                          className="fill-[var(--foreground)]"
-                        />
-                        <circle
-                          cx="775"
-                          cy="358"
-                          r="52"
-                          className="fill-[var(--background)]"
-                        />
-                        <circle
-                          cx="775"
-                          cy="358"
-                          r="24"
-                          className="fill-[var(--foreground)]"
-                        />
-                      </g>
-                    </svg>
-                    <div className="h-full w-screen shrink-0" />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={skipIntro}
-                className="sr-only focus:not-sr-only focus:fixed focus:right-6 focus:bottom-6 focus:z-[70] cursor-pointer rounded-full border border-[var(--border)] bg-[var(--background)] px-4 py-2 text-xs font-medium text-[var(--foreground)] shadow-lg transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--muted)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Saltar intro
-              </button>
-            </>,
-            document.body,
-          )}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
+        <img
+          src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
+          alt=""
+          className="h-full w-full object-cover opacity-10"
+        />
       </div>
 
       <div className="space-y-1">
-        <div ref={titleSlotRef} className="w-fit max-w-full">
-          <motion.h1
-            initial={false}
-            animate={
-              phase === 'bus'
-                ? { opacity: 0, x: 0, y: 0, scale: 1 }
-                : showTitle
-                  ? {
-                    opacity: [0, 1, 1, 1],
-                    x: [titleOrigin.x, titleOrigin.x, titleOrigin.x, 0],
-                    y: [
-                      titleOrigin.y + 32,
-                      titleOrigin.y - 10,
-                      titleOrigin.y,
-                      0,
-                    ],
-                    scale: [0.86, 1.12, 1.06, 1],
-                  }
-                  : { opacity: 1, x: 0, y: 0, scale: 1 }
-            }
-            transition={
-              showTitle
-                ? {
-                  duration: 0.54,
-                  times: [0, 0.34, 0.5, 1],
-                  ease: EASE_OUT,
-                }
-                : { duration: 0 }
-            }
-            className="font-display text-3xl font-bold tracking-tight"
-          >
-            Horarios y rutas disponibles
-          </motion.h1>
-        </div>
+        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+          Horarios y rutas disponibles
+        </h1>
 
-        <motion.p
-          variants={{ hidden: { opacity: 0, y: 10 }, shown: { opacity: 1, y: 0 } }}
-          initial={blocksInitial}
-          animate={blocksState}
-          transition={
-            isStatic ? { duration: 0 } : { duration: 0.26, ease: EASE_OUT }
-          }
-          className="text-sm text-muted-foreground"
-        >
+        <p className="text-sm text-muted-foreground">
           Compara horarios, tarifas y sillas disponibles antes de reservar.
-        </motion.p>
+        </p>
       </div>
 
       {/* Barra Bento de búsqueda */}
-      <motion.div
-        variants={blockVariants}
-        initial={blocksInitial}
-        animate={blocksState}
-        transition={blockTransition}
-      >
-        <BentoCard data-tour="buscar-form" className="p-5 sm:p-6">
-          <datalist id="ciudades-buscar">
-            {ciudades.map((ciudad) => (
-              <option key={ciudad.idCiudad} value={ciudad.nombre} />
-            ))}
-          </datalist>
-
+      <div>
+        <BentoCard data-tour="buscar-form" className="p-4 sm:p-6">
           <form
             onSubmit={handleSubmit}
             className="grid items-end gap-3 lg:grid-cols-[1fr_auto_1fr_1.15fr_auto_auto]"
           >
-            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5">
+            <div className="space-y-1">
+              <label
+                htmlFor="buscar-origen"
+                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+              >
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                Origen
-              </span>
-              <input
+                <span>Origen</span>
+              </label>
+              <ComboboxPopover
                 id="buscar-origen"
                 name="origen"
-                list="ciudades-buscar"
-                type="text"
+                ariaLabel="Ciudad de origen"
                 value={origen}
-                onChange={(e) => {
-                  const res = sanitizeLetters(e.target.value);
+                suggestions={ciudades.map((c) => ({
+                  value: c.nombre,
+                  subtitle: c.departamento,
+                }))}
+                onChange={(raw) => {
+                  const res = sanitizeLetters(raw);
                   setOrigen(res.value);
                   setCityWarning(res.warning);
                 }}
                 placeholder="Cualquier ciudad"
-                className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </label>
+            </div>
 
             <button
               type="button"
@@ -715,26 +483,31 @@ export function Buscar() {
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5">
+            <div className="space-y-1">
+              <label
+                htmlFor="buscar-destino"
+                className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+              >
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                Destino
-              </span>
-              <input
+                <span>Destino</span>
+              </label>
+              <ComboboxPopover
                 id="buscar-destino"
                 name="destino"
-                list="ciudades-buscar"
-                type="text"
+                ariaLabel="Ciudad de destino"
                 value={destino}
-                onChange={(e) => {
-                  const res = sanitizeLetters(e.target.value);
+                suggestions={ciudades.map((c) => ({
+                  value: c.nombre,
+                  subtitle: c.departamento,
+                }))}
+                onChange={(raw) => {
+                  const res = sanitizeLetters(raw);
                   setDestino(res.value);
                   setCityWarning(res.warning);
                 }}
                 placeholder="Cualquier ciudad"
-                className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </label>
+            </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
@@ -772,15 +545,17 @@ export function Buscar() {
                   </button>
                 </span>
               </div>
-              <input
-                type="date"
-                aria-label="Fecha de salida"
+              <DatePickerPopover
+                id="buscar-fecha"
+                ariaLabel="Fecha de salida"
+                placeholder="Cualquier fecha"
+                allowClear
                 value={fecha}
-                onChange={(e) => {
-                  setFecha(e.target.value);
-                  syncQuery({ fecha: e.target.value });
+                onChange={(nextFecha) => {
+                  setFecha(nextFecha);
+                  syncQuery({ fecha: nextFecha });
                 }}
-                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                triggerClassName="bg-background/60"
               />
             </div>
 
@@ -834,15 +609,10 @@ export function Buscar() {
             </p>
           )}
         </BentoCard>
-      </motion.div>
+      </div>
 
       {/* Filtros por horario, clase y ordenamiento */}
-      <motion.div
-        variants={blockVariants}
-        initial={blocksInitial}
-        animate={blocksState}
-        transition={secondBlockTransition}
-      >
+      <div>
         <BentoCard
           data-tour="buscar-filtros"
           className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-6"
@@ -870,34 +640,25 @@ export function Buscar() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>Orden:</span>
-              <select
-                value={orden}
-                onChange={(e) => setOrden(e.target.value as OrdenViaje)}
-                className="h-8 rounded-full border border-border bg-background/70 px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="salida-asc">Salida más próxima</option>
-                <option value="precio-asc">Menor precio</option>
-                <option value="precio-desc">Mayor precio</option>
-              </select>
-            </label>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <label htmlFor="buscar-orden">Orden:</label>
+              <div className="w-44">
+                <SelectPopover
+                  id="buscar-orden"
+                  ariaLabel="Ordenar resultados"
+                  value={orden}
+                  options={ORDEN_OPTIONS}
+                  onChange={setOrden}
+                  triggerClassName="h-8 rounded-full bg-background/70 px-3 text-xs font-medium"
+                />
+              </div>
+            </div>
           </div>
         </BentoCard>
-      </motion.div>
+      </div>
 
-      {/* Resultados: siempre en el DOM; en visitas repetidas arrancan visibles sin reanimar */}
-      <motion.div
-        variants={{ hidden: { opacity: 0, y: 12 }, shown: { opacity: 1, y: 0 } }}
-        initial={blocksInitial}
-        animate={blocksState}
-        transition={
-          isStatic
-            ? { duration: 0 }
-            : { duration: 0.24, delay: 0.09, ease: EASE_OUT }
-        }
-        className="flex items-center justify-between text-xs text-muted-foreground"
-      >
+      {/* Resultados directos sin pantalla intermedia */}
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span className="tabular-nums">
           {isLoading
             ? 'Consultando salidas...'
@@ -917,7 +678,7 @@ export function Buscar() {
             Limpiar filtros
           </button>
         )}
-      </motion.div>
+      </div>
 
       <div data-tour="buscar-resultados">
         {isLoading && (
@@ -970,7 +731,6 @@ export function Buscar() {
                 viaje={viaje}
                 index={index}
                 pasajeros={pasajeros}
-                showBlocks={showBlocks}
                 reduceMotion={reduceMotion}
               />
             ))}

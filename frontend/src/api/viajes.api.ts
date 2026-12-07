@@ -8,12 +8,14 @@ export type AsignarConductor = components['schemas']['AsignarConductor'];
 export type BusCrear = components['schemas']['BusCrear'];
 export type BusRespuesta = components['schemas']['BusRespuesta'];
 export type CategoriaLicencia = components['schemas']['CategoriaLicencia'];
+export type CiudadCrear = components['schemas']['CiudadCrear'];
 export type ConductorActualizar = components['schemas']['ConductorActualizar'];
 export type ConductorCrear = components['schemas']['ConductorCrear'];
 export type ConductorRespuesta = components['schemas']['ConductorRespuesta'];
 export type EstadoBus = components['schemas']['EstadoBus'];
 export type EstadoConductor = components['schemas']['EstadoConductor'];
 export type RutaCrear = components['schemas']['RutaCrear'];
+export type RutaModificar = components['schemas']['RutaModificar'];
 export type RutaRespuesta = components['schemas']['RutaRespuesta'];
 export type ViajeCrear = components['schemas']['ViajeCrear'];
 
@@ -67,6 +69,11 @@ export const viajesApi = {
     return unwrapApiResponse(res, 'Error al consultar ciudades');
   },
 
+  async crearCiudad(body: CiudadCrear): Promise<Ciudad> {
+    const res = await apiClient.POST('/api/v1/operacion/ciudades', { body });
+    return unwrapApiResponse(res, 'Error al registrar la ciudad');
+  },
+
   async listarRutas(incluirInactivas = false): Promise<RutaRespuesta[]> {
     const res = await apiClient.GET('/api/v1/operacion/rutas', {
       params: incluirInactivas
@@ -79,6 +86,17 @@ export const viajesApi = {
   async crearRuta(body: RutaCrear): Promise<RutaRespuesta> {
     const res = await apiClient.POST('/api/v1/operacion/rutas', { body });
     return unwrapApiResponse(res, 'Error al crear la ruta');
+  },
+
+  async modificarRuta(
+    idRuta: number,
+    body: RutaModificar,
+  ): Promise<RutaRespuesta> {
+    const res = await apiClient.PUT('/api/v1/operacion/rutas/{id_ruta}', {
+      params: { path: { id_ruta: idRuta } },
+      body,
+    });
+    return unwrapApiResponse(res, 'Error al modificar la ruta');
   },
 
   async desactivarRuta(idRuta: number): Promise<RutaRespuesta> {

@@ -138,7 +138,7 @@ export const TOUR_CONFIGS: Record<TourRouteId, RouteTourConfig> = {
         selector: '[data-tour="pago-metodos"], [data-tour="pago-pasos-movil"]',
         title: 'Escoge cómo quieres pagar',
         description:
-          'Puedes pagar con tarjeta, transferencia bancaria por PSE o billetera digital como Nequi o Daviplata.',
+          'Puedes pagar en línea con tarjeta de crédito, tarjeta débito o transferencia bancaria por PSE.',
         placement: 'bottom',
       },
       {
@@ -199,15 +199,7 @@ export const TOUR_CONFIGS: Record<TourRouteId, RouteTourConfig> = {
         selector: '[data-tour="panel-salidas"]',
         title: 'Gestiona tus viajes',
         description:
-          'Aquí ves cada salida con sus sillas libres. Puedes filtrar por cupo crítico, crear un nuevo viaje o editar y borrar los existentes.',
-        placement: 'top',
-      },
-      {
-        id: 'panel-alertas',
-        selector: '[data-tour="panel-alertas"]',
-        title: 'Avisos en tiempo real',
-        description:
-          'En esta sección aparecen las alertas recientes de cupos bajos, bloqueos temporales de sillas y andenes habilitados.',
+          'Aquí ves cada salida con sus sillas libres. Puedes filtrar por cupo crítico, crear un nuevo viaje o editar y cancelar los existentes.',
         placement: 'top',
       },
       {

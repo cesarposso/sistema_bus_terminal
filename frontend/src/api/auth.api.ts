@@ -2,6 +2,7 @@ import { apiClient, unwrapApiResponse } from './client';
 import type { components } from './schema';
 
 export type Usuario = components['schemas']['UsuarioRespuesta'];
+export type EstadoUsuario = components['schemas']['EstadoUsuario'];
 export type RolUsuario = components['schemas']['Rol'];
 export type TipoDocumento = components['schemas']['TipoDocumento'];
 export type LoginPayload = components['schemas']['UsuarioIniciarSesion'];
@@ -51,5 +52,23 @@ export const authApi = {
       body: { token, nuevaContrasena },
     });
     return unwrapApiResponse(res, 'No pudimos actualizar tu contraseña');
+  },
+
+  async listarUsuarios(limite = 100, desde = 0): Promise<Usuario[]> {
+    const res = await apiClient.GET('/api/v1/usuarios', {
+      params: { query: { limite, desde } },
+    });
+    return unwrapApiResponse(res, 'Error al consultar los usuarios');
+  },
+
+  async cambiarEstadoUsuario(
+    idUsuario: number,
+    estado: EstadoUsuario,
+  ): Promise<Usuario> {
+    const res = await apiClient.PATCH('/api/v1/usuarios/{id_usuario}/estado', {
+      params: { path: { id_usuario: idUsuario } },
+      body: { estado },
+    });
+    return unwrapApiResponse(res, 'Error al cambiar el estado del usuario');
   },
 };

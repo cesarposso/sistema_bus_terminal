@@ -16,6 +16,7 @@ import { ApiError, type MetodoPagoApi } from '@/api';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
+import { SelectPopover } from '@/components/ui/popover-dropdown';
 import { useProcesarPago } from '@/hooks/usePagos';
 import { useCompra } from '@/hooks/useVentas';
 import { useViaje } from '@/hooks/useViajes';
@@ -63,6 +64,16 @@ const BANCOS_PSE = [
   'Banco de Bogotá',
   'BBVA Colombia',
   'Banco de Occidente',
+] as const;
+
+const BANCOS_PSE_OPTIONS = BANCOS_PSE.map((item) => ({
+  value: item,
+  label: item,
+}));
+
+const TIPOS_PERSONA_PSE = [
+  { value: 'natural', label: 'Persona natural' },
+  { value: 'juridica', label: 'Persona jurídica' },
 ] as const;
 
 const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
@@ -784,44 +795,37 @@ export function Pago() {
 
             {metodo === 'pse' && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <label
-                  htmlFor="pago-pse-banco"
-                  className="block space-y-1 text-xs font-medium text-muted-foreground sm:col-span-2"
-                >
-                  <span>Entidad bancaria</span>
-                  <select
+                <div className="space-y-1 sm:col-span-2">
+                  <label
+                    htmlFor="pago-pse-banco"
+                    className="block text-xs font-medium text-muted-foreground"
+                  >
+                    Entidad bancaria
+                  </label>
+                  <SelectPopover
                     id="pago-pse-banco"
-                    name="banco"
+                    ariaLabel="Entidad bancaria"
                     value={banco}
-                    onChange={(e) => setBanco(e.target.value)}
-                    className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {BANCOS_PSE.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={BANCOS_PSE_OPTIONS}
+                    onChange={setBanco}
+                  />
+                </div>
 
-                <label
-                  htmlFor="pago-pse-persona"
-                  className="block space-y-1 text-xs font-medium text-muted-foreground"
-                >
-                  <span>Tipo de persona</span>
-                  <select
-                    id="pago-pse-persona"
-                    name="tipoPersona"
-                    value={tipoPersona}
-                    onChange={(e) =>
-                      setTipoPersona(e.target.value as 'natural' | 'juridica')
-                    }
-                    className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                <div className="space-y-1">
+                  <label
+                    htmlFor="pago-pse-persona"
+                    className="block text-xs font-medium text-muted-foreground"
                   >
-                    <option value="natural">Persona natural</option>
-                    <option value="juridica">Persona jurídica</option>
-                  </select>
-                </label>
+                    Tipo de persona
+                  </label>
+                  <SelectPopover
+                    id="pago-pse-persona"
+                    ariaLabel="Tipo de persona"
+                    value={tipoPersona}
+                    options={TIPOS_PERSONA_PSE}
+                    onChange={setTipoPersona}
+                  />
+                </div>
 
                 <label
                   htmlFor="pago-pse-doc"

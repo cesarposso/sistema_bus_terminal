@@ -6,6 +6,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -16,21 +17,34 @@ import { EmptyState } from '@/components/shared/EmptyState';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import {
+  ComboboxPopover,
+  DatePickerPopover,
+  type SelectOption,
+  SelectPopover,
+  TimePickerPopover,
+} from '@/components/ui/popover-dropdown';
+import {
   BusesAdminTab,
   ConductoresAdminTab,
   RutasAdminTab,
+  UsuariosAdminTab,
 } from '@/features/admin/OperacionCrudTabs';
 import {
   classifyOperationError,
   type FormFeedback,
 } from '@/features/admin/operationErrors';
+import { useVentasViaje } from '@/hooks/useVentas';
 import {
   type AccionEstadoViaje,
+  useActivarRuta,
   useAsignarBus,
   useAsignarConductor,
   useBuses,
   useCambiarEstadoViaje,
+  useCiudades,
   useConductores,
+  useCrearCiudad,
+  useCrearRuta,
   useCrearViaje,
   useRutas,
   useViajesAdmin,
@@ -47,13 +61,14 @@ import { cn } from '@/lib/utils';
 import type { EstadoViaje, Viaje } from '@/types';
 
 type FiltroFlota = 'TODOS' | 'CRITICOS' | 'NORMALES';
-type PanelTab = 'viajes' | 'rutas' | 'buses' | 'conductores';
+type PanelTab = 'viajes' | 'rutas' | 'buses' | 'conductores' | 'usuarios';
 
 const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: 'viajes', label: 'Viajes' },
   { id: 'rutas', label: 'Rutas' },
   { id: 'buses', label: 'Buses' },
   { id: 'conductores', label: 'Conductores' },
+  { id: 'usuarios', label: 'Usuarios' },
 ];
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -65,14 +80,31 @@ const ESTADO_BADGE: Record<EstadoViaje, string> = {
   CANCELADO: 'bg-destructive/15 text-destructive',
 };
 
+type RutaMode = 'nueva' | 'existente';
+
 interface ViajeFormState {
+  rutaMode: RutaMode;
   idRuta: string;
+  origenNombre: string;
+  origenDepto: string;
+  destinoNombre: string;
+  destinoDepto: string;
+  distanciaKm: string;
+  duracionMin: string;
   fechaSalida: string;
   horaSalida: string;
   precio: string;
   idBus: string;
   idConductor: string;
   estado: EstadoViaje;
+}
+
+function normalizeCityKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
 }
 
 function getAllowedStates(current: EstadoViaje): readonly EstadoViaje[] {
@@ -132,7 +164,6 @@ function SpeedometerGauge({
   reduceMotion,
 }: SpeedometerGaugeProps) {
   const clamped = Math.max(0, Math.min(100, percent));
-  // Semicírculo radio 54 -> longitud arco = PI * 54 ≈ 169.65
   const arcLen = Math.PI * 54;
   const targetOffset = arcLen * (1 - clamped / 100);
 
@@ -148,7 +179,6 @@ function SpeedometerGauge({
           className="w-full overflow-visible"
           aria-hidden="true"
         >
-          {/* Escala neutra base (The Critical Signal Rule) */}
           <path
             d="M 16 72 A 54 54 0 0 1 124 72"
             fill="none"
@@ -157,7 +187,6 @@ function SpeedometerGauge({
             strokeLinecap="round"
             className="text-border"
           />
-          {/* Arco activo: solo el dato crítico enciende #E11D48 / #D96B43 */}
           <motion.path
             d="M 16 72 A 54 54 0 0 1 124 72"
             fill="none"
@@ -514,10 +543,14 @@ function FleetGeoMap({
 export function Panel() {
   const reduceMotion = Boolean(useReducedMotion());
   const { data: viajes = [], isLoading, isError, refetch } = useViajesAdmin();
+  const { data: ciudades = [] } = useCiudades();
   const { data: rutas = [] } = useRutas(true);
   const { data: buses = [] } = useBuses();
   const { data: conductores = [] } = useConductores();
 
+  const crearCiudad = useCrearCiudad();
+  const crearRuta = useCrearRuta();
+  const activarRuta = useActivarRuta();
   const crearViaje = useCrearViaje();
   const asignarBus = useAsignarBus();
   const asignarConductor = useAsignarConductor();
@@ -533,11 +566,20 @@ export function Panel() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingViaje, setEditingViaje] = useState<Viaje | null>(null);
+  const [ventasViaje, setVentasViaje] = useState<Viaje | null>(null);
+  const ventasViajeQuery = useVentasViaje(ventasViaje?.idViaje ?? null);
   const [form, setForm] = useState<ViajeFormState>(() => ({
+    rutaMode: 'nueva',
     idRuta: '',
+    origenNombre: '',
+    origenDepto: '',
+    destinoNombre: '',
+    destinoDepto: '',
+    distanciaKm: '350',
+    duracionMin: '360',
     fechaSalida: getLocalDateIso(1),
     horaSalida: '09:00',
-    precio: '',
+    precio: '95000',
     idBus: '',
     idConductor: '',
     estado: 'PROGRAMADO',
@@ -545,6 +587,9 @@ export function Panel() {
   const [formError, setFormError] = useState<FormFeedback | null>(null);
 
   const isMutating =
+    crearCiudad.isPending ||
+    crearRuta.isPending ||
+    activarRuta.isPending ||
     crearViaje.isPending ||
     asignarBus.isPending ||
     asignarConductor.isPending ||
@@ -560,6 +605,17 @@ export function Panel() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMutating, modalOpen]);
+
+  useEffect(() => {
+    if (!ventasViaje) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setVentasViaje(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [ventasViaje]);
 
   const busesById = useMemo(() => {
     const map = new Map<number, BusRespuesta>();
@@ -584,6 +640,82 @@ export function Panel() {
   const rutasActivas = useMemo(
     () => rutas.filter((r) => r.activa),
     [rutas],
+  );
+
+  const rutaExistenteOptions = useMemo<SelectOption[]>(
+    () =>
+      rutasActivas.map((ruta) => ({
+        value: String(ruta.idRuta),
+        label: `${ruta.ciudadOrigen.nombre} → ${ruta.ciudadDestino.nombre}`,
+      })),
+    [rutasActivas],
+  );
+
+  const ciudadSuggestions = useMemo(
+    () =>
+      ciudades.map((c) => ({
+        value: c.nombre,
+        subtitle: c.departamento,
+      })),
+    [ciudades],
+  );
+
+  const busOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: '', label: 'Sin asignar' }];
+    const included = new Set<number>();
+    for (const bus of busesActivos) {
+      included.add(bus.idBus);
+      opts.push({
+        value: String(bus.idBus),
+        label: `${bus.placa} (${bus.capacidad} sillas)`,
+      });
+    }
+    if (editingViaje?.idBus && !included.has(editingViaje.idBus)) {
+      const current = busesById.get(editingViaje.idBus);
+      if (current) {
+        opts.push({
+          value: String(current.idBus),
+          label: `${current.placa} (${current.capacidad} sillas · ${current.estado})`,
+        });
+      }
+    }
+    return opts;
+  }, [busesActivos, busesById, editingViaje]);
+
+  const conductorOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: '', label: 'Sin asignar' }];
+    const included = new Set<number>();
+    for (const c of conductoresActivos) {
+      included.add(c.idConductor);
+      const apto = c.categoriaLicencia === 'C2' || c.categoriaLicencia === 'C3';
+      opts.push({
+        value: String(c.idConductor),
+        label: apto
+          ? `${c.nombres} ${c.apellidos} (${c.categoriaLicencia})`
+          : `${c.nombres} ${c.apellidos} (${c.categoriaLicencia} · requiere C2/C3)`,
+      });
+    }
+    if (editingViaje?.idConductor && !included.has(editingViaje.idConductor)) {
+      const current = conductoresById.get(editingViaje.idConductor);
+      if (current) {
+        opts.push({
+          value: String(current.idConductor),
+          label: `${current.nombres} ${current.apellidos} (${current.estado})`,
+        });
+      }
+    }
+    return opts;
+  }, [conductoresActivos, conductoresById, editingViaje]);
+
+  const estadoViajeOptions = useMemo<SelectOption<EstadoViaje>[]>(
+    () =>
+      editingViaje
+        ? getAllowedStates(editingViaje.estado).map((est) => ({
+            value: est,
+            label: est,
+          }))
+        : [],
+    [editingViaje],
   );
 
   const viajesLista = useMemo(() => {
@@ -656,14 +788,24 @@ export function Panel() {
     const firstRuta = rutasActivas[0];
     setEditingViaje(null);
     setForm({
+      rutaMode: 'nueva',
       idRuta: firstRuta ? String(firstRuta.idRuta) : '',
+      origenNombre: '',
+      origenDepto: '',
+      destinoNombre: '',
+      destinoDepto: '',
+      distanciaKm: '350',
+      duracionMin: '360',
       fechaSalida: getLocalDateIso(1),
       horaSalida: '09:00',
-      precio: firstRuta ? String(firstRuta.precioBase) : '',
+      precio: '95000',
       idBus: busesActivos[0] ? String(busesActivos[0].idBus) : '',
-      idConductor: conductoresActivos[0]
-        ? String(conductoresActivos[0].idConductor)
-        : '',
+      idConductor: (() => {
+        const apto = conductoresActivos.find(
+          (c) => c.categoriaLicencia === 'C2' || c.categoriaLicencia === 'C3',
+        );
+        return apto ? String(apto.idConductor) : '';
+      })(),
       estado: 'PROGRAMADO',
     });
     setFormError(null);
@@ -673,7 +815,14 @@ export function Panel() {
   const openEditModal = (viaje: Viaje) => {
     setEditingViaje(viaje);
     setForm({
+      rutaMode: 'existente',
       idRuta: String(viaje.idRuta),
+      origenNombre: viaje.origen,
+      origenDepto: '',
+      destinoNombre: viaje.destino,
+      destinoDepto: '',
+      distanciaKm: '350',
+      duracionMin: String(viaje.duracionMin ?? 360),
       fechaSalida: toBogotaDateIso(viaje.fechaHoraSalida),
       horaSalida: formatTimeShort(viaje.fechaHoraSalida),
       precio: String(viaje.precio),
@@ -691,15 +840,7 @@ export function Panel() {
     setFormError(null);
 
     if (editingViaje === null) {
-      const idRuta = Number(form.idRuta);
       const precio = Number(form.precio);
-      if (!Number.isInteger(idRuta) || idRuta <= 0) {
-        setFormError({
-          message: 'Selecciona una ruta valida para programar el viaje.',
-          isConflict: false,
-        });
-        return;
-      }
       if (!form.fechaSalida || !/^\d{2}:\d{2}$/.test(form.horaSalida)) {
         setFormError({
           message: 'Indica fecha y hora de salida validas.',
@@ -720,6 +861,93 @@ export function Panel() {
       const fechaHoraSalida = `${form.fechaSalida}T${form.horaSalida}:00-05:00`;
 
       try {
+        let idRuta = Number(form.idRuta);
+
+        if (form.rutaMode === 'nueva') {
+          const origenClean = form.origenNombre.trim();
+          const destinoClean = form.destinoNombre.trim();
+          const distanciaKm = Number(form.distanciaKm);
+          const duracionMin = Number(form.duracionMin);
+
+          if (!origenClean || !destinoClean) {
+            setFormError({
+              message: 'Escribe la ciudad de origen y la ciudad de destino.',
+              isConflict: false,
+            });
+            return;
+          }
+          if (normalizeCityKey(origenClean) === normalizeCityKey(destinoClean)) {
+            setFormError({
+              message: 'El origen y el destino deben ser ciudades distintas.',
+              isConflict: false,
+            });
+            return;
+          }
+          if (!Number.isFinite(distanciaKm) || distanciaKm <= 0) {
+            setFormError({
+              message: 'La distancia en km debe ser mayor a cero.',
+              isConflict: false,
+            });
+            return;
+          }
+          if (!Number.isInteger(duracionMin) || duracionMin <= 0) {
+            setFormError({
+              message: 'La duracion estimada en minutos debe ser mayor a cero.',
+              isConflict: false,
+            });
+            return;
+          }
+
+          let ciudadOrigen = ciudades.find(
+            (c) => normalizeCityKey(c.nombre) === normalizeCityKey(origenClean),
+          );
+          if (!ciudadOrigen) {
+            ciudadOrigen = await crearCiudad.mutateAsync({
+              nombre: origenClean,
+              departamento: form.origenDepto.trim() || 'Colombia',
+            });
+          }
+
+          let ciudadDestino = ciudades.find(
+            (c) =>
+              normalizeCityKey(c.nombre) === normalizeCityKey(destinoClean),
+          );
+          if (!ciudadDestino) {
+            ciudadDestino = await crearCiudad.mutateAsync({
+              nombre: destinoClean,
+              departamento: form.destinoDepto.trim() || 'Colombia',
+            });
+          }
+
+          const rutaExistente = rutas.find(
+            (r) =>
+              r.ciudadOrigen.idCiudad === ciudadOrigen.idCiudad &&
+              r.ciudadDestino.idCiudad === ciudadDestino.idCiudad,
+          );
+
+          if (rutaExistente) {
+            if (!rutaExistente.activa) {
+              await activarRuta.mutateAsync(rutaExistente.idRuta);
+            }
+            idRuta = rutaExistente.idRuta;
+          } else {
+            const nuevaRuta = await crearRuta.mutateAsync({
+              idCiudadOrigen: ciudadOrigen.idCiudad,
+              idCiudadDestino: ciudadDestino.idCiudad,
+              distanciaKm,
+              duracionEstimadaMin: duracionMin,
+              precioBase: precio,
+            });
+            idRuta = nuevaRuta.idRuta;
+          }
+        } else if (!Number.isInteger(idRuta) || idRuta <= 0) {
+          setFormError({
+            message: 'Selecciona una ruta valida para programar el viaje.',
+            isConflict: false,
+          });
+          return;
+        }
+
         await crearViaje.mutateAsync({
           idRuta,
           fechaHoraSalida,
@@ -729,7 +957,10 @@ export function Panel() {
         });
         setModalOpen(false);
         setPanelFeedback({
-          message: 'Viaje programado correctamente en la base de datos.',
+          message:
+            form.rutaMode === 'nueva'
+              ? 'Ruta y viaje registrados correctamente en la base de datos.'
+              : 'Viaje programado correctamente en la base de datos.',
           tone: 'success',
         });
       } catch (error) {
@@ -823,7 +1054,7 @@ export function Panel() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-3xl font-bold tracking-tight">
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
             Panel operativo
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -869,10 +1100,10 @@ export function Panel() {
       {activeTab === 'rutas' && <RutasAdminTab />}
       {activeTab === 'buses' && <BusesAdminTab />}
       {activeTab === 'conductores' && <ConductoresAdminTab />}
+      {activeTab === 'usuarios' && <UsuariosAdminTab />}
 
       {activeTab === 'viajes' && (
         <>
-
       {/* Medidores tipo velocímetro */}
       <div data-tour="panel-metricas" className="grid gap-4 md:grid-cols-3">
         <SpeedometerGauge
@@ -1119,7 +1350,17 @@ export function Panel() {
                             <>
                               <button
                                 type="button"
+                                aria-label={`Ver pasajeros y recaudo del viaje ${viaje.origen} a ${viaje.destino}`}
+                                title="Ver pasajeros y recaudo"
+                                onClick={() => setVentasViaje(viaje)}
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white/10 hover:text-foreground active:scale-[0.95]"
+                              >
+                                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
                                 aria-label={`Editar viaje ${viaje.origen} a ${viaje.destino}`}
+                                title="Gestionar bus, conductor y estado"
                                 onClick={() => openEditModal(viaje)}
                                 className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white/10 hover:text-foreground active:scale-[0.95]"
                               >
@@ -1177,7 +1418,6 @@ export function Panel() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
-                onClick={() => !isMutating && setModalOpen(false)}
                 className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
               >
                 <motion.div
@@ -1194,8 +1434,7 @@ export function Panel() {
                     duration: reduceMotion ? 0 : 0.22,
                     ease: EASE_OUT,
                   }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md"
+                  className="max-h-[90svh] w-full max-w-md overflow-y-auto overscroll-contain rounded-[28px]"
                 >
                   <BentoCard className="space-y-4 p-6">
                     <div className="flex items-center justify-between">
@@ -1221,68 +1460,266 @@ export function Panel() {
                     >
                       {editingViaje === null ? (
                         <>
-                          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                            <span>Ruta</span>
-                            <select
-                              required
-                              value={form.idRuta}
-                              onChange={(e) => {
-                                const idRuta = e.target.value;
-                                const ruta = rutas.find(
-                                  (r) => String(r.idRuta) === idRuta,
-                                );
-                                setForm((f) => ({
-                                  ...f,
-                                  idRuta,
-                                  precio: ruta
-                                    ? String(ruta.precioBase)
-                                    : f.precio,
-                                }));
-                              }}
-                              className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <option value="">Selecciona una ruta</option>
-                              {rutasActivas.map((ruta) => (
-                                <option key={ruta.idRuta} value={ruta.idRuta}>
-                                  {ruta.ciudadOrigen.nombre} →{' '}
-                                  {ruta.ciudadDestino.nombre}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                          <div className="space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Ruta
+                              </span>
+                              <div
+                                role="group"
+                                aria-label="Modo de ruta"
+                                className="inline-flex rounded-full border border-border bg-background/60 p-0.5 text-[11px]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((f) => ({ ...f, rutaMode: 'nueva' }))
+                                  }
+                                  className={cn(
+                                    'cursor-pointer rounded-full px-2.5 py-0.5 font-medium transition-colors duration-150',
+                                    form.rutaMode === 'nueva'
+                                      ? 'bg-primary text-primary-foreground'
+                                      : 'text-muted-foreground hover:text-foreground',
+                                  )}
+                                >
+                                  Nueva ruta
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const first = rutasActivas[0];
+                                    setForm((f) => ({
+                                      ...f,
+                                      rutaMode: 'existente',
+                                      idRuta:
+                                        f.idRuta ||
+                                        (first ? String(first.idRuta) : ''),
+                                      precio:
+                                        !f.idRuta && first
+                                          ? String(first.precioBase)
+                                          : f.precio,
+                                    }));
+                                  }}
+                                  className={cn(
+                                    'cursor-pointer rounded-full px-2.5 py-0.5 font-medium transition-colors duration-150',
+                                    form.rutaMode === 'existente'
+                                      ? 'bg-primary text-primary-foreground'
+                                      : 'text-muted-foreground hover:text-foreground',
+                                  )}
+                                >
+                                  Existente
+                                </button>
+                              </div>
+                            </div>
 
-                          <div className="grid grid-cols-2 gap-3">
-                            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                              <span>Fecha de salida</span>
-                              <input
-                                type="date"
-                                required
-                                min={getLocalDateIso(0)}
+                            {form.rutaMode === 'nueva' ? (
+                              <div className="space-y-2.5 rounded-md border border-border/80 bg-background/40 p-3">
+                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                  <div className="space-y-1">
+                                    <label
+                                      htmlFor="panel-nueva-ruta-origen"
+                                      className="block text-xs font-medium text-muted-foreground"
+                                    >
+                                      Ciudad origen
+                                    </label>
+                                    <ComboboxPopover
+                                      id="panel-nueva-ruta-origen"
+                                      ariaLabel="Ciudad origen"
+                                      required
+                                      placeholder="Ej. Bogotá o Pereira"
+                                      value={form.origenNombre}
+                                      suggestions={ciudadSuggestions}
+                                      onChange={(origenNombre) =>
+                                        setForm((f) => ({
+                                          ...f,
+                                          origenNombre,
+                                        }))
+                                      }
+                                      inputClassName="h-9 bg-background/70"
+                                    />
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label
+                                      htmlFor="panel-nueva-ruta-destino"
+                                      className="block text-xs font-medium text-muted-foreground"
+                                    >
+                                      Ciudad destino
+                                    </label>
+                                    <ComboboxPopover
+                                      id="panel-nueva-ruta-destino"
+                                      ariaLabel="Ciudad destino"
+                                      required
+                                      placeholder="Ej. Santa Marta"
+                                      value={form.destinoNombre}
+                                      suggestions={ciudadSuggestions}
+                                      onChange={(destinoNombre) =>
+                                        setForm((f) => ({
+                                          ...f,
+                                          destinoNombre,
+                                        }))
+                                      }
+                                      inputClassName="h-9 bg-background/70"
+                                    />
+                                  </div>
+                                </div>
+
+                                {((form.origenNombre.trim().length >= 2 &&
+                                  !ciudades.some(
+                                    (c) =>
+                                      normalizeCityKey(c.nombre) ===
+                                      normalizeCityKey(form.origenNombre),
+                                  )) ||
+                                  (form.destinoNombre.trim().length >= 2 &&
+                                    !ciudades.some(
+                                      (c) =>
+                                        normalizeCityKey(c.nombre) ===
+                                        normalizeCityKey(form.destinoNombre),
+                                    ))) && (
+                                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                    {form.origenNombre.trim().length >= 2 &&
+                                      !ciudades.some(
+                                        (c) =>
+                                          normalizeCityKey(c.nombre) ===
+                                          normalizeCityKey(form.origenNombre),
+                                      ) && (
+                                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                                          <span>Depto. origen (ciudad nueva)</span>
+                                          <input
+                                            type="text"
+                                            placeholder="Ej. Risaralda"
+                                            value={form.origenDepto}
+                                            onChange={(e) =>
+                                              setForm((f) => ({
+                                                ...f,
+                                                origenDepto: e.target.value,
+                                              }))
+                                            }
+                                            className="h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                          />
+                                        </label>
+                                      )}
+                                    {form.destinoNombre.trim().length >= 2 &&
+                                      !ciudades.some(
+                                        (c) =>
+                                          normalizeCityKey(c.nombre) ===
+                                          normalizeCityKey(form.destinoNombre),
+                                      ) && (
+                                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                                          <span>Depto. destino (ciudad nueva)</span>
+                                          <input
+                                            type="text"
+                                            placeholder="Ej. Magdalena"
+                                            value={form.destinoDepto}
+                                            onChange={(e) =>
+                                              setForm((f) => ({
+                                                ...f,
+                                                destinoDepto: e.target.value,
+                                              }))
+                                            }
+                                            className="h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                          />
+                                        </label>
+                                      )}
+                                  </div>
+                                )}
+
+                                <div className="grid grid-cols-2 gap-2.5">
+                                  <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                                    <span>Distancia (km)</span>
+                                    <input
+                                      type="number"
+                                      required
+                                      min={1}
+                                      step="1"
+                                      value={form.distanciaKm}
+                                      onChange={(e) =>
+                                        setForm((f) => ({
+                                          ...f,
+                                          distanciaKm: e.target.value,
+                                        }))
+                                      }
+                                      className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    />
+                                  </label>
+                                  <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                                    <span>Duración (min)</span>
+                                    <input
+                                      type="number"
+                                      required
+                                      min={15}
+                                      step={5}
+                                      value={form.duracionMin}
+                                      onChange={(e) =>
+                                        setForm((f) => ({
+                                          ...f,
+                                          duracionMin: e.target.value,
+                                        }))
+                                      }
+                                      className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            ) : (
+                              <SelectPopover
+                                ariaLabel="Ruta existente"
+                                placeholder="Selecciona una ruta"
+                                value={form.idRuta}
+                                options={rutaExistenteOptions}
+                                onChange={(idRuta) => {
+                                  const ruta = rutas.find(
+                                    (r) => String(r.idRuta) === idRuta,
+                                  );
+                                  setForm((f) => ({
+                                    ...f,
+                                    idRuta,
+                                    precio: ruta
+                                      ? String(ruta.precioBase)
+                                      : f.precio,
+                                  }));
+                                }}
+                                triggerClassName="h-9"
+                              />
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="space-y-1">
+                              <label
+                                htmlFor="panel-viaje-fecha"
+                                className="block text-xs font-medium text-muted-foreground"
+                              >
+                                Fecha de salida
+                              </label>
+                              <DatePickerPopover
+                                id="panel-viaje-fecha"
+                                ariaLabel="Fecha de salida"
+                                minDate={getLocalDateIso(0)}
                                 value={form.fechaSalida}
-                                onChange={(e) =>
-                                  setForm((f) => ({
-                                    ...f,
-                                    fechaSalida: e.target.value,
-                                  }))
+                                onChange={(fechaSalida) =>
+                                  setForm((f) => ({ ...f, fechaSalida }))
                                 }
-                                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                triggerClassName="h-9 bg-background/60 text-xs"
                               />
-                            </label>
-                            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                              <span>Hora de salida</span>
-                              <input
-                                type="time"
-                                required
+                            </div>
+                            <div className="space-y-1">
+                              <label
+                                htmlFor="panel-viaje-hora"
+                                className="block text-xs font-medium text-muted-foreground"
+                              >
+                                Hora de salida
+                              </label>
+                              <TimePickerPopover
+                                id="panel-viaje-hora"
+                                ariaLabel="Hora de salida"
                                 value={form.horaSalida}
-                                onChange={(e) =>
-                                  setForm((f) => ({
-                                    ...f,
-                                    horaSalida: e.target.value,
-                                  }))
+                                onChange={(horaSalida) =>
+                                  setForm((f) => ({ ...f, horaSalida }))
                                 }
-                                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                triggerClassName="h-9 bg-background/60 text-xs"
                               />
-                            </label>
+                            </div>
                           </div>
 
                           <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1316,78 +1753,74 @@ export function Panel() {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Bus asignado</span>
-                          <select
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="viaje-bus-asignado"
+                            className="block text-xs font-medium text-muted-foreground"
+                          >
+                            Bus asignado
+                          </label>
+                          <SelectPopover
+                            id="viaje-bus-asignado"
+                            ariaLabel="Bus asignado"
                             disabled={
                               editingViaje !== null &&
                               editingViaje.estado !== 'PROGRAMADO'
                             }
                             value={form.idBus}
-                            onChange={(e) =>
-                              setForm((f) => ({ ...f, idBus: e.target.value }))
+                            options={busOptions}
+                            onChange={(idBus) =>
+                              setForm((f) => ({ ...f, idBus }))
                             }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                          >
-                            <option value="">Sin asignar</option>
-                            {busesActivos.map((bus) => (
-                              <option key={bus.idBus} value={bus.idBus}>
-                                {bus.placa} ({bus.capacidad} sillas)
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            triggerClassName="h-9 text-xs"
+                          />
+                        </div>
 
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Conductor</span>
-                          <select
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="viaje-conductor-asignado"
+                            className="block text-xs font-medium text-muted-foreground"
+                          >
+                            Conductor
+                          </label>
+                          <SelectPopover
+                            id="viaje-conductor-asignado"
+                            ariaLabel="Conductor"
                             disabled={
                               editingViaje !== null &&
                               editingViaje.estado !== 'PROGRAMADO'
                             }
                             value={form.idConductor}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                idConductor: e.target.value,
-                              }))
+                            options={conductorOptions}
+                            onChange={(idConductor) =>
+                              setForm((f) => ({ ...f, idConductor }))
                             }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                          >
-                            <option value="">Sin asignar</option>
-                            {conductoresActivos.map((c) => (
-                              <option key={c.idConductor} value={c.idConductor}>
-                                {c.nombres} {c.apellidos}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            triggerClassName="h-9 text-xs"
+                          />
+                        </div>
                       </div>
 
                       {editingViaje !== null && (
-                        <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                          <span>Estado operativo</span>
-                          <select
-                            disabled={
-                              getAllowedStates(editingViaje.estado).length <= 1
-                            }
-                            value={form.estado}
-                            onChange={(e) =>
-                              setForm((f) => ({
-                                ...f,
-                                estado: e.target.value as EstadoViaje,
-                              }))
-                            }
-                            className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="viaje-estado-operativo"
+                            className="block text-xs font-medium text-muted-foreground"
                           >
-                            {getAllowedStates(editingViaje.estado).map((est) => (
-                              <option key={est} value={est}>
-                                {est}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            Estado operativo
+                          </label>
+                          <SelectPopover
+                            id="viaje-estado-operativo"
+                            ariaLabel="Estado operativo"
+                            disabled={estadoViajeOptions.length <= 1}
+                            value={form.estado}
+                            options={estadoViajeOptions}
+                            onChange={(estado) =>
+                              setForm((f) => ({ ...f, estado }))
+                            }
+                            triggerClassName="h-9 text-xs"
+                          />
+                        </div>
                       )}
 
                       {formError && (
@@ -1430,6 +1863,185 @@ export function Panel() {
                         </Button>
                       </div>
                     </form>
+                  </BentoCard>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
+
+      {/* Modal de ventas y manifiesto de pasajeros del viaje */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {ventasViaje !== null && (
+              <motion.div
+                key="viaje-ventas-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Pasajeros y recaudo del viaje #${ventasViaje.idViaje}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE_OUT }}
+                className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={
+                    reduceMotion ? false : { opacity: 0, scale: 0.96, y: 8 }
+                  }
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={
+                    reduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: 0.96, y: 6 }
+                  }
+                  transition={{
+                    duration: reduceMotion ? 0 : 0.22,
+                    ease: EASE_OUT,
+                  }}
+                  className="max-h-[90svh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-[28px]"
+                >
+                  <BentoCard className="space-y-4 p-5 sm:p-6">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                          Manifiesto y ventas · Viaje #{ventasViaje.idViaje}
+                        </p>
+                        <h3 className="font-display text-lg font-semibold">
+                          {ventasViaje.origen} → {ventasViaje.destino}
+                        </h3>
+                        <p className="tabular-nums text-xs text-muted-foreground">
+                          {formatDateBogota(ventasViaje.fechaHoraSalida)} ·{' '}
+                          {formatTimeShort(ventasViaje.fechaHoraSalida)} · Bus{' '}
+                          {ventasViaje.placaBus ?? 'Sin asignar'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Cerrar modal"
+                        onClick={() => setVentasViaje(null)}
+                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {ventasViajeQuery.isLoading ? (
+                      <p className="py-6 text-sm text-muted-foreground">
+                        Consultando pasajeros y recaudo...
+                      </p>
+                    ) : ventasViajeQuery.isError || !ventasViajeQuery.data ? (
+                      <EmptyState
+                        icon={AlertTriangle}
+                        tone="danger"
+                        title="No pudimos cargar las ventas del viaje"
+                        description="Verifica la conexión e intenta consultar nuevamente."
+                        action={{
+                          label: 'Reintentar',
+                          onClick: () => void ventasViajeQuery.refetch(),
+                        }}
+                        className="border-dashed shadow-none"
+                      />
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="rounded-md border border-border/80 bg-background/45 p-3">
+                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                              Sillas vendidas
+                            </p>
+                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-foreground">
+                              {ventasViajeQuery.data.sillasVendidas} /{' '}
+                              {ventasViajeQuery.data.capacidad}
+                            </p>
+                          </div>
+                          <div className="rounded-md border border-border/80 bg-background/45 p-3">
+                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                              Ocupación
+                            </p>
+                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-foreground">
+                              {ventasViajeQuery.data.capacidad > 0
+                                ? Math.round(
+                                    (ventasViajeQuery.data.sillasVendidas /
+                                      ventasViajeQuery.data.capacidad) *
+                                      100,
+                                  )
+                                : 0}
+                              %
+                            </p>
+                          </div>
+                          <div className="rounded-md border border-border/80 bg-background/45 p-3">
+                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                              Recaudo total
+                            </p>
+                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-primary dark:text-[#84A98C]">
+                              $
+                              {Number(
+                                ventasViajeQuery.data.recaudo,
+                              ).toLocaleString('es-CO')}{' '}
+                              COP
+                            </p>
+                          </div>
+                        </div>
+
+                        {ventasViajeQuery.data.pasajeros.length === 0 ? (
+                          <p className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                            Todavía no hay tiquetes pagados para este viaje.
+                          </p>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[500px] text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border/50 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                  <th className="py-2 pr-3">Silla</th>
+                                  <th className="px-2.5 py-2">Código</th>
+                                  <th className="px-2.5 py-2">Pasajero</th>
+                                  <th className="px-2.5 py-2">Documento</th>
+                                  <th className="py-2 pl-2.5 text-right">
+                                    Valor
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {ventasViajeQuery.data.pasajeros.map((p) => (
+                                  <tr
+                                    key={`${p.numeroSilla}-${p.codigo}`}
+                                    className="border-b border-border/40"
+                                  >
+                                    <td className="tabular-nums py-2.5 pr-3 font-semibold">
+                                      {String(p.numeroSilla).padStart(2, '0')}
+                                    </td>
+                                    <td className="tabular-nums px-2.5 py-2.5 font-mono text-[11px] text-muted-foreground">
+                                      {p.codigo}
+                                    </td>
+                                    <td className="px-2.5 py-2.5 font-medium text-foreground">
+                                      {p.nombres} {p.apellidos}
+                                    </td>
+                                    <td className="tabular-nums px-2.5 py-2.5 text-muted-foreground">
+                                      {p.tipoDocumento} {p.numeroDocumento}
+                                    </td>
+                                    <td className="tabular-nums py-2.5 pl-2.5 text-right font-medium">
+                                      ${Number(p.valor).toLocaleString('es-CO')}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setVentasViaje(null)}
+                      >
+                        Cerrar
+                      </Button>
+                    </div>
                   </BentoCard>
                 </motion.div>
               </motion.div>

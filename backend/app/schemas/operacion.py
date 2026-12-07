@@ -113,7 +113,13 @@ class ConductorCrear(BaseSchema):
 
 
 class ConductorActualizar(BaseSchema):
+    tipo_documento: TipoDocumento | None = None
+    numero_documento: Texto | None = Field(default=None, min_length=5, max_length=20)
+    nombres: Texto | None = Field(default=None, min_length=2, max_length=80)
+    apellidos: Texto | None = Field(default=None, min_length=2, max_length=80)
     telefono: Texto | None = Field(default=None, min_length=7, max_length=20)
+    numero_licencia: TextoMayuscula | None = Field(default=None, min_length=5, max_length=30)
+    categoria_licencia: CategoriaLicencia | None = None
     fecha_vencimiento_licencia: date | None = None
 
 
