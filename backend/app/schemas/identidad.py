@@ -3,7 +3,13 @@ import re
 from pydantic import EmailStr, Field, field_validator
 
 from app.enums import EstadoUsuario, Rol, TipoDocumento
-from app.schemas.base import BaseSchema, FechaHoraUtc, _validar_nombre
+from app.schemas.base import (
+    BaseSchema,
+    FechaHoraUtc,
+    _validar_documento_alfanumerico,
+    _validar_nombre,
+    _validar_telefono,
+)
 
 
 def _validar_contrasena(v: str) -> str:
@@ -12,15 +18,6 @@ def _validar_contrasena(v: str) -> str:
         raise ValueError("La contraseña no puede estar formada solo por espacios")
     if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
         raise ValueError("La contraseña debe contener al menos una letra y un número")
-    return v
-
-
-def _validar_telefono(v: str) -> str:
-    v = v.strip()
-    if not re.fullmatch(r"\+?[0-9 ]+", v):
-        raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
-    if sum(c.isdigit() for c in v) < 7:
-        raise ValueError("El teléfono debe tener al menos 7 dígitos")
     return v
 
 
@@ -33,12 +30,7 @@ class UsuarioRegistrar(BaseSchema):
     telefono: str = Field(min_length=7, max_length=20)
     contrasena: str = Field(min_length=8, max_length=128)
 
-    @field_validator("numero_documento")
-    @classmethod
-    def documento_alfanumerico(cls, v: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9]+", v):
-            raise ValueError("El número de documento solo puede contener letras y números")
-        return v
+    _documento = field_validator("numero_documento")(_validar_documento_alfanumerico)
 
     @field_validator("correo")
     @classmethod

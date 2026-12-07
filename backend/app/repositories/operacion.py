@@ -132,7 +132,8 @@ def listar_conductores(db: Session) -> list[Conductor]:
 
 # ----------------------------------------------------------------------- Viaje
 def obtener_viaje(db: Session, id_viaje: int) -> Viaje | None:
-    return db.get(Viaje, id_viaje)
+    consulta = select(Viaje).options(selectinload(Viaje.bus)).where(Viaje.id_viaje == id_viaje)
+    return db.scalars(consulta).first()
 
 
 def obtener_viaje_para_actualizar(db: Session, id_viaje: int) -> Viaje | None:

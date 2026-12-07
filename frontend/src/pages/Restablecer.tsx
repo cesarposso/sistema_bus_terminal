@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,8 +17,14 @@ import { validatePassword } from '@/lib/inputValidation';
 
 export function Restablecer() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token')?.trim() ?? '';
+  const [token] = useState(() => searchParams.get('token')?.trim() ?? '');
   const tokenValido = token.length >= 20;
+
+  useEffect(() => {
+    if (window.location.search.includes('token=')) {
+      window.history.replaceState({}, '', '/restablecer');
+    }
+  }, []);
 
   const [nuevaContrasena, setNuevaContrasena] = useState('');
   const [confirmar, setConfirmar] = useState('');

@@ -471,6 +471,7 @@ def test_visitante_ve_viaje_programado_sin_datos_internos(client, ruta):
     assert r.status_code == 200
     publico = r.json()
     assert publico["idViaje"] == v["idViaje"] and publico["precio"] == 95000
+    assert publico["placaBus"] == "SXT123"
     for interno in ("idAdminCreador", "idBus", "idConductor"):
         assert interno not in publico
     assert client.get(f"{URL}/viajes/{v['idViaje']}/sillas").status_code == 200
@@ -577,3 +578,37 @@ def test_buscar_viajes_paginado(client, ruta):
     r2 = client.get(f"{URL}/viajes/buscar", params={"limite": 2, "desde": 2})
     assert r2.status_code == 200 and len(r2.json()) == 1
     assert client.get(f"{URL}/viajes/buscar", params={"limite": 101}).status_code == 422
+
+
+def test_actualizar_conductor_completo_duplicados_y_categoria(client, ruta):
+    c1 = crear_conductor(client, documento="DOC1001", licencia="LIC-1001", categoria="C2")
+    crear_conductor(client, documento="DOC2002", licencia="LIC-2002", categoria="C3")
+
+    # Actualización completa de campos y re-guardado con su propio documento/licencia
+    ok = client.patch(
+        f"{URL}/conductores/{c1}",
+        json={
+            "tipoDocumento": "CE",
+            "numeroDocumento": "DOC1001",
+            "nombres": "Ana Maria",
+            "apellidos": "Lopez",
+            "telefono": "3019876543",
+            "numeroLicencia": "LIC-1001",
+            "categoriaLicencia": "C3",
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["nombres"] == "Ana Maria"
+    assert ok.json()["categoriaLicencia"] == "C3"
+
+    # Duplicar documento o licencia de otro conductor -> 409
+    dup_doc = client.patch(f"{URL}/conductores/{c1}", json={"numeroDocumento": "DOC2002"})
+    assert dup_doc.status_code == 409
+    dup_lic = client.patch(f"{URL}/conductores/{c1}", json={"numeroLicencia": "LIC-2002"})
+    assert dup_lic.status_code == 409
+
+    # Con viaje pendiente, bajar a C1 falla (409); sin viaje pendiente, permite
+    v = programar(client, ruta, idBus=crear_bus(client), idConductor=c1).json()["idViaje"]
+    assert client.patch(f"{URL}/conductores/{c1}", json={"categoriaLicencia": "C1"}).status_code == 409
+    assert client.post(f"{URL}/viajes/{v}/cancelar").status_code == 200
+    assert client.patch(f"{URL}/conductores/{c1}", json={"categoriaLicencia": "C1"}).status_code == 200

@@ -167,7 +167,7 @@ def actualizar_mi_perfil(
 @usuarios_router.get("", response_model=list[UsuarioRespuesta], dependencies=[Depends(requiere_admin)])
 def listar_usuarios(
     limite: int = Query(100, ge=1, le=100),
-    desde: int = Query(0, ge=0),
+    desde: int = Query(0, ge=0, le=1_000_000),
     db: Session = Depends(get_db),
 ):
     """Usuarios de a ``limite`` (máximo 100). Para la página siguiente: ``desde=100``."""

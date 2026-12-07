@@ -32,6 +32,12 @@ def _activar_llaves_foraneas_sqlite(conexion_dbapi, _registro) -> None:
         conexion_dbapi.create_function("lower", 1, normalizar_texto, deterministic=True)
         cursor = conexion_dbapi.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        if ":memory:" not in settings.database_url:
+            try:
+                cursor.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError:
+                pass
         cursor.close()
 
 

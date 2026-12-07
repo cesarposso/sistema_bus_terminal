@@ -11,7 +11,6 @@ import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { ScrambleText } from '@/components/ui/scramble-text';
-import { getLocalDateIso } from '@/lib/date';
 import { cn } from '@/lib/utils';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -87,10 +86,9 @@ const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
 
 interface FeaturedRouteCardProps {
   ruta: RutaInsignia;
-  fechaIso: string;
 }
 
-function FeaturedRouteCard({ ruta, fechaIso }: FeaturedRouteCardProps) {
+function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
   const shouldReduceMotion = useReducedMotion();
   const cardRef = useRef<HTMLLIElement | null>(null);
   const imageWrapRef = useRef<HTMLDivElement | null>(null);
@@ -120,7 +118,7 @@ function FeaturedRouteCard({ ruta, fechaIso }: FeaturedRouteCardProps) {
     return () => window.clearTimeout(timer);
   }, [isTextInView, shouldReduceMotion]);
 
-  const href = `/buscar?origen=${encodeURIComponent(ruta.origen)}&destino=${encodeURIComponent(ruta.destino)}&fecha=${fechaIso}`;
+  const href = `/buscar?origen=${encodeURIComponent(ruta.origen)}&destino=${encodeURIComponent(ruta.destino)}`;
 
   return (
     <li ref={cardRef} className="min-w-0">
@@ -251,9 +249,6 @@ export function FeaturedRoutesSection() {
     amount: 0.05,
   });
 
-  const hoy = getLocalDateIso(0);
-  const manana = getLocalDateIso(1);
-
   return (
     <section
       aria-labelledby="heading-rutas"
@@ -304,7 +299,6 @@ export function FeaturedRoutesSection() {
           <FeaturedRouteCard
             key={`${ruta.origen}-${ruta.destino}`}
             ruta={ruta}
-            fechaIso={ruta.fechaOffset === 0 ? hoy : manana}
           />
         ))}
       </ul>

@@ -7,7 +7,13 @@ from typing import Annotated
 from pydantic import ConfigDict, Field, PlainSerializer, field_validator
 
 from app.enums import EstadoCompra, EstadoSilla, EstadoTiquete, TipoDocumento, UbicacionSilla
-from app.schemas.base import BaseSchema, Dinero, FechaHoraUtc, _validar_nombre
+from app.schemas.base import (
+    BaseSchema,
+    Dinero,
+    FechaHoraUtc,
+    _validar_documento_alfanumerico,
+    _validar_nombre,
+)
 
 MAX_PASAJEROS = 5  # igual que Compra.MAX_PASAJEROS (RN-01)
 
@@ -41,13 +47,7 @@ class DatosPasajero(BaseSchema):
     nombres: str = Field(min_length=2, max_length=80)
     apellidos: str = Field(min_length=2, max_length=80)
 
-    @field_validator("numero_documento")
-    @classmethod
-    def documento_alfanumerico(cls, v: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9]+", v):
-            raise ValueError("El número de documento solo puede contener letras y números")
-        return v.upper()
-
+    _documento = field_validator("numero_documento")(_validar_documento_alfanumerico)
     _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
 
 

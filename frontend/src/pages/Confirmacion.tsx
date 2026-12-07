@@ -102,9 +102,28 @@ const ESTADO_STYLE: Record<
   },
 };
 
+function getBadgeVisual(tiquete: TiqueteVista) {
+  if (tiquete.estadoCompra === 'PENDIENTE_PAGO') {
+    return {
+      label: 'Pendiente de pago',
+      badge:
+        'border-[#C5A880]/55 bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]',
+      dot: 'bg-[#C5A880]',
+    };
+  }
+  if (tiquete.estadoCompra === 'EXPIRADA') {
+    return {
+      label: 'Expirada',
+      badge: 'border-border bg-muted/60 text-muted-foreground',
+      dot: 'bg-muted-foreground',
+    };
+  }
+  return ESTADO_STYLE[tiquete.estado];
+}
+
 function getArrivalTimeShort(isoDate: string, durationMin: number): string {
   const start = new Date(isoDate).getTime();
-  if (Number.isNaN(start)) return '--:--';
+  if (Number.isNaN(start) || durationMin <= 0) return '--:--';
   return formatTimeShort(new Date(start + durationMin * 60_000).toISOString());
 }
 
@@ -380,7 +399,7 @@ function PaseAbordajeCard({
   onClose?: () => void;
   onRequestCancel?: (tiquete: TiqueteVista) => void;
 }) {
-  const estadoStyle = ESTADO_STYLE[tiquete.estado];
+  const estadoStyle = getBadgeVisual(tiquete);
 
   return (
     <BentoCard className="space-y-5 p-6">
@@ -458,7 +477,13 @@ function PaseAbordajeCard({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3">
-          <dt className="font-medium">Total pagado</dt>
+          <dt className="font-medium">
+            {tiquete.estadoCompra === 'PENDIENTE_PAGO'
+              ? 'Total a pagar'
+              : tiquete.estadoCompra === 'EXPIRADA'
+                ? 'Total de reserva'
+                : 'Total pagado'}
+          </dt>
           <dd className="tabular-nums font-display text-xl font-semibold">
             {formatCop(tiquete.precio)}
           </dd>
@@ -542,7 +567,7 @@ function TiqueteCardItem({
   const itemRef = useRef<HTMLLIElement | null>(null);
   // Observa el <li> sin transform para que IntersectionObserver dispare una sola vez con fiabilidad.
   const isInView = useInView(itemRef, { once: true, amount: 0.15 });
-  const estadoStyle = ESTADO_STYLE[tiquete.estado];
+  const estadoStyle = getBadgeVisual(tiquete);
   const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
 
   return (

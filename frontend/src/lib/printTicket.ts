@@ -1,3 +1,5 @@
+import QRCode from 'qrcode';
+
 import logoViajandoYaInline from '@/assets/logo-viajando-ya.png?inline';
 import { formatDuration, formatTimeShort } from '@/lib/date';
 
@@ -27,54 +29,19 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-// Genera una matriz visual QR determinística (21x21) a partir del código del tiquete.
+// Genera una matriz QR estándar (ISO 18004) a partir del código del tiquete.
 function buildQrSvg(code: string): string {
-  const size = 21;
-  let hash = 2166136261;
-  for (let i = 0; i < code.length; i++) {
-    hash ^= code.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  const isFinder = (r: number, c: number) => {
-    const inTopLeft = r < 7 && c < 7;
-    const inTopRight = r < 7 && c >= size - 7;
-    const inBottomLeft = r >= size - 7 && c < 7;
-    return inTopLeft || inTopRight || inBottomLeft;
-  };
-
-  const finderCell = (lr: number, lc: number) => {
-    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-    return lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4;
-  };
-
+  const qr = QRCode.create(code || 'VIAJANDOYA', { errorCorrectionLevel: 'M' });
+  const { size, data } = qr.modules;
   const rects: string[] = [];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
-      let filled: boolean;
-      if (isFinder(r, c)) {
-        const lr = r >= size - 7 ? r - (size - 7) : r;
-        const lc = c >= size - 7 ? c - (size - 7) : c;
-        filled = finderCell(lr, lc);
-      } else if (
-        (r === 7 && (c < 8 || c >= size - 8)) ||
-        (c === 7 && (r < 8 || r >= size - 8)) ||
-        (r === size - 8 && c < 8) ||
-        (c === size - 8 && r < 8)
-      ) {
-        filled = false;
-      } else {
-        hash = Math.imul(hash ^ (r * 31 + c * 17), 16777619);
-        filled = (hash >>> 28) % 2 === 0;
-      }
-
-      if (filled) {
-        rects.push(`<rect x="${c + 1}" y="${r + 1}" width="1" height="1" />`);
+      if (data[r * size + c]) {
+        rects.push(`<rect x="${c + 2}" y="${r + 2}" width="1" height="1" />`);
       }
     }
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 2} ${size + 2}" width="116" height="116" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#FFFFFF"/><g fill="#1E292E">${rects.join('')}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 4} ${size + 4}" width="116" height="116" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#FFFFFF"/><g fill="#1E292E">${rects.join('')}</g></svg>`;
 }
 
 const ESTADO_PRINT: Record<
@@ -107,9 +74,10 @@ export function buildTicketInvoiceHtml(
 ): string {
   const estado = ESTADO_PRINT[tiquete.estado];
   const startMs = new Date(tiquete.fechaSalida).getTime();
-  const llegada = Number.isNaN(startMs)
-    ? '--:--'
-    : formatTimeShort(new Date(startMs + tiquete.duracionMin * 60_000).toISOString());
+  const llegada =
+    Number.isNaN(startMs) || tiquete.duracionMin <= 0
+      ? '--:--'
+      : formatTimeShort(new Date(startMs + tiquete.duracionMin * 60_000).toISOString());
   const fechaTexto = Number.isNaN(startMs)
     ? '—'
     : new Date(startMs).toLocaleDateString('es-CO', {
@@ -130,6 +98,7 @@ export function buildTicketInvoiceHtml(
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="script-src 'none'" />
   <title>Factura ${escapeHtml(tiquete.codigoQr)} — Viajando ya</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }

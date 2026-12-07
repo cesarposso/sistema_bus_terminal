@@ -591,3 +591,62 @@ def test_devolucion_completa_fallida_informa_verificacion(client, ana, ventas, p
     assert r.status_code == 409
     assert "en proceso de verificación" in r.json()["detail"]
     assert "Se devolvió" not in r.json()["detail"]
+
+
+def test_conciliar_pago_compra_invalida_persiste_reembolso_recuperable(client, ana, admin, ventas, sesion, pasarela, monkeypatch):
+    from app.models.pagos import EstadoReembolso, Reembolso
+
+    ventas.agregar(1, ID_ANA, "95000")
+    pasarela.fallar_conexion = True
+    assert pagar(client, ana).status_code == 503
+
+    # Al conciliar, la pasarela sí aprobó el cobro pero la compra ya no era confirmable;
+    # además el reembolso automático falla en pasarela: debe quedar persistido FALLIDO para reintentar.
+    pasarela.fallar_conexion = False
+    pasarela.aprobar_cobros = True
+    pasarela.aprobar_reembolsos = False
+    pasarela.operaciones["PAGO-1"] = RespuestaPasarela(aprobada=True, referencia="TX-CONC-1", codigo_autorizacion="AUT1")
+    monkeypatch.setattr(ventas, "confirmar_compra", lambda db, id_compra, valor: False)
+    _envejecer_pagos(sesion, minutos=6)
+
+    r = client.post(f"{URL}/1/conciliar", headers=admin)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "APROBADO"
+    with sesion() as db:
+        reembolso = db.query(Reembolso).one()
+        assert reembolso.id_cancelacion is None
+        assert reembolso.estado == EstadoReembolso.FALLIDO
+        id_reembolso = reembolso.id_reembolso
+
+    pasarela.aprobar_reembolsos = True
+    retry = client.post(f"{URL}/reembolsos/{id_reembolso}/reintentar", headers=admin)
+    assert retry.status_code == 200
+    assert retry.json()["estado"] == "PROCESADO"
+
+
+def test_conciliar_pago_cobro_tardio_persiste_reembolso_y_devuelve_409(client, ana, admin, ventas, sesion, pasarela):
+    from app.models.pagos import EstadoReembolso, Reembolso
+
+    ventas.agregar(1, ID_ANA, "95000")
+    pasarela.fallar_conexion = True
+    assert pagar(client, ana).status_code == 503
+
+    pasarela.fallar_conexion = False
+    original = pasarela.consultar_transaccion
+
+    def consultar_y_rechazar_en_medio(ref):
+        with sesion() as db:
+            p = db.query(Pago).one()
+            p.rechazar("Rechazado concurrentemente")
+            db.commit()
+        return RespuestaPasarela(aprobada=True, referencia="TX-LATE-99", codigo_autorizacion="AUT9")
+
+    pasarela.consultar_transaccion = consultar_y_rechazar_en_medio
+    _envejecer_pagos(sesion, minutos=6)
+    pasarela.aprobar_reembolsos = False
+    r = client.post(f"{URL}/1/conciliar", headers=admin)
+    assert r.status_code == 409
+    assert "conciliado como rechazado" in r.json()["detail"]
+    with sesion() as db:
+        reembolso = db.query(Reembolso).one()
+        assert reembolso.estado == EstadoReembolso.FALLIDO

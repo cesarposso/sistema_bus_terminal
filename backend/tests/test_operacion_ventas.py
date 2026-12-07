@@ -43,6 +43,9 @@ class SinVentas:
     def ocupadas_por_viaje(self, db, ids_viaje: list[int]) -> dict[int, int]:
         return {}
 
+    def usuario_tiene_compra_en_viaje(self, db, id_usuario: int, id_viaje: int) -> bool:
+        return False
+
 
 class VentasFalsas(SinVentas):
     """Hace de Ventas: se le dice si hay sillas vendidas y anota lo que le piden."""

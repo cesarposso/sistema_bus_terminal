@@ -111,6 +111,7 @@ def bloquear_compras(db: Session, ids_compra: Iterable[int]) -> list[Compra]:
         select(Compra)
         .where(Compra.id_compra.in_(ids))
         .order_by(Compra.id_compra)
+        .options(selectinload(Compra.tiquetes).selectinload(Tiquete.silla_viaje))
         .with_for_update(of=Compra)
         .execution_options(populate_existing=True)
     )
@@ -226,6 +227,42 @@ def obtener_pasajero(db: Session, id_usuario: int, tipo: TipoDocumento, numero: 
         Pasajero.numero_documento == numero,
     )
     return db.scalars(consulta).first()
+
+
+def obtener_pasajero_para_actualizar(
+    db: Session, id_usuario: int, tipo: TipoDocumento, numero: str
+) -> Pasajero | None:
+    consulta = (
+        select(Pasajero)
+        .where(
+            Pasajero.id_usuario == id_usuario,
+            Pasajero.tipo_documento == tipo,
+            Pasajero.numero_documento == numero,
+        )
+        .with_for_update()
+    )
+    return db.scalars(consulta).first()
+
+
+def obtener_id_viaje_de_compra(db: Session, id_compra: int) -> int | None:
+    consulta = (
+        select(SillaViaje.id_viaje)
+        .join(Tiquete, Tiquete.id_silla_viaje == SillaViaje.id_silla_viaje)
+        .where(Tiquete.id_compra == id_compra)
+        .limit(1)
+    )
+    return db.scalar(consulta)
+
+
+def usuario_tiene_compra_en_viaje(db: Session, id_usuario: int, id_viaje: int) -> bool:
+    consulta = (
+        select(Compra.id_compra)
+        .join(Tiquete, Tiquete.id_compra == Compra.id_compra)
+        .join(SillaViaje, SillaViaje.id_silla_viaje == Tiquete.id_silla_viaje)
+        .where(Compra.id_usuario == id_usuario, SillaViaje.id_viaje == id_viaje)
+        .limit(1)
+    )
+    return db.scalar(consulta) is not None
 
 
 def pasajero_tiene_tiquetes_pagados(db: Session, id_pasajero: int) -> bool:

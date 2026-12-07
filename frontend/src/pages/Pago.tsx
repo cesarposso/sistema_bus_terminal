@@ -323,7 +323,27 @@ export function Pago() {
     );
   }
 
-  if (secondsLeft === 0) {
+  if (
+    compra &&
+    compra.estado === 'PENDIENTE_PAGO' &&
+    !compra.listaParaPagar
+  ) {
+    return (
+      <div className="mx-auto max-w-xl py-8">
+        <EmptyState
+          icon={AlertTriangle}
+          tone="warning"
+          eyebrow="Pasajeros incompletos"
+          title="Faltan datos de los pasajeros"
+          description="Completa el registro de pasajeros antes de realizar el pago de esta reserva."
+          action={{ label: 'Explorar horarios', to: '/buscar' }}
+          secondaryAction={{ label: 'Ir a Mis Tiquetes', to: '/confirmacion' }}
+        />
+      </div>
+    );
+  }
+
+  if (secondsLeft === 0 && paymentError?.kind !== 'verifying') {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState

@@ -20,7 +20,7 @@ Cómo avanza una compra (ver docs/VENTAS.md):
 
 import secrets
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -394,10 +394,6 @@ class Cancelacion(Base):
     # > 24 h: 90 %, entre 24 h y 2 h: 50 %, < 2 h: 0 % (cancela y libera silla sin reembolso).
     HORAS_ALTO = Decimal("24")
     HORAS_MINIMAS = Decimal("2")
-    TABLA_REEMBOLSO = (
-        (HORAS_ALTO, Decimal("90")),
-        (HORAS_MINIMAS, Decimal("50")),
-    )
 
     id_cancelacion: Mapped[int] = mapped_column(Integer, primary_key=True)
     id_tiquete: Mapped[int] = mapped_column(ForeignKey("tiquetes.id_tiquete"), unique=True)
@@ -423,21 +419,22 @@ class Cancelacion(Base):
         """``horas_anticipacion`` viene de ``Viaje.horas_para_salida``: una sola
         fuente de verdad para el cálculo. ``porcentaje`` solo se pasa cuando la
         empresa cancela el viaje (100 %)."""
-        # Un viaje que ya debió salir (la empresa lo cancela tarde) daría horas negativas.
-        horas_anticipacion = max(horas_anticipacion, Decimal("0"))
+        horas_positivas = max(horas_anticipacion, Decimal("0"))
         if porcentaje is None:
-            porcentaje = cls.obtener_porcentaje(horas_anticipacion)
+            porcentaje = cls.obtener_porcentaje(horas_positivas)
         return cls(
             tiquete=tiquete,
             fecha_hora=ahora,
-            horas_anticipacion=horas_anticipacion,
+            horas_anticipacion=horas_positivas.quantize(Decimal("0.01"), rounding=ROUND_FLOOR),
             porcentaje_reembolso=porcentaje,
             valor_reembolso=cls.calcular_valor_reembolso(tiquete.valor, porcentaje),
         )
 
     @staticmethod
     def calcular_valor_reembolso(valor_tiquete: Decimal, porcentaje: Decimal) -> Decimal:
-        return (Decimal(valor_tiquete) * porcentaje / Decimal("100")).quantize(Decimal("0.01"))
+        return (Decimal(valor_tiquete) * porcentaje / Decimal("100")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
     @classmethod
     def obtener_porcentaje(cls, horas_anticipacion: Decimal) -> Decimal:

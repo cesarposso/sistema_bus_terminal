@@ -40,7 +40,6 @@ import {
 } from '@/lib/frames';
 import { initLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
-import { ciudadesMock } from '@/mocks/data/ciudades';
 import { useUiStore } from '@/store/ui.store';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -65,10 +64,7 @@ export function ScrollFrames() {
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
   const { data: ciudadesApi } = useCiudades();
-  const ciudades = useMemo(
-    () => (ciudadesApi && ciudadesApi.length > 0 ? ciudadesApi : ciudadesMock),
-    [ciudadesApi],
-  );
+  const ciudades = useMemo(() => ciudadesApi ?? [], [ciudadesApi]);
 
   const [origen, setOrigen] = useState('Bogotá');
   const [destino, setDestino] = useState('Medellín');

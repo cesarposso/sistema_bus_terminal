@@ -34,10 +34,6 @@ const RestablecerPage = lazyNamed(
 );
 const PanelPage = lazyNamed(() => import('@/pages/Panel'), 'Panel');
 const NotFoundPage = lazyNamed(() => import('@/pages/NotFound'), 'NotFound');
-const ThemeTesterPage = lazyNamed(
-  () => import('@/pages/ThemeTester'),
-  'ThemeTester',
-);
 
 export const router = createBrowserRouter([
   {
@@ -62,9 +58,6 @@ export const router = createBrowserRouter([
         element: <ProtectedRoute allowedRoles={['ADMINISTRADOR']} />,
         children: [{ path: 'panel', element: <PanelPage /> }],
       },
-      ...(import.meta.env.DEV
-        ? [{ path: 'theme-test', element: <ThemeTesterPage /> }]
-        : []),
       { path: '*', element: <NotFoundPage /> },
     ],
   },

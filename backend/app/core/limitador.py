@@ -65,7 +65,13 @@ class LimitadorIntentos:
             if cola is None:
                 return False
             self._quitar_viejos(cola, ventana_seg, time.monotonic())
-            return len(cola) >= maximo
+            if not cola:
+                self._intentos.pop(clave, None)
+                return False
+            if len(cola) >= maximo:
+                self._intentos.move_to_end(clave)
+                return True
+            return False
 
     def olvidar(self, clave: str) -> None:
         with self._candado:

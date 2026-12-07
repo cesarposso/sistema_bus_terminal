@@ -38,6 +38,9 @@ class ComprasDeVentas:
     def obtener_compra(self, db: Session, id_compra: int) -> CompraPorPagar | None:
         """La compra queda BLOQUEADA hasta que Pagos guarde el pago PENDIENTE:
         mientras tanto nadie le quita pasajeros ni la expira."""
+        id_viaje = repo.obtener_id_viaje_de_compra(db, id_compra)
+        if id_viaje is not None:
+            servicio_operacion.bloquear_viaje_compartido(db, id_viaje)
         compra = repo.obtener_compra_para_actualizar(db, id_compra)
         if compra is None:
             return None
@@ -59,6 +62,9 @@ class ComprasDeVentas:
         sillas libres) y se devuelve False: Pagos devuelve el dinero completo y
         le responde 409 al cliente. Así nunca queda "pago aprobado sin tiquetes".
         """
+        id_viaje = repo.obtener_id_viaje_de_compra(db, id_compra)
+        if id_viaje is not None:
+            servicio_operacion.bloquear_viaje_compartido(db, id_viaje)
         compra = repo.obtener_compra_para_actualizar(db, id_compra)
         if compra is None:
             return False
@@ -161,9 +167,15 @@ class TiquetesDeViaje:
         horas = servicio_operacion.obtener_info_viaje(db, id_viaje).horas_para_salida(ahora)
         for compra in repo.bloquear_compras_pendientes_de_viaje(db, id_viaje):
             compra.cancelar_por_viaje()
-        for tiquete in repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje):
-            db.add(tiquete.cancelar_por_viaje(horas, ahora))
+        vendidos = repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje)
+        if vendidos:
+            repo.bloquear_compras(db, {t.id_compra for t in vendidos})
+            for tiquete in repo.listar_tiquetes_vendidos_de_viaje(db, id_viaje):
+                db.add(tiquete.cancelar_por_viaje(horas, ahora))
         db.flush()
+
+    def usuario_tiene_compra_en_viaje(self, db: Session, id_usuario: int, id_viaje: int) -> bool:
+        return repo.usuario_tiene_compra_en_viaje(db, id_usuario, id_viaje)
 
     def ocupadas_por_viaje(self, db: Session, ids_viaje: list[int]) -> dict[int, int]:
         """Solo lectura con GROUP BY: sillas ocupadas por viaje (sin commit en GET)."""

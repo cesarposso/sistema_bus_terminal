@@ -146,9 +146,6 @@ def poblar_base(db: Session) -> dict[str, int]:
         "viajes": 0,
     }
 
-    if db.scalars(select(Ciudad)).first() is not None:
-        return creados
-
     admin_clave = _clave_seed("SEED_ADMIN_CLAVE", "Admin2026!")
     cliente_clave = _clave_seed("SEED_CLIENTE_CLAVE", "Cliente2026!")
 
@@ -275,22 +272,54 @@ def poblar_base(db: Session) -> dict[str, int]:
             continue
 
         dias_offset, hora_col, idx_unidad = PROGRAMACION_VIAJES[idx]
-        bus = buses[idx_unidad % len(buses)]
-        conductor = conductores[idx_unidad % len(conductores)]
         fecha_col = hoy_col + timedelta(days=dias_offset)
         salida = a_utc(datetime.combine(fecha_col, time(hora_col, 0), tzinfo=ZONA_COLOMBIA))
+        llegada = salida + timedelta(minutes=ruta.duracion_estimada_min)
+
+        bus_elegido = None
+        for offset in range(len(buses)):
+            candidato = buses[(idx_unidad + offset) % len(buses)]
+            cruce_bus = db.scalars(
+                select(Viaje).where(
+                    Viaje.id_bus == candidato.id_bus,
+                    Viaje.estado.in_([EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO]),
+                    Viaje.fecha_hora_salida < llegada,
+                    Viaje.fecha_hora_llegada_estimada > salida,
+                )
+            ).first()
+            if cruce_bus is None:
+                bus_elegido = candidato
+                break
+
+        conductor_elegido = None
+        for offset in range(len(conductores)):
+            candidato_c = conductores[(idx_unidad + offset) % len(conductores)]
+            cruce_cond = db.scalars(
+                select(Viaje).where(
+                    Viaje.id_conductor == candidato_c.id_conductor,
+                    Viaje.estado.in_([EstadoViaje.PROGRAMADO, EstadoViaje.EN_CURSO]),
+                    Viaje.fecha_hora_salida < llegada,
+                    Viaje.fecha_hora_llegada_estimada > salida,
+                )
+            ).first()
+            if cruce_cond is None:
+                conductor_elegido = candidato_c
+                break
+
+        if bus_elegido is None or conductor_elegido is None:
+            continue
+
         viaje = Viaje(
             id_ruta=ruta.id_ruta,
             ruta=ruta,
-            id_bus=bus.id_bus,
-            id_conductor=conductor.id_conductor,
+            id_bus=bus_elegido.id_bus,
+            id_conductor=conductor_elegido.id_conductor,
             id_admin_creador=admin.id_usuario,
             fecha_hora_salida=salida,
-            fecha_hora_llegada_estimada=salida,
+            fecha_hora_llegada_estimada=llegada,
             precio=ruta.precio_base,
             estado=EstadoViaje.PROGRAMADO,
         )
-        viaje.recalcular_llegada()
         db.add(viaje)
         db.flush()
         creados["viajes"] += 1

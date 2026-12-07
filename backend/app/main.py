@@ -40,7 +40,7 @@ async def cabeceras_de_seguridad(request: Request, siguiente):
     respuesta = await siguiente(request)
     # El navegador no "adivina" el tipo de contenido (evita que un JSON se lea como HTML).
     respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
-    if request.url.path.startswith(RUTAS_SIN_CACHE):
+    if request.url.path.startswith(RUTAS_SIN_CACHE) or "authorization" in request.headers:
         respuesta.headers["Cache-Control"] = "no-store"
     return respuesta
 

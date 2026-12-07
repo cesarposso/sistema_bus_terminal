@@ -25,7 +25,10 @@ function ErrorFallbackView({
           label: 'Recargar pagina',
           onClick: () => window.location.reload(),
         }}
-        secondaryAction={{ label: 'Volver al inicio', to: '/' }}
+        secondaryAction={{
+          label: 'Volver al inicio',
+          onClick: () => window.location.assign('/'),
+        }}
       />
     </div>
   );

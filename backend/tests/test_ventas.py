@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base
-from app.enums import EstadoCompra, EstadoPago, EstadoSilla, EstadoTiquete, EstadoViaje, Rol
+from app.enums import EstadoCompra, EstadoPago, EstadoSilla, EstadoTiquete, EstadoViaje, MetodoPago, Rol
 from app.externos.notificaciones import NotificacionesConsola
 from app.externos.pasarela_pago import get_pasarela
 from app.main import app
@@ -725,6 +725,49 @@ def test_puertos_en_un_solo_sentido() -> None:
         codigo = (APP / archivo).read_text(encoding="utf-8")
         importa = r"^\s*(from app\.\w+\.ventas import|from app\.\w+ import .*\bventas\b|import app\.\w+\.ventas)"
         assert not re.search(importa, codigo, re.M), archivo
+
+
+def test_comprador_ve_viaje_cancelado_con_placa_y_ajeno_recibe_404(client, ruta, ana, beto):
+    id_viaje = nuevo_viaje(client, ruta, placa="PLK909", numero="909")
+    comprar(client, ana, id_viaje, 1)
+    assert client.post(f"{URL_OPERACION}/viajes/{id_viaje}/cancelar").status_code == 200
+
+    # El comprador sigue viendo origen, destino y placaBus en Mis tiquetes; otro cliente recibe 404.
+    r_ana = client.get(f"{URL_OPERACION}/viajes/{id_viaje}", headers=ana)
+    assert r_ana.status_code == 200
+    assert r_ana.json()["placaBus"] == "PLK909"
+    assert client.get(f"{URL_OPERACION}/viajes/{id_viaje}", headers=beto).status_code == 404
+
+
+def test_mapa_sillas_mantiene_reservada_si_pago_pendiente_supera_margen(client, ana, viaje, sesion):
+    compra = reservar(client, ana, viaje, 1).json()
+    with sesion() as db:
+        db_compra = db.get(Compra, compra["idCompra"])
+        pago = Pago(
+            id_compra=db_compra.id_compra,
+            id_usuario=db_compra.id_usuario,
+            metodo=MetodoPago.PSE,
+            valor=Decimal("95000"),
+            estado=EstadoPago.PENDIENTE,
+        )
+        db.add(pago)
+        db_compra.fecha_hora_expiracion = datetime.now(timezone.utc) - timedelta(minutes=25)
+        for t in db_compra.tiquetes:
+            t.silla_viaje.reservada_hasta = db_compra.fecha_hora_expiracion
+        db.commit()
+
+    mapa = {s["numero"]: s["estado"] for s in sillas(client, viaje)}
+    assert mapa[1] == "RESERVADA"
+
+
+def test_simular_cancelacion_justo_sobre_24h_da_90_por_ciento(client, ana, ruta):
+    # 24h + 10s -> estrictamente mayor a 24h (no cae a 24.00 por truncamiento)
+    id_viaje = nuevo_viaje(client, ruta, horas=24 + (10 / 3600), placa="HVF901", numero="901")
+    compra = comprar(client, ana, id_viaje, 1)
+    id_tiquete = compra["tiquetes"][0]["idTiquete"]
+    sim = client.get(f"{URL}/tiquetes/{id_tiquete}/cancelacion/simular", headers=ana)
+    assert sim.status_code == 200
+    assert Decimal(str(sim.json()["porcentajeReembolso"])) == Decimal("90")
 
 
 # ================================================= PostgreSQL (opcional)

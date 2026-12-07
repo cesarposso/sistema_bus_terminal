@@ -240,6 +240,7 @@ export function CitySelectPopover({
   const listboxId = `${id ?? autoId}-listbox`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const interactionModeRef = useRef<'keyboard' | 'pointer'>('keyboard');
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -259,6 +260,7 @@ export function CitySelectPopover({
           : selectedIndex >= 0
             ? selectedIndex
             : 0;
+      interactionModeRef.current = 'keyboard';
       setActiveIndex(idx);
       setOpen(true);
     },
@@ -266,7 +268,7 @@ export function CitySelectPopover({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || interactionModeRef.current !== 'keyboard') return;
     const raf = window.requestAnimationFrame(() => {
       const target = optionRefs.current[activeIndex];
       target?.focus({ preventScroll: true });
@@ -285,6 +287,7 @@ export function CitySelectPopover({
   );
 
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    interactionModeRef.current = 'keyboard';
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (open && cities.length > 0) {
@@ -311,6 +314,7 @@ export function CitySelectPopover({
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (cities.length === 0) return;
+    interactionModeRef.current = 'keyboard';
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -403,7 +407,10 @@ export function CitySelectPopover({
                 role="option"
                 aria-selected={isSelected}
                 tabIndex={index === activeIndex ? 0 : -1}
-                onMouseEnter={() => setActiveIndex(index)}
+                onMouseEnter={() => {
+                  interactionModeRef.current = 'pointer';
+                  setActiveIndex(index);
+                }}
                 onClick={() => selectCity(ciudad.nombre)}
                 className={cn(
                   'flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -587,31 +594,42 @@ export function DatePickerPopover({
   const shiftMonth = useCallback(
     (delta: number) => {
       const nextDate = new Date(viewYear, viewMonth + delta, 1);
+      const nextIso = toIsoLocal(nextDate);
       setViewYear(nextDate.getFullYear());
       setViewMonth(nextDate.getMonth());
-      setFocusedIso(toIsoLocal(nextDate));
+      setFocusedIso(minDate && nextIso < minDate ? minDate : nextIso);
     },
-    [viewMonth, viewYear],
+    [minDate, viewMonth, viewYear],
   );
 
   const shiftYear = useCallback(
     (delta: number) => {
       const nextDate = new Date(viewYear + delta, viewMonth, 1);
+      const nextIso = toIsoLocal(nextDate);
       setViewYear(nextDate.getFullYear());
       setViewMonth(nextDate.getMonth());
-      setFocusedIso(toIsoLocal(nextDate));
+      setFocusedIso(minDate && nextIso < minDate ? minDate : nextIso);
     },
-    [viewMonth, viewYear],
+    [minDate, viewMonth, viewYear],
   );
 
-  const moveFocusByDays = useCallback((deltaDays: number) => {
-    const current = parseIsoLocal(focusedIso) ?? new Date();
-    const next = addDays(current, deltaDays);
-    if (minDate && toIsoLocal(next) < minDate) return;
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-    setFocusedIso(toIsoLocal(next));
-  }, [focusedIso, minDate]);
+  const moveFocusByDays = useCallback(
+    (deltaDays: number) => {
+      const current = parseIsoLocal(focusedIso) ?? new Date();
+      let next = addDays(current, deltaDays);
+      if (minDate && toIsoLocal(next) < minDate) {
+        if (deltaDays > 0) {
+          next = parseIsoLocal(minDate) ?? next;
+        } else {
+          return;
+        }
+      }
+      setViewYear(next.getFullYear());
+      setViewMonth(next.getMonth());
+      setFocusedIso(toIsoLocal(next));
+    },
+    [focusedIso, minDate],
+  );
 
   const selectDate = useCallback(
     (iso: string) => {
@@ -836,8 +854,9 @@ export function DatePickerPopover({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                disabled={Boolean(minDate && todayIso < minDate)}
                 onClick={() => selectDate(todayIso)}
-                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-muted dark:text-secondary"
+                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 dark:text-secondary"
               >
                 Hoy
               </button>
@@ -901,6 +920,7 @@ export function SelectPopover<T extends string = string>({
   const listboxId = `${id ?? autoId}-listbox`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const interactionModeRef = useRef<'keyboard' | 'pointer'>('keyboard');
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -921,6 +941,7 @@ export function SelectPopover<T extends string = string>({
           : selectedIndex >= 0
             ? selectedIndex
             : 0;
+      interactionModeRef.current = 'keyboard';
       setActiveIndex(idx);
       setOpen(true);
     },
@@ -928,7 +949,7 @@ export function SelectPopover<T extends string = string>({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || interactionModeRef.current !== 'keyboard') return;
     const raf = window.requestAnimationFrame(() => {
       const target = optionRefs.current[activeIndex];
       target?.focus({ preventScroll: true });
@@ -948,6 +969,7 @@ export function SelectPopover<T extends string = string>({
 
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
+    interactionModeRef.current = 'keyboard';
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (open && options.length > 0) {
@@ -974,6 +996,7 @@ export function SelectPopover<T extends string = string>({
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (options.length === 0) return;
+    interactionModeRef.current = 'keyboard';
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -1064,7 +1087,10 @@ export function SelectPopover<T extends string = string>({
                 role="option"
                 aria-selected={isSelected}
                 tabIndex={index === activeIndex ? 0 : -1}
-                onMouseEnter={() => setActiveIndex(index)}
+                onMouseEnter={() => {
+                  interactionModeRef.current = 'pointer';
+                  setActiveIndex(index);
+                }}
                 onClick={() => selectOption(option.value)}
                 className={cn(
                   'flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left text-sm transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

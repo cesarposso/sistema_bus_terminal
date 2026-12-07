@@ -71,8 +71,13 @@ export function Compra() {
   const idViajeNum =
     Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
   const { data: viaje, isLoading, isError } = useViaje(idViajeNum);
-  const { data: sillasMapa = [], isLoading: loadingSillas } =
-    useMapaSillas(idViajeNum);
+  const {
+    data: sillasMapa = [],
+    isLoading: loadingSillas,
+    isError: errorSillas,
+    error: sillasErr,
+    refetch: refetchSillas,
+  } = useMapaSillas(idViajeNum);
   const crearReserva = useCrearReserva();
   const asignarPasajeros = useAsignarPasajeros();
 
@@ -206,6 +211,7 @@ export function Compra() {
       }
     > = {};
 
+    const docsVistos = new Set<string>();
     for (const silla of sillasSeleccionadas) {
       const formPasajero = pasajeros[silla] ?? EMPTY_PASAJERO;
       const nombres = formPasajero.nombres.trim().replace(/\s+/g, ' ');
@@ -217,7 +223,7 @@ export function Compra() {
         });
         return;
       }
-      const docClean = formPasajero.numeroDocumento.replace(/[^A-Za-z0-9]/g, '');
+      const docClean = formPasajero.numeroDocumento.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
       if (docClean.length < 5) {
         setSubmitError({
           message: `Ingresa un documento válido (mínimo 5 caracteres) para la silla ${silla}.`,
@@ -225,6 +231,15 @@ export function Compra() {
         });
         return;
       }
+      const docKey = `${formPasajero.tipoDocumento}:${docClean}`;
+      if (docsVistos.has(docKey)) {
+        setSubmitError({
+          message: `No puedes repetir el mismo documento (${formPasajero.tipoDocumento} ${docClean}) en dos sillas de la misma compra.`,
+          isConflict: false,
+        });
+        return;
+      }
+      docsVistos.add(docKey);
       pasajerosValidados[silla] = {
         tipoDocumento: formPasajero.tipoDocumento,
         numeroDocumento: docClean,
@@ -286,13 +301,19 @@ export function Compra() {
       navigate(`/pago?compra=${compra.idCompra}`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
+        const expiroOCerro =
+          fase === 'pasajeros' &&
+          /venci|expir|cerr|estado|pagad|cancel/i.test(error.message);
+        if (expiroOCerro) {
+          setReservaActiva(null);
+        }
         setSubmitError({
           message:
             error.message ||
             (fase === 'reserva'
               ? 'Una o más sillas fueron apartadas por otro comprador. Te redirigimos al mapa para elegir nuevamente.'
               : 'Revisa los datos de los pasajeros registrados antes de continuar al pago.'),
-          isConflict: fase === 'reserva',
+          isConflict: fase === 'reserva' || expiroOCerro,
         });
         return;
       }
@@ -334,7 +355,7 @@ export function Compra() {
     );
   }
 
-  if (isError || !viaje) {
+  if (isError || !viaje || errorSillas || sillasMapa.length === 0) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
@@ -342,8 +363,17 @@ export function Compra() {
           tone="danger"
           eyebrow="Viaje no disponible"
           title="No pudimos validar la salida seleccionada"
-          description="Regresa al catalogo para elegir un viaje activo disponible."
+          description={
+            errorSillas && sillasErr instanceof Error
+              ? sillasErr.message
+              : 'Regresa al catalogo para elegir un viaje activo disponible.'
+          }
           action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
+          secondaryAction={
+            errorSillas
+              ? { label: 'Reintentar', onClick: () => void refetchSillas() }
+              : undefined
+          }
         />
       </div>
     );

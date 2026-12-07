@@ -50,3 +50,19 @@ def _validar_nombre(v: str) -> str:
     if not _PATRON_NOMBRE.fullmatch(v):
         raise ValueError("Solo se permiten letras, espacios, apóstrofos, guiones y puntos")
     return v
+
+
+def _validar_telefono(v: str) -> str:
+    v = v.strip()
+    if not re.fullmatch(r"\+?[0-9 ]+", v):
+        raise ValueError("El teléfono solo puede contener números, espacios y un '+' inicial")
+    if sum(c.isdigit() for c in v) < 7:
+        raise ValueError("El teléfono debe tener al menos 7 dígitos")
+    return v
+
+
+def _validar_documento_alfanumerico(v: str) -> str:
+    v = v.strip()
+    if not re.fullmatch(r"[A-Za-z0-9]+", v):
+        raise ValueError("El número de documento solo puede contener letras y números")
+    return v.upper()

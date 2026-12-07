@@ -175,11 +175,13 @@ def procesar_pago(
         raise ServicioNoDisponibleError(MENSAJE_EN_VERIFICACION) from error
 
     # (c) Transacción corta para guardar el resultado.
-    resultado, compra_confirmada, ya_reembolsado, cobro_tardio = _aplicar_respuesta_de_cobro(
+    resultado, compra_confirmada, ya_reembolsado, cobro_tardio, id_reembolso_pendiente = _aplicar_respuesta_de_cobro(
         db, compras, id_pago, respuesta
     )
     if cobro_tardio:
-        devuelto = _devolver_cobro_tardio(pasarela, resultado, respuesta.referencia or "")
+        devuelto = _devolver_cobro_tardio(
+            db, pasarela, resultado, respuesta.referencia or "", id_reembolso=id_reembolso_pendiente
+        )
         detalle_devolucion = (
             "Se devolvió el dinero completo" if devuelto else "La devolución quedó en proceso de verificación"
         )
@@ -190,7 +192,9 @@ def procesar_pago(
         if ya_reembolsado:
             raise ReglaNegocioError("El pago ya había sido conciliado y devuelto porque la compra no era válida")
         if not compra_confirmada:
-            devuelto = _devolver_pago_completo(db, pasarela, resultado.id_pago)  # regla 13
+            devuelto = _devolver_pago_completo(
+                db, pasarela, resultado.id_pago, id_reembolso=id_reembolso_pendiente
+            )  # regla 13
             detalle_devolucion = (
                 "Se devolvió el dinero completo" if devuelto else "La devolución quedó en proceso de verificación"
             )
@@ -214,9 +218,14 @@ def referencia_de_reembolso(reembolso: Reembolso) -> str:
 
 def _aplicar_respuesta_de_cobro(
     db: Session, compras: ConsultaCompras, id_pago: int, respuesta: RespuestaPasarela
-) -> tuple[Pago, bool, bool, bool]:
+) -> tuple[Pago, bool, bool, bool, int | None]:
     """Paso (c). Si se aprobó, Ventas emite los tiquetes en ESTA transacción."""
-    estado = {"confirmada": False, "ya_reembolsado": False, "cobro_tardio": False}
+    estado: dict = {
+        "confirmada": False,
+        "ya_reembolsado": False,
+        "cobro_tardio": False,
+        "reembolso": None,
+    }
 
     def aplicar() -> Pago:
         pago = repo.obtener_pago_para_actualizar(db, id_pago)
@@ -232,16 +241,38 @@ def _aplicar_respuesta_de_cobro(
                 estado["confirmada"] = not ya_devuelto
             elif pago.estado == EstadoPago.RECHAZADO and respuesta.aprobada and respuesta.referencia:
                 estado["cobro_tardio"] = True
+                if pago.referencia_pasarela is None:
+                    pago.referencia_pasarela = respuesta.referencia
+                if not any(r.id_cancelacion is None for r in pago.reembolsos):
+                    reembolso = Reembolso(id_pago=pago.id_pago, id_cancelacion=None, valor=Decimal(pago.valor))
+                    pago.reembolsos.append(reembolso)
+                    repo.guardar(db, reembolso)
+                    estado["reembolso"] = reembolso
             return pago
         if respuesta.aprobada and respuesta.referencia:
             pago.confirmar(respuesta.referencia, respuesta.codigo_autorizacion)
-            estado["confirmada"] = compras.confirmar_compra(db, pago.id_compra, Decimal(pago.valor))
+            confirmada = compras.confirmar_compra(db, pago.id_compra, Decimal(pago.valor))
+            estado["confirmada"] = confirmada
+            if not confirmada:
+                # Aparta el reembolso completo en la misma transacción para cerrar carreras
+                # y garantizar recuperación ante fallos de pasarela.
+                reembolso = Reembolso(id_pago=pago.id_pago, id_cancelacion=None, valor=Decimal(pago.valor))
+                pago.reembolsos.append(reembolso)
+                repo.guardar(db, reembolso)
+                estado["reembolso"] = reembolso
         else:
             pago.rechazar(respuesta.motivo_rechazo or "Rechazado por la pasarela")
         return pago
 
     pago = _guardar_resultado(db, aplicar, f"pago {id_pago}", respuesta)
-    return pago, estado["confirmada"], estado["ya_reembolsado"], estado["cobro_tardio"]
+    reembolso = estado["reembolso"]
+    return (
+        pago,
+        estado["confirmada"],
+        estado["ya_reembolsado"],
+        estado["cobro_tardio"],
+        reembolso.id_reembolso if reembolso is not None else None,
+    )
 
 
 def _avisar_compra_confirmada(
@@ -266,16 +297,29 @@ def _avisar(db: Session, compras: ConsultaCompras, id_pago: int, id_compra: int)
         logger.exception("Falló el aviso posterior al pago %s (el pago sigue APROBADO)", id_pago)
 
 
-def _devolver_cobro_tardio(pasarela: PasarelaPago, pago: Pago, referencia_pasarela: str) -> bool:
+def _devolver_cobro_tardio(
+    db: Session,
+    pasarela: PasarelaPago,
+    pago: Pago,
+    referencia_pasarela: str,
+    id_reembolso: int | None = None,
+) -> bool:
     """Devuelve en pasarela un cobro aprobado cuando el pago ya había sido conciliado como RECHAZADO."""
+    ref_interna = f"REEMBOLSO-TARDIO-{pago.id_pago}"
     try:
+        if id_reembolso is not None:
+            reembolso = _reembolsar_y_guardar(
+                db, pasarela, id_reembolso, referencia_pasarela, Decimal(pago.valor), ref_interna, 1
+            )
+            return reembolso.estado == EstadoReembolso.PROCESADO
         respuesta = pasarela.reembolsar(
             referencia_pasarela,
             Decimal(pago.valor),
-            referencia_interna=f"REEMBOLSO-TARDIO-{pago.id_pago}",
+            referencia_interna=ref_interna,
         )
         return bool(respuesta.aprobada and respuesta.referencia)
     except Exception:
+        db.rollback()
         logger.critical(
             "CONCILIAR: no se pudo devolver el cobro tardío del pago %s (referencia=%s)",
             pago.id_pago, referencia_pasarela, exc_info=True,
@@ -283,13 +327,26 @@ def _devolver_cobro_tardio(pasarela: PasarelaPago, pago: Pago, referencia_pasare
         return False
 
 
-def _devolver_pago_completo(db: Session, pasarela: PasarelaPago, id_pago: int) -> bool:
+def _devolver_pago_completo(
+    db: Session, pasarela: PasarelaPago, id_pago: int, id_reembolso: int | None = None
+) -> bool:
     """Regla 13: se cobró una compra que ya no existe como tal. Se devuelve todo."""
     logger.warning("El pago %s se aprobó para una compra que ya no se podía confirmar: se devuelve", id_pago)
     try:
         pago = repo.obtener_pago(db, id_pago)
         if pago is None:
             return False
+        if id_reembolso is not None:
+            reembolso = _reembolsar_y_guardar(
+                db,
+                pasarela,
+                id_reembolso,
+                pago.referencia_pasarela or "",
+                Decimal(pago.valor),
+                f"REEMBOLSO-{id_reembolso}-1",
+                1,
+            )
+            return reembolso.estado == EstadoReembolso.PROCESADO
         saldo = pago.saldo_reembolsable()
         if saldo <= 0:
             return True
@@ -312,6 +369,7 @@ def _guardar_resultado(db: Session, aplicar, que: str, respuesta: RespuestaPasar
         resultado = aplicar()
         confirmar(db)
     except SQLAlchemyError as error:
+        db.rollback()
         logger.critical(
             "CONCILIAR: la pasarela respondió para el %s (aprobada=%s, referencia=%s) "
             "pero no se pudo guardar el resultado; quedó PENDIENTE",
@@ -487,12 +545,24 @@ def conciliar_pago(db: Session, pasarela: PasarelaPago, compras: ConsultaCompras
     respuesta = _consultar(pasarela, referencia_de_pago(id_pago))
     if respuesta is None:
         respuesta = RespuestaPasarela(aprobada=False, motivo_rechazo="La pasarela no recibió el cobro")
-    resultado, compra_confirmada, ya_reembolsado, _ = _aplicar_respuesta_de_cobro(db, compras, id_pago, respuesta)
+    resultado, compra_confirmada, ya_reembolsado, cobro_tardio, id_reembolso_pendiente = _aplicar_respuesta_de_cobro(
+        db, compras, id_pago, respuesta
+    )
+    if cobro_tardio:
+        devuelto = _devolver_cobro_tardio(
+            db, pasarela, resultado, respuesta.referencia or "", id_reembolso=id_reembolso_pendiente
+        )
+        detalle_devolucion = (
+            "Se devolvió el dinero completo" if devuelto else "La devolución quedó en proceso de verificación"
+        )
+        raise ReglaNegocioError(
+            f"El cobro tardío llegó cuando el pago ya había sido conciliado como rechazado. {detalle_devolucion}"
+        )
     if resultado.esta_aprobado():
         if compra_confirmada:
             _avisar_compra_confirmada(db, compras, resultado)
         elif not ya_reembolsado:
-            _devolver_pago_completo(db, pasarela, id_pago)
+            _devolver_pago_completo(db, pasarela, id_pago, id_reembolso=id_reembolso_pendiente)
             db.refresh(resultado)
     return resultado
 

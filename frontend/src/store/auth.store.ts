@@ -7,13 +7,13 @@ import {
   type LoginPayload,
   type RegisterPayload,
   setAccessToken,
-  setForbiddenHandler,
   setUnauthorizedHandler,
   type Usuario,
 } from '@/api';
+import { queryClient } from '@/lib/queryClient';
 
 export type AuthStatus = 'idle' | 'loading' | 'authenticated' | 'unauthenticated';
-export type SessionNotice = 'session-expired' | 'forbidden' | null;
+export type SessionNotice = 'session-expired' | null;
 
 interface AuthState {
   token: string | null;
@@ -43,6 +43,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   clearSession: (notice = null) => {
     setAccessToken(null);
+    queryClient.clear();
     set({
       token: null,
       user: null,
@@ -122,14 +123,16 @@ setUnauthorizedHandler(() => {
     .clearSession(status === 'loading' ? null : 'session-expired');
 });
 
-setForbiddenHandler(() => {
-  useAuthStore.getState().setSessionNotice('forbidden');
-});
-
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === ACCESS_TOKEN_KEY && !event.newValue) {
+    if (event.key !== ACCESS_TOKEN_KEY) return;
+    if (!event.newValue) {
       useAuthStore.getState().clearSession(null);
+      return;
+    }
+    if (event.newValue !== useAuthStore.getState().token) {
+      queryClient.clear();
+      void useAuthStore.getState().hydrate();
     }
   });
 }

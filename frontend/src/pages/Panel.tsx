@@ -661,7 +661,9 @@ export function Panel() {
   );
 
   const busOptions = useMemo<SelectOption[]>(() => {
-    const opts: SelectOption[] = [{ value: '', label: 'Sin asignar' }];
+    const opts: SelectOption[] = editingViaje?.idBus
+      ? []
+      : [{ value: '', label: 'Sin asignar' }];
     const included = new Set<number>();
     for (const bus of busesActivos) {
       included.add(bus.idBus);
@@ -683,7 +685,9 @@ export function Panel() {
   }, [busesActivos, busesById, editingViaje]);
 
   const conductorOptions = useMemo<SelectOption[]>(() => {
-    const opts: SelectOption[] = [{ value: '', label: 'Sin asignar' }];
+    const opts: SelectOption[] = editingViaje?.idConductor
+      ? []
+      : [{ value: '', label: 'Sin asignar' }];
     const included = new Set<number>();
     for (const c of conductoresActivos) {
       included.add(c.idConductor);
@@ -731,7 +735,10 @@ export function Panel() {
   }, [busesById, viajes]);
 
   const metricas = useMemo(() => {
-    const conCapacidad = viajesLista.filter(
+    const viajesActivos = viajesLista.filter(
+      (v) => v.estado === 'PROGRAMADO' || v.estado === 'EN_CURSO',
+    );
+    const conCapacidad = viajesActivos.filter(
       (v) => v.capacidadTotal != null && v.cuposDisponibles != null,
     );
     const totalCapacidad = conCapacidad.reduce(
@@ -745,22 +752,22 @@ export function Panel() {
     const ocupadas = Math.max(0, totalCapacidad - totalLibres);
     const ocupacionPct =
       totalCapacidad > 0 ? Math.round((ocupadas / totalCapacidad) * 100) : 0;
-    const criticos = viajesLista.filter(
+    const criticos = viajesActivos.filter(
       (v) => v.cuposDisponibles != null && v.cuposDisponibles <= 4,
     );
     const criticosPct =
-      viajesLista.length > 0
-        ? Math.round((criticos.length / viajesLista.length) * 100)
+      viajesActivos.length > 0
+        ? Math.round((criticos.length / viajesActivos.length) * 100)
         : 0;
-    const programadosCount = viajesLista.filter(
+    const programadosCount = viajesActivos.filter(
       (v) => v.estado === 'PROGRAMADO',
     ).length;
-    const enCursoCount = viajesLista.filter(
+    const enCursoCount = viajesActivos.filter(
       (v) => v.estado === 'EN_CURSO',
     ).length;
     const programadosPct =
-      viajesLista.length > 0
-        ? Math.round((programadosCount / viajesLista.length) * 100)
+      viajesActivos.length > 0
+        ? Math.round((programadosCount / viajesActivos.length) * 100)
         : 0;
 
     return {
@@ -777,7 +784,9 @@ export function Panel() {
 
   const viajesVisibles = useMemo(() => {
     return viajesLista.filter((v) => {
-      const esCritico = v.cuposDisponibles != null && v.cuposDisponibles <= 4;
+      const esActivo = v.estado === 'PROGRAMADO' || v.estado === 'EN_CURSO';
+      const esCritico =
+        esActivo && v.cuposDisponibles != null && v.cuposDisponibles <= 4;
       if (filtro === 'CRITICOS') return esCritico;
       if (filtro === 'NORMALES') return !esCritico;
       return true;
@@ -989,17 +998,20 @@ export function Panel() {
     }
 
     try {
+      let current = editingViaje;
       if (busChanged) {
-        await asignarBus.mutateAsync({
-          idViaje: editingViaje.idViaje,
+        current = await asignarBus.mutateAsync({
+          idViaje: current.idViaje,
           idBus: nextBusId,
         });
+        setEditingViaje(current);
       }
       if (conductorChanged) {
-        await asignarConductor.mutateAsync({
-          idViaje: editingViaje.idViaje,
+        current = await asignarConductor.mutateAsync({
+          idViaje: current.idViaje,
           idConductor: nextConductorId,
         });
+        setEditingViaje(current);
       }
       if (estadoChanged) {
         const accionMap: Partial<Record<EstadoViaje, AccionEstadoViaje>> = {
@@ -1010,14 +1022,14 @@ export function Panel() {
         const accion = accionMap[form.estado];
         if (accion) {
           await cambiarEstado.mutateAsync({
-            idViaje: editingViaje.idViaje,
+            idViaje: current.idViaje,
             accion,
           });
         }
       }
       setModalOpen(false);
       setPanelFeedback({
-        message: `Viaje #${editingViaje.idViaje} actualizado correctamente.`,
+        message: `Viaje #${current.idViaje} actualizado correctamente.`,
         tone: 'success',
       });
     } catch (error) {
@@ -1264,7 +1276,11 @@ export function Panel() {
                     viaje.cuposDisponibles != null &&
                     viaje.capacidadTotal != null;
                   const libres = viaje.cuposDisponibles ?? 0;
-                  const critico = tieneCupos && libres <= 4;
+                  const critico =
+                    (viaje.estado === 'PROGRAMADO' ||
+                      viaje.estado === 'EN_CURSO') &&
+                    tieneCupos &&
+                    libres <= 4;
                   const confirming = confirmCancelId === viaje.idViaje;
                   const conductor = viaje.idConductor
                     ? conductoresById.get(viaje.idConductor)
@@ -1587,6 +1603,8 @@ export function Panel() {
                                           <span>Depto. origen (ciudad nueva)</span>
                                           <input
                                             type="text"
+                                            minLength={2}
+                                            maxLength={80}
                                             placeholder="Ej. Risaralda"
                                             value={form.origenDepto}
                                             onChange={(e) =>
@@ -1609,6 +1627,8 @@ export function Panel() {
                                           <span>Depto. destino (ciudad nueva)</span>
                                           <input
                                             type="text"
+                                            minLength={2}
+                                            maxLength={80}
                                             placeholder="Ej. Magdalena"
                                             value={form.destinoDepto}
                                             onChange={(e) =>
@@ -1631,7 +1651,7 @@ export function Panel() {
                                       type="number"
                                       required
                                       min={1}
-                                      step="1"
+                                      step="0.01"
                                       value={form.distanciaKm}
                                       onChange={(e) =>
                                         setForm((f) => ({
@@ -1647,8 +1667,9 @@ export function Panel() {
                                     <input
                                       type="number"
                                       required
-                                      min={15}
-                                      step={5}
+                                      min={1}
+                                      max={4320}
+                                      step={1}
                                       value={form.duracionMin}
                                       onChange={(e) =>
                                         setForm((f) => ({
@@ -1727,7 +1748,7 @@ export function Panel() {
                             <input
                               type="number"
                               min={1000}
-                              step={500}
+                              step="any"
                               required
                               value={form.precio}
                               onChange={(e) =>

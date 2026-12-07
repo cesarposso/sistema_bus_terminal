@@ -53,11 +53,17 @@ def _viaje_visible(
     ventas: VentasDeViaje | None = None,
 ):
     """Los viajes CANCELADOS, FINALIZADOS o de rutas inactivas solo los ve el
-    administrador (``servicio.viaje_visible_al_publico``)."""
+    administrador (o un comprador con compra en ese viaje)."""
     viaje = servicio.obtener_viaje(db, id_viaje, ventas)
     if not es_admin(usuario) and not servicio.viaje_visible_al_publico(viaje):
-        # 404 y no 403: al visitante no se le confirma que ese viaje existe.
-        raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
+        es_comprador = (
+            usuario is not None
+            and ventas is not None
+            and ventas.usuario_tiene_compra_en_viaje(db, usuario.id_usuario, id_viaje)
+        )
+        if not es_comprador:
+            # 404 y no 403: al visitante no se le confirma que ese viaje existe.
+            raise NoEncontradoError(f"Viaje {id_viaje} no encontrado")
     return viaje
 
 

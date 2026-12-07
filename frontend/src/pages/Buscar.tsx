@@ -41,7 +41,6 @@ import { getDestinationMedia } from '@/lib/destinationImages';
 import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
-import { ciudadesMock } from '@/mocks/data/ciudades';
 import type { Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -296,7 +295,7 @@ function ViajeCard({
 
 export function Buscar() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: ciudades = ciudadesMock } = useCiudades();
+  const { data: ciudades = [] } = useCiudades();
   const reduceMotion = Boolean(useReducedMotion());
   const setBuscarIntroReady = useOnboardingStore((s) => s.setBuscarIntroReady);
 

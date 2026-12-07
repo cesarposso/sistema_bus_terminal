@@ -1551,6 +1551,8 @@ export interface components {
             cuposDisponibles?: number | null;
             /** Capacidadtotal */
             capacidadTotal?: number | null;
+            /** Placabus */
+            placaBus?: string | null;
         };
         /**
          * ViajeRespuesta
@@ -1582,6 +1584,8 @@ export interface components {
             cuposDisponibles?: number | null;
             /** Capacidadtotal */
             capacidadTotal?: number | null;
+            /** Placabus */
+            placaBus?: string | null;
             /** Idbus */
             idBus: number | null;
             /** Idconductor */

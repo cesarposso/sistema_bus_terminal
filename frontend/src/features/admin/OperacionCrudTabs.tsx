@@ -772,7 +772,7 @@ export function RutasAdminTab() {
                 type="number"
                 required
                 min={1}
-                step="0.1"
+                step="0.01"
                 value={distanciaKm}
                 onChange={(e) => setDistanciaKm(e.target.value)}
                 className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
@@ -796,7 +796,7 @@ export function RutasAdminTab() {
                 type="number"
                 required
                 min={1000}
-                step={500}
+                step="any"
                 value={precioBase}
                 onChange={(e) => setPrecioBase(e.target.value)}
                 className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
@@ -895,7 +895,14 @@ const ESTADOS_BUS_OPTIONS: readonly SelectOption<EstadoBus>[] = [
 
 export function BusesAdminTab() {
   const { data: buses = [], isLoading, isError, refetch } = useBuses();
-  const { data: viajes = [] } = useViajesAdmin();
+  const { data: viajesProgramados = [] } = useViajesAdmin({
+    estado: 'PROGRAMADO',
+  });
+  const { data: viajesEnCurso = [] } = useViajesAdmin({ estado: 'EN_CURSO' });
+  const viajes = useMemo(
+    () => [...viajesProgramados, ...viajesEnCurso],
+    [viajesEnCurso, viajesProgramados],
+  );
   const crearBus = useCrearBus();
   const cambiarEstado = useCambiarEstadoBus();
   const asignarBus = useAsignarBus();
@@ -1374,7 +1381,14 @@ const CATEGORIAS_LIC_OPTIONS: readonly SelectOption<CategoriaLicencia>[] = [
 export function ConductoresAdminTab() {
   const { data: conductores = [], isLoading, isError, refetch } =
     useConductores();
-  const { data: viajes = [] } = useViajesAdmin();
+  const { data: viajesProgramados = [] } = useViajesAdmin({
+    estado: 'PROGRAMADO',
+  });
+  const { data: viajesEnCurso = [] } = useViajesAdmin({ estado: 'EN_CURSO' });
+  const viajes = useMemo(
+    () => [...viajesProgramados, ...viajesEnCurso],
+    [viajesEnCurso, viajesProgramados],
+  );
   const crearConductor = useCrearConductor();
   const actualizarConductor = useActualizarConductor();
   const cambiarEstado = useCambiarEstadoConductor();
@@ -1648,19 +1662,6 @@ export function ConductoresAdminTab() {
             fechaVencimientoLicencia: fechaVencimiento,
           },
         });
-        const ignoredByOldBackend =
-          updated.categoriaLicencia !== categoriaLicencia ||
-          updated.nombres !== nextNombres ||
-          updated.apellidos !== nextApellidos ||
-          updated.numeroLicencia !== nextLicencia;
-        if (ignoredByOldBackend) {
-          setFormError({
-            message:
-              'El servidor backend está corriendo una versión anterior y no guardó el cambio de categoría/datos. Reinicia el backend (ventana :8000 o iniciar_sistema.bat) e intenta de nuevo.',
-            isConflict: true,
-          });
-          return;
-        }
         setNotice({
           message: `Conductor ${updated.nombres} ${updated.apellidos} actualizado.`,
           tone: 'success',
@@ -2200,7 +2201,11 @@ export function UsuariosAdminTab() {
                       <div className="ml-auto w-36">
                         <SelectPopover
                           ariaLabel={`Estado de ${u.nombres} ${u.apellidos}`}
-                          disabled={cambiarEstado.isPending || isSelf}
+                          disabled={
+                            cambiarEstado.isPending ||
+                            isSelf ||
+                            u.rol === 'ADMINISTRADOR'
+                          }
                           value={u.estado}
                           options={ESTADOS_USUARIO_OPTIONS}
                           onChange={(est) => void handleEstadoChange(u, est)}

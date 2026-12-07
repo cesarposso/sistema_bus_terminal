@@ -124,8 +124,13 @@ export function SeatSelectionPage() {
     isError: errorViaje,
     refetch: refetchViaje,
   } = useViaje(idViajeNum);
-  const { data: sillasMapa = [], isLoading: loadingSillas } =
-    useMapaSillas(idViajeNum);
+  const {
+    data: sillasMapa = [],
+    isLoading: loadingSillas,
+    isError: errorSillas,
+    error: sillasErr,
+    refetch: refetchSillas,
+  } = useMapaSillas(idViajeNum);
 
   const occupied = useMemo<OccupiedSeats>(() => {
     const map: OccupiedSeats = {};
@@ -199,7 +204,7 @@ export function SeatSelectionPage() {
     );
   }
 
-  if (errorViaje || !viaje) {
+  if (errorViaje || !viaje || errorSillas || sillasMapa.length === 0) {
     return (
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
@@ -207,11 +212,18 @@ export function SeatSelectionPage() {
           tone="danger"
           eyebrow="Viaje no disponible"
           title="No pudimos cargar esta salida"
-          description="El viaje solicitado no existe o ya no esta disponible para la venta."
+          description={
+            errorSillas && sillasErr instanceof Error
+              ? sillasErr.message
+              : 'El viaje solicitado no existe, no tiene bus asignado o ya no esta disponible para la venta.'
+          }
           action={{ label: 'Explorar horarios', to: '/buscar' }}
           secondaryAction={{
             label: 'Reintentar',
-            onClick: () => void refetchViaje(),
+            onClick: () => {
+              void refetchViaje();
+              void refetchSillas();
+            },
           }}
         />
       </div>

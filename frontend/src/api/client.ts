@@ -42,14 +42,9 @@ export function setAccessToken(token: string | null): void {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
-let forbiddenHandler: (() => void) | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
-}
-
-export function setForbiddenHandler(handler: (() => void) | null): void {
-  forbiddenHandler = handler;
 }
 
 export const apiClient = createClient<paths>({
@@ -73,8 +68,6 @@ apiClient.use({
     ) {
       setAccessToken(null);
       unauthorizedHandler?.();
-    } else if (response.status === 403) {
-      forbiddenHandler?.();
     }
     return response;
   },

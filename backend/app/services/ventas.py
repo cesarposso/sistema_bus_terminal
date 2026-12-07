@@ -44,7 +44,7 @@ administrador lo puede volver a pedir.
 import logging
 from collections.abc import Iterable
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -82,7 +82,17 @@ def mapa_de_sillas(db: Session, id_viaje: int, usuario: UsuarioAutenticado | Non
     if not viaje.tiene_bus:
         raise ReglaNegocioError("El viaje todavía no tiene bus asignado")
     a_la_venta = viaje.se_puede_vender(ahora)
-    estados = {s.id_silla: s.estado_visible(ahora) for s in repo.listar_sillas_de_viaje(db, id_viaje)}
+    sillas_viaje = repo.listar_sillas_de_viaje(db, id_viaje)
+    ids_vencidas = list({
+        s.id_compra
+        for s in sillas_viaje
+        if s.estado == EstadoSilla.RESERVADA and s.reserva_vencida(ahora) and s.id_compra is not None
+    })
+    con_pago = servicio_pagos.compras_con_pago_activo(db, ids_vencidas) if ids_vencidas else set()
+    estados = {
+        s.id_silla: (EstadoSilla.RESERVADA if s.id_compra in con_pago else s.estado_visible(ahora))
+        for s in sillas_viaje
+    }
 
     def estado(id_silla: int) -> EstadoSilla:
         actual = estados.get(id_silla, EstadoSilla.DISPONIBLE)
@@ -201,7 +211,7 @@ def simular_cancelacion(db: Session, id_tiquete: int, usuario: UsuarioAutenticad
         "id_tiquete": tiquete.id_tiquete,
         "puede_cancelarse": motivo is None,
         "motivo": motivo,
-        "horas_anticipacion": max(horas, Decimal("0")),
+        "horas_anticipacion": max(horas, Decimal("0")).quantize(Decimal("0.01"), rounding=ROUND_FLOOR),
         "porcentaje_reembolso": porcentaje,
         "valor_reembolso": Cancelacion.calcular_valor_reembolso(tiquete.valor, porcentaje),
     }
@@ -211,6 +221,7 @@ def cancelar_tiquete(db: Session, pasarela: PasarelaPago, id_tiquete: int, usuar
     """RF-24 y RF-25: registra la cancelación, libera la silla y pide el reembolso."""
     ahora = ahora_utc()
     tiquete = _tiquete_propio(db, id_tiquete, usuario)
+    servicio_operacion.bloquear_viaje_compartido(db, tiquete.silla_viaje.id_viaje)
     repo.obtener_compra_para_actualizar(db, tiquete.id_compra)  # nadie más la toca mientras tanto
     db.refresh(tiquete)
     horas, motivo = _horas_y_motivo(db, tiquete, ahora)
@@ -416,7 +427,7 @@ def _obtener_o_crear_pasajero(db: Session, dato: DatosPasajero, id_usuario: int)
     ese pasajero ya tenga tiquetes PAGADOS: el nombre de un tiquete emitido no
     se cambia por la puerta de atrás.
     """
-    pasajero = repo.obtener_pasajero(db, id_usuario, dato.tipo_documento, dato.numero_documento)
+    pasajero = repo.obtener_pasajero_para_actualizar(db, id_usuario, dato.tipo_documento, dato.numero_documento)
     if pasajero is not None:
         if not pasajero.tiene_nombre(dato.nombres, dato.apellidos):
             pendientes = repo.ids_compras_pendientes_de_pasajero(db, pasajero.id_pasajero)
@@ -447,7 +458,7 @@ def _tiquete_propio(db: Session, id_tiquete: int, usuario: UsuarioAutenticado) -
 
 def _horas_y_motivo(db: Session, tiquete: Tiquete, ahora: datetime) -> tuple[Decimal, str | None]:
     viaje = servicio_operacion.obtener_info_viaje(db, tiquete.silla_viaje.id_viaje)
-    horas = viaje.horas_para_salida(ahora)
+    horas = viaje.horas_exactas_para_salida(ahora)
     if viaje.estado != EstadoViaje.PROGRAMADO:
         return horas, f"El viaje está {viaje.estado.value}: ya no se puede cancelar el tiquete"
     return horas, tiquete.motivo_para_no_cancelar(horas)

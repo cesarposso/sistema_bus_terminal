@@ -19,6 +19,5 @@ export type Viaje = components['schemas']['ViajePublico'] &
   > & {
     claseServicio?: ClaseServicio;
     duracionMin?: number;
-    placaBus?: string;
     amenidades?: string[];
   };

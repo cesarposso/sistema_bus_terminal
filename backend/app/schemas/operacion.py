@@ -23,7 +23,14 @@ from app.enums import (
     TipoDocumento,
     UbicacionSilla,
 )
-from app.schemas.base import BaseSchema, Dinero, FechaHoraUtc
+from app.schemas.base import (
+    BaseSchema,
+    Dinero,
+    FechaHoraUtc,
+    _validar_documento_alfanumerico,
+    _validar_nombre,
+    _validar_telefono,
+)
 Kilometros = Annotated[
     Decimal,
     Field(gt=0, max_digits=8, decimal_places=2),
@@ -111,6 +118,10 @@ class ConductorCrear(BaseSchema):
     categoria_licencia: CategoriaLicencia
     fecha_vencimiento_licencia: date
 
+    _documento = field_validator("numero_documento")(_validar_documento_alfanumerico)
+    _nombres = field_validator("nombres", "apellidos")(_validar_nombre)
+    _telefono = field_validator("telefono")(_validar_telefono)
+
 
 class ConductorActualizar(BaseSchema):
     tipo_documento: TipoDocumento | None = None
@@ -121,6 +132,21 @@ class ConductorActualizar(BaseSchema):
     numero_licencia: TextoMayuscula | None = Field(default=None, min_length=5, max_length=30)
     categoria_licencia: CategoriaLicencia | None = None
     fecha_vencimiento_licencia: date | None = None
+
+    @field_validator("numero_documento")
+    @classmethod
+    def validar_doc_opcional(cls, v: str | None) -> str | None:
+        return None if v is None else _validar_documento_alfanumerico(v)
+
+    @field_validator("nombres", "apellidos")
+    @classmethod
+    def validar_nombre_opcional(cls, v: str | None) -> str | None:
+        return None if v is None else _validar_nombre(v)
+
+    @field_validator("telefono")
+    @classmethod
+    def validar_telefono_opcional(cls, v: str | None) -> str | None:
+        return None if v is None else _validar_telefono(v)
 
 
 class CambiarEstadoConductor(BaseSchema):
@@ -179,6 +205,7 @@ class ViajePublico(BaseSchema):
     estado: EstadoViaje
     cupos_disponibles: int | None = None
     capacidad_total: int | None = None
+    placa_bus: str | None = None
 
 
 class ViajeRespuesta(ViajePublico):

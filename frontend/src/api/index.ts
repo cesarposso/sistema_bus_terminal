@@ -19,7 +19,6 @@ export {
   extractApiErrorDetail,
   getAccessToken,
   setAccessToken,
-  setForbiddenHandler,
   setUnauthorizedHandler,
   unwrapApiResponse,
 } from './client';

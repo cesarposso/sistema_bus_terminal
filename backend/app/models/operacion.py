@@ -239,6 +239,10 @@ class Viaje(Base):
     def destino(self) -> str:
         return self.ruta.ciudad_destino.nombre
 
+    @property
+    def placa_bus(self) -> str | None:
+        return self.bus.placa if self.bus is not None else None
+
     # ---- reglas del propio viaje
     def horas_para_salida(self, momento: datetime) -> Decimal:
         """Horas que faltan para salir. Ventas la usa para la política de cancelación.

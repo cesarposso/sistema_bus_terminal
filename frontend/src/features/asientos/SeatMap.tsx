@@ -47,16 +47,6 @@ const pieceVariants = {
   },
 };
 
-const gridVariants = {
-  hidden: {},
-  visible: {
-    transition: {
-      delayChildren: 1.0,
-      staggerChildren: 0.02,
-    },
-  },
-};
-
 const seatVariants = {
   hidden: { opacity: 0, scale: 0.8 },
   visible: {
@@ -199,10 +189,81 @@ const CHASSIS_LINES: {
   },
 ];
 
-function BusChassisSvg({ reduceMotion }: { reduceMotion: boolean }) {
+function buildChassisGeometry(rowCount: number) {
+  const height = Math.max(460, 140 + rowCount * 66);
+  const midY = Math.round(height * 0.52);
+  const rearY = height - 34;
+  const wheelTop = Math.max(midY + 24, height - 244);
+  const wheelBot = Math.max(wheelTop + 48, height - 176);
+
+  const paths: { d: string; offset: ShardOffset; dashed?: boolean }[] = [
+    ...CHASSIS_PATHS.slice(0, 8),
+    {
+      d: `M 8 88 V 176 H 3 V 244 H 8 V ${midY}`,
+      offset: { x: -115, y: -25, rotate: -4 },
+    },
+    {
+      d: `M 492 88 V 176 H 497 V 244 H 492 V ${midY}`,
+      offset: { x: 115, y: -25, rotate: 4 },
+    },
+    {
+      d: `M 8 ${midY} V ${wheelTop} H 3 V ${wheelBot} H 8 V ${rearY}`,
+      offset: { x: -115, y: 35, rotate: 4 },
+    },
+    {
+      d: `M 492 ${midY} V ${wheelTop} H 497 V ${wheelBot} H 492 V ${rearY}`,
+      offset: { x: 115, y: 35, rotate: -4 },
+    },
+    {
+      d: `M 8 ${rearY} C 8 ${height - 16} 64 ${height - 8} 250 ${height - 8} C 436 ${height - 8} 492 ${height - 16} 492 ${rearY}`,
+      offset: { x: 0, y: 95, rotate: 0 },
+    },
+  ];
+
+  const lines = [
+    ...CHASSIS_LINES.slice(0, 2),
+    {
+      x1: 14,
+      y1: 96,
+      x2: 14,
+      y2: height - 42,
+      offset: { x: -85, y: 10, rotate: -2 },
+      faded: true,
+    },
+    {
+      x1: 486,
+      y1: 96,
+      x2: 486,
+      y2: height - 42,
+      offset: { x: 85, y: 10, rotate: 2 },
+      faded: true,
+    },
+    {
+      x1: 20,
+      y1: height - 28,
+      x2: 480,
+      y2: height - 28,
+      offset: { x: 0, y: 75, rotate: 0 },
+    },
+  ];
+
+  return { height, paths, lines };
+}
+
+function BusChassisSvg({
+  reduceMotion,
+  rowCount,
+}: {
+  reduceMotion: boolean;
+  rowCount: number;
+}) {
+  const { height, paths, lines } = useMemo(
+    () => buildChassisGeometry(rowCount),
+    [rowCount],
+  );
   return (
     <motion.svg
-      viewBox="0 0 500 800"
+      viewBox={`0 0 500 ${height}`}
       preserveAspectRatio="none"
       fill="none"
       stroke="currentColor"
@@ -216,7 +277,7 @@ function BusChassisSvg({ reduceMotion }: { reduceMotion: boolean }) {
       style={{ filter: 'drop-shadow(0 0 6px rgba(132,169,140,0.6))' }}
       className="pointer-events-none absolute inset-0 z-0 h-full w-full text-primary"
     >
-      {CHASSIS_PATHS.map((piece, index) => (
+      {paths.map((piece, index) => (
         <motion.path
           key={`path-${index}`}
           d={piece.d}
@@ -227,7 +288,7 @@ function BusChassisSvg({ reduceMotion }: { reduceMotion: boolean }) {
         />
       ))}
 
-      {CHASSIS_LINES.map((line, index) => (
+      {lines.map((line, index) => (
         <motion.line
           key={`line-${index}`}
           x1={line.x1}
@@ -431,7 +492,7 @@ export function SeatMap({
               className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-destructive/35 shadow-[0_0_28px_-4px_rgba(225,29,72,0.32)] motion-safe:animate-[pulse_2.8s_cubic-bezier(0.4,0,0.6,1)_infinite]"
             />
           )}
-          <BusChassisSvg reduceMotion={reduceMotion} />
+          <BusChassisSvg reduceMotion={reduceMotion} rowCount={rows.length} />
 
           <div className="relative z-10 mx-2 mb-4 flex items-center justify-between pt-12 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             <span>Cabina del Conductor</span>
@@ -446,7 +507,15 @@ export function SeatMap({
 
           <motion.div
             className="relative z-10 mx-2 pb-2 grid grid-cols-[1fr_1fr_auto_1fr_1fr] gap-2.5 sm:gap-3"
-            variants={gridVariants}
+            variants={{
+              hidden: {},
+              visible: {
+                transition: {
+                  delayChildren: 1.0,
+                  staggerChildren: Math.min(0.02, 0.4 / seatCount),
+                },
+              },
+            }}
             initial={reduceMotion ? false : 'hidden'}
             animate="visible"
           >

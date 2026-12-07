@@ -121,6 +121,10 @@ class VentasDeViaje(Protocol):
         """Cantidad de sillas vendidas o retenidas en cada viaje."""
         ...
 
+    def usuario_tiene_compra_en_viaje(self, db: Session, id_usuario: int, id_viaje: int) -> bool:
+        """True si el usuario tiene al menos una compra asociada a este viaje."""
+        ...
+
 
 class VentasNoConectadas:
     """Lo que se usa si ``main.py`` no conectó Ventas: falla con 503.
@@ -131,6 +135,9 @@ class VentasNoConectadas:
 
     def _fallar(self, *_args, **_kwargs):
         raise ServicioNoDisponibleError("El dominio Ventas no está conectado: no se puede modificar el viaje")
+
+    def usuario_tiene_compra_en_viaje(self, *_args, **_kwargs) -> bool:
+        return False
 
     hay_sillas_vendidas = al_cambiar_bus = al_iniciar_viaje = _fallar
     cancelar_tiquetes_del_viaje = despues_de_cancelar_viaje = ocupadas_por_viaje = _fallar
@@ -627,6 +634,10 @@ class ViajeParaVenta:
         segundos = (a_utc(self.fecha_hora_salida) - a_utc(momento)).total_seconds()
         return (Decimal(segundos) / Decimal(3600)).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
 
+    def horas_exactas_para_salida(self, momento: datetime) -> Decimal:
+        segundos = (a_utc(self.fecha_hora_salida) - a_utc(momento)).total_seconds()
+        return Decimal(str(segundos)) / Decimal(3600)
+
 
 def _a_dto(viaje: Viaje, incluir_sillas: bool = False) -> ViajeParaVenta:
     bus = viaje.bus
@@ -659,18 +670,17 @@ def obtener_viaje_para_vender(db: Session, id_viaje: int) -> ViajeParaVenta:
     return _a_dto(viaje, incluir_sillas=True)
 
 
+def bloquear_viaje_compartido(db: Session, id_viaje: int) -> ViajeParaVenta | None:
+    viaje = repo.obtener_viaje_para_vender(db, id_viaje)
+    return _a_dto(viaje) if viaje is not None else None
+
+
 def viaje_visible_al_publico(viaje: Viaje | ViajeParaVenta) -> bool:
     """Lo que puede consultar un cliente o visitante: viajes PROGRAMADOS o
     EN_CURSO de una ruta activa. Los demás solo los ve el administrador."""
     if isinstance(viaje, ViajeParaVenta):
         return viaje.visible_al_publico()
     return viaje.estado in ESTADOS_PUBLICOS and viaje.ruta.activa
-
-
-def capacidad_del_viaje(viaje: Viaje | ViajeParaVenta) -> int:
-    if isinstance(viaje, ViajeParaVenta):
-        return viaje.capacidad
-    return viaje.bus.capacidad if viaje.bus is not None else 0
 
 
 def obtener_sillas_de_viaje(db: Session, id_viaje: int) -> list[SillaBusDTO]:
