@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +23,37 @@ def _resolver_url_sqlite(url: str) -> str:
     # Mantener rutas relativas ancladas a backend/ sin depender del cwd de ejecucion
     ruta_limpia = ruta[2:] if ruta.startswith("./") else ruta
     return f"{prefijo}{(BACKEND_DIR / ruta_limpia).resolve().as_posix()}"
+
+
+_PARAMETROS_PG_EXCLUIDOS = {"supa", "pgbouncer", "prisma", "connection_limit"}
+
+
+def _normalizar_url_base(url: str) -> str:
+    limpia = url.strip()
+    if not limpia:
+        return ""
+    if limpia.startswith("sqlite:///"):
+        return _resolver_url_sqlite(limpia)
+    if limpia.startswith("postgres://"):
+        limpia = "postgresql+psycopg://" + limpia[len("postgres://") :]
+    elif limpia.startswith("postgresql://"):
+        limpia = "postgresql+psycopg://" + limpia[len("postgresql://") :]
+    if limpia.startswith("postgresql+psycopg://"):
+        partes = urlsplit(limpia)
+        if partes.query:
+            consulta = urlencode(
+                [(k, v) for k, v in parse_qsl(partes.query, keep_blank_values=True) if k not in _PARAMETROS_PG_EXCLUIDOS]
+            )
+            limpia = urlunsplit((partes.scheme, partes.netloc, partes.path, consulta, partes.fragment))
+    return limpia
+
+
+def _url_base_por_defecto() -> str:
+    for var in ("POSTGRES_URL", "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING"):
+        valor = _normalizar_url_base(os.getenv(var, ""))
+        if valor:
+            return valor
+    return DEFAULT_SQLITE_URL
 # HS256 se puede romper "offline" si la clave es corta: quien consiga un token
 # prueba claves en su computador hasta que la firma coincida. 32 bytes
 # aleatorios (secrets.token_urlsafe(32) da 43 caracteres) lo hacen inviable.
@@ -42,7 +75,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Sistema Bus Terminal API"
     api_v1_prefix: str = "/api/v1"
-    database_url: str = DEFAULT_SQLITE_URL
+    database_url: str = Field(default_factory=_url_base_por_defecto)
     secret_key: str = ""
     cors_origins: str = DEFAULT_CORS_ORIGINS
     algoritmo_jwt: str = "HS256"
@@ -50,6 +83,8 @@ class Settings(BaseSettings):
     # "desarrollo" (por defecto) o "produccion". Fuera de desarrollo se bloquean
     # la pasarela de pago simulada y las claves débiles (ver docs/SEGURIDAD.md).
     entorno: str = "desarrollo"
+    # Permite habilitar explícitamente la pasarela simulada en demos fuera de desarrollo.
+    permitir_pasarela_simulada: bool = False
     # Límite de intentos en /auth y registro. Solo se apaga para demos con
     # muchos equipos detrás de la misma IP (por ejemplo, en el salón de clase).
     limitar_intentos: bool = True
@@ -72,8 +107,8 @@ class Settings(BaseSettings):
     @classmethod
     def default_database_url_when_empty(cls, value: str | None) -> str:
         if not value or not str(value).strip():
-            return DEFAULT_SQLITE_URL
-        return _resolver_url_sqlite(str(value).strip())
+            return _url_base_por_defecto()
+        return _normalizar_url_base(str(value))
 
     @model_validator(mode="after")
     def validar_secret_key_y_cors(self) -> "Settings":

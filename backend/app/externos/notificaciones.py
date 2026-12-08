@@ -42,15 +42,21 @@ def ocultar_tokens(texto: str) -> str:
     return _TOKEN_EN_TEXTO.sub(r"\1***", texto)
 
 
-_RUTA_LOGO = Path(__file__).resolve().parents[3] / "frontend" / "public" / "logo-viajando-ya.png"
+_RUTAS_LOGO = (
+    Path(__file__).resolve().with_name("logo-viajando-ya.png"),
+    Path(__file__).resolve().parents[3] / "frontend" / "public" / "logo-viajando-ya.png",
+)
 
 
 @lru_cache(maxsize=1)
 def _cargar_logo_png() -> bytes | None:
-    try:
-        return _RUTA_LOGO.read_bytes() if _RUTA_LOGO.is_file() else None
-    except OSError:
-        return None
+    for ruta in _RUTAS_LOGO:
+        try:
+            if ruta.is_file():
+                return ruta.read_bytes()
+        except OSError:
+            continue
+    return None
 
 
 def _renderizar_correo_html(

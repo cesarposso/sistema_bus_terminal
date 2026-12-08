@@ -121,6 +121,6 @@ def get_pasarela() -> PasarelaPago:
     En producción responde 503 hasta que se configure una pasarela real
     (Wompi, PayU, Mercado Pago...) que confirme cada pago con su webhook firmado.
     """
-    if not settings.es_desarrollo:
+    if not settings.es_desarrollo and not settings.permitir_pasarela_simulada:
         raise ServicioNoDisponibleError("No hay una pasarela de pago real configurada para este entorno")
     return _pasarela

@@ -282,3 +282,12 @@ def test_listado_de_viajes_paginado(admin_op) -> None:
     programar(admin_op, ruta, salida(dias=4))
     assert len(admin_op.get(f"{OP}/viajes", params={"limite": 1}).json()) == 1
     assert admin_op.get(f"{OP}/viajes", params={"limite": 1000}).status_code == 422
+
+
+def test_normalizar_url_base_pooler_supabase() -> None:
+    from app.core.config import _normalizar_url_base
+
+    normalizada = _normalizar_url_base(
+        "postgres://u:p@aws-0.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x&pgbouncer=true"
+    )
+    assert normalizada == "postgresql+psycopg://u:p@aws-0.pooler.supabase.com:6543/postgres?sslmode=require"

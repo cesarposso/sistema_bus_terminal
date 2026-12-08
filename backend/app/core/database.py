@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unicodedata
 from collections.abc import Generator
@@ -5,6 +6,7 @@ from collections.abc import Generator
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -41,11 +43,24 @@ def _activar_llaves_foraneas_sqlite(conexion_dbapi, _registro) -> None:
         cursor.close()
 
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+es_sqlite = settings.database_url.startswith("sqlite")
+en_vercel = bool(os.getenv("VERCEL"))
+usa_pooler_supabase = ":6543" in settings.database_url or "pooler.supabase.com" in settings.database_url
 
-# pool_pre_ping: si PostgreSQL se reinició, la conexión vieja se descarta y se
-# abre otra, en vez de responder 500 en la primera petición.
-engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
+connect_args: dict[str, object] = {"check_same_thread": False} if es_sqlite else {}
+if not es_sqlite and (en_vercel or usa_pooler_supabase):
+    # Supavisor en modo transaction (:6543) no soporta sentencias preparadas persistentes.
+    connect_args["prepare_threshold"] = None
+
+opciones_engine: dict[str, object] = {"connect_args": connect_args}
+if not es_sqlite and en_vercel:
+    opciones_engine["poolclass"] = NullPool
+else:
+    # pool_pre_ping: si PostgreSQL se reinició, la conexión vieja se descarta y se
+    # abre otra, en vez de responder 500 en la primera petición.
+    opciones_engine["pool_pre_ping"] = True
+
+engine = create_engine(settings.database_url, **opciones_engine)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
