@@ -99,10 +99,22 @@ class ComprasDeVentas:
             compra = repo.obtener_compra(db, id_compra)
             if compra is None or compra.estado != EstadoCompra.PAGADA:
                 return
-            correo = servicio_identidad.obtener_correo(db, compra.id_usuario)
-            if correo:
+            contacto = servicio_identidad.obtener_contacto(db, compra.id_usuario)
+            if contacto:
+                correo, nombre = contacto
                 codigos = [t.codigo for t in compra.tiquetes_activos]
-                self._notificaciones().enviar_tiquetes(correo, compra.id_compra, codigos)
+                ruta, fecha_salida, placa_bus = _resumen_viaje_correo(db, compra.id_viaje)
+                total = _formatear_cop(compra.calcular_total())
+                self._notificaciones().enviar_tiquetes(
+                    correo,
+                    compra.id_compra,
+                    codigos,
+                    nombre=nombre,
+                    ruta=ruta,
+                    fecha_salida=fecha_salida,
+                    placa_bus=placa_bus,
+                    total=total,
+                )
         except Exception:
             logger.exception("No se pudo enviar el correo de la compra %s (la compra sigue PAGADA)", id_compra)
 
@@ -219,15 +231,36 @@ class TiquetesDeViaje:
         por_usuario: dict[int, list[str]] = {}
         for c in cancelados:
             por_usuario.setdefault(c.id_usuario, []).append(c.codigo)
+        ruta, fecha_salida, _ = _resumen_viaje_correo(db, id_viaje)
         for id_usuario, codigos in por_usuario.items():
             try:
-                correo = servicio_identidad.obtener_correo(db, id_usuario)
-                if correo:
-                    self._notificaciones().enviar_correo(
+                contacto = servicio_identidad.obtener_contacto(db, id_usuario)
+                if contacto:
+                    correo, nombre = contacto
+                    self._notificaciones().enviar_cancelacion_viaje(
                         correo,
-                        "Tu viaje fue cancelado",
-                        f"La empresa canceló el viaje #{id_viaje}. Se cancelaron tus tiquetes "
-                        f"{', '.join(codigos)} y se te devolverá el 100 % de su valor.",
+                        id_viaje,
+                        codigos,
+                        nombre=nombre,
+                        ruta=ruta,
+                        fecha_salida=fecha_salida,
                     )
             except Exception:
                 logger.exception("No se pudo avisar al usuario %s de la cancelación del viaje %s", id_usuario, id_viaje)
+
+
+def _resumen_viaje_correo(db: Session, id_viaje: int | None) -> tuple[str | None, str | None, str | None]:
+    if id_viaje is None:
+        return None, None, None
+    try:
+        viaje = servicio_operacion.obtener_viaje(db, id_viaje)
+    except Exception:
+        return None, None, None
+    ruta = f"{viaje.origen} -> {viaje.destino}"
+    fecha_col = a_utc(viaje.fecha_hora_salida).astimezone(servicio_operacion.ZONA_COLOMBIA)
+    return ruta, fecha_col.strftime("%d/%m/%Y %I:%M %p"), viaje.placa_bus
+
+
+def _formatear_cop(valor: Decimal) -> str:
+    entero = int(valor.quantize(Decimal("1")))
+    return f"${entero:,} COP".replace(",", ".")

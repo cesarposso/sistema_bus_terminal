@@ -147,11 +147,23 @@ def test_smtp_verifica_el_certificado(monkeypatch) -> None:
 
         def send_message(self, mensaje):
             vistos["enviado"] = True
+            vistos["mensaje"] = mensaje
 
     monkeypatch.setattr(smtplib, "SMTP", SMTPFalso)
-    modulo_notificaciones.NotificacionesSMTP().enviar_correo("a@b.co", "asunto", "cuerpo")
+    monkeypatch.setattr(settings, "smtp_remitente", "viajandoya24@gmail.com")
+    modulo_notificaciones.NotificacionesSMTP().enviar_recuperacion(
+        "a@b.co",
+        "https://bus.ejemplo.com/restablecer?token=tok123",
+        nombre="Ana <script>alert(1)</script>",
+    )
     assert vistos["context"] is not None and vistos["context"].check_hostname
     assert vistos["enviado"]
+    crudo = vistos["mensaje"].as_string()
+    html_parte = vistos["mensaje"].get_body(preferencelist=("html",)).get_content()
+    assert "Viajando Ya <viajandoya24@gmail.com>" in crudo
+    assert "Content-ID: <logo_viajandoya>" in crudo
+    assert "cid:logo_viajandoya" in html_parte
+    assert "<script>" not in html_parte and "&lt;script&gt;" in html_parte
 
 
 def test_enlace_de_recuperacion_usa_frontend_url(client: TestClient, notificaciones, monkeypatch) -> None:

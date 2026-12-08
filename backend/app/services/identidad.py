@@ -95,6 +95,15 @@ def obtener_correo(db: Session, id_usuario: int) -> str | None:
     return usuario.correo if usuario is not None else None
 
 
+def obtener_contacto(db: Session, id_usuario: int) -> tuple[str, str] | None:
+    """Igual que ``obtener_correo``, pero incluye el nombre completo para personalizar correos."""
+    usuario = repo.obtener_usuario(db, id_usuario)
+    if usuario is None:
+        return None
+    nombre = f"{usuario.nombres} {usuario.apellidos}".strip()
+    return usuario.correo, nombre
+
+
 def listar_usuarios(db: Session, limite: int = 100, desde: int = 0) -> list[Usuario]:
     return repo.listar_usuarios(db, limite, desde)
 
@@ -148,8 +157,8 @@ def cerrar_sesion(db: Session, id_usuario: int) -> None:
 
 
 # ------------------------------------------------- recuperar la contraseña
-def solicitar_recuperacion(db: Session, correo: str) -> tuple[str, str] | None:
-    """Genera el enlace de recuperación y devuelve ``(destinatario, enlace)``.
+def solicitar_recuperacion(db: Session, correo: str) -> tuple[str, str, str] | None:
+    """Genera el enlace de recuperación y devuelve ``(destinatario, enlace, nombre)``.
 
     NO envía el correo: el router lo manda en segundo plano (BackgroundTasks)
     después de responder. Así la respuesta tarda lo mismo exista o no el correo
@@ -167,9 +176,10 @@ def solicitar_recuperacion(db: Session, correo: str) -> tuple[str, str] | None:
         return None  # ya se envió uno hace poco: el enlace anterior sigue sirviendo
     token = _generar_token_recuperacion(db, usuario.id_usuario)
     destinatario = usuario.correo
+    nombre = f"{usuario.nombres} {usuario.apellidos}".strip()
     # Primero se confirma: nunca sale un enlace con un token que no quedó guardado.
     confirmar(db)
-    return destinatario, f"{settings.frontend_url.rstrip('/')}/restablecer?token={token}"
+    return destinatario, f"{settings.frontend_url.rstrip('/')}/restablecer?token={token}", nombre
 
 
 def restablecer_contrasena(db: Session, token: str, nueva_contrasena: str) -> str:
