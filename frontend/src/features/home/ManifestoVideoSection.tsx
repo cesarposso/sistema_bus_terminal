@@ -294,7 +294,7 @@ export function ManifestoVideoSection() {
                     ? { opacity: chromeOpacity, scale: ctaScale }
                     : { opacity: 1, scale: 1 }
                 }
-                className="absolute inset-0 flex items-center justify-center p-4"
+                className="absolute inset-0 flex items-end justify-center p-4 pb-8 sm:pb-10"
               >
                 <Link
                   to="/buscar"
