@@ -31,6 +31,7 @@ import {
   DatePickerPopover,
 } from '@/components/ui/popover-dropdown';
 import { ScrambleText } from '@/components/ui/scramble-text';
+import { useOnboardingStore } from '@/features/onboarding/onboarding.store';
 import { useCiudades } from '@/hooks/useViajes';
 import { getLocalDateIso } from '@/lib/date';
 import {
@@ -183,21 +184,27 @@ export function ScrollFrames() {
     }
 
     let cursor = 2;
+    let batchTimer = 0;
     const loadBatch = () => {
       if (cancelled) return;
+      // Pausa la decodificación en segundo plano mientras el tutorial está abierto.
+      if (useOnboardingStore.getState().activeRoute !== null) {
+        batchTimer = window.setTimeout(loadBatch, 250);
+        return;
+      }
       const batchEnd = Math.min(TOTAL_DIORAMA_FRAMES - 1, cursor + 14);
       for (; cursor <= batchEnd; cursor++) {
         loadFrame(cursor);
       }
       if (cursor < TOTAL_DIORAMA_FRAMES) {
-        window.setTimeout(loadBatch, 55);
+        batchTimer = window.setTimeout(loadBatch, 55);
       }
     };
-    const timerId = window.setTimeout(loadBatch, 30);
+    batchTimer = window.setTimeout(loadBatch, 30);
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timerId);
+      window.clearTimeout(batchTimer);
     };
   }, [completeIntro, drawFrame, shouldReduceMotion]);
 

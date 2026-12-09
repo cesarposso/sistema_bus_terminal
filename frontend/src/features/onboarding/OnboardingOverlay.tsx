@@ -82,8 +82,12 @@ function computeCutout(
   return { x1, y1, x2, y2, width, height };
 }
 
-function buildCutoutClipPath(cutout: CutoutBox): string {
-  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${cutout.x1}px ${cutout.y1}px, ${cutout.x1}px ${cutout.y2}px, ${cutout.x2}px ${cutout.y2}px, ${cutout.x2}px ${cutout.y1}px, ${cutout.x1}px ${cutout.y1}px)`;
+function isInsideOnboardingPortal(node: Node): boolean {
+  const el =
+    node.nodeType === Node.ELEMENT_NODE
+      ? (node as Element)
+      : node.parentElement;
+  return Boolean(el?.closest('[data-onboarding-portal]'));
 }
 
 function computeCardPosition(
@@ -215,12 +219,21 @@ export function OnboardingOverlay() {
     }
 
     const rect = node.getBoundingClientRect();
-    setTargetRect({
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
-    });
+    const nextRect: TargetRect = {
+      top: Math.round(rect.top),
+      left: Math.round(rect.left),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+    setTargetRect((prev) =>
+      prev &&
+      prev.top === nextRect.top &&
+      prev.left === nextRect.left &&
+      prev.width === nextRect.width &&
+      prev.height === nextRect.height
+        ? prev
+        : nextRect,
+    );
     return node;
   }, [currentStep]);
 
@@ -279,7 +292,11 @@ export function OnboardingOverlay() {
     if (!activeRoute || !currentStep) return;
 
     const updateAll = () => {
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
+      setViewport((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight },
+      );
       measureCurrentTarget();
     };
 
@@ -313,8 +330,12 @@ export function OnboardingOverlay() {
     }
 
     let mutationRaf = 0;
-    const mutationObserver = new MutationObserver(() => {
-      if (mutationRaf) return;
+    const mutationObserver = new MutationObserver((records) => {
+      // Ignora mutaciones generadas por el propio tutorial o TimeStopEffect para evitar bucles de medición.
+      const hasExternalMutation = records.some(
+        (record) => !isInsideOnboardingPortal(record.target),
+      );
+      if (!hasExternalMutation || mutationRaf) return;
       mutationRaf = window.requestAnimationFrame(() => {
         mutationRaf = 0;
         setDomVersion((v) => v + 1);
@@ -416,6 +437,7 @@ export function OnboardingOverlay() {
       {activeRoute && config && currentStep && (
         <motion.div
           key="onboarding-overlay"
+          data-onboarding-portal="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -426,17 +448,6 @@ export function OnboardingOverlay() {
           }}
           className="fixed inset-0 z-[80]"
         >
-          {/* Capa exterior desaturada ("tiempo congelado") sin tocar el elemento resaltado */}
-          <div
-            aria-hidden="true"
-            style={{
-              clipPath: cutout ? buildCutoutClipPath(cutout) : undefined,
-              backdropFilter: 'saturate(0.28) contrast(1.04)',
-              WebkitBackdropFilter: 'saturate(0.28) contrast(1.04)',
-            }}
-            className="pointer-events-none fixed inset-0"
-          />
-
           {/* Veladura oscura con recorte redondeado SVG sobre el objetivo */}
           <svg
             aria-hidden="true"
@@ -463,7 +474,7 @@ export function OnboardingOverlay() {
               y="0"
               width="100%"
               height="100%"
-              fill="rgba(15, 23, 28, 0.62)"
+              fill="rgba(15, 23, 28, 0.72)"
               mask={`url(#${maskId})`}
             />
           </svg>
@@ -474,18 +485,18 @@ export function OnboardingOverlay() {
               aria-hidden="true"
               initial={false}
               animate={{
-                top: cutout.y1,
-                left: cutout.x1,
+                x: cutout.x1,
+                y: cutout.y1,
                 width: cutout.width,
                 height: cutout.height,
               }}
               transition={
                 shouldReduceMotion
                   ? { duration: 0 }
-                  : { duration: 0.28, ease: EASE_OUT }
+                  : { duration: 0.24, ease: EASE_OUT }
               }
-              style={{ borderRadius: SPOTLIGHT_RADIUS }}
-              className="pointer-events-none fixed border-2 border-[#A78BFA]/85 shadow-[0_0_0_4px_rgba(132,169,140,0.28),0_0_28px_rgba(139,92,246,0.38)]"
+              style={{ top: 0, left: 0, borderRadius: SPOTLIGHT_RADIUS }}
+              className="pointer-events-none fixed border-2 border-[#A78BFA]/85 shadow-[0_0_0_4px_rgba(132,169,140,0.28),0_0_24px_rgba(139,92,246,0.34)] will-change-transform"
             />
           )}
 
@@ -525,7 +536,7 @@ export function OnboardingOverlay() {
               left: cardPos.left,
               width: cardPos.width,
             }}
-            className="fixed z-[85] max-h-[calc(100svh-32px)] overflow-y-auto rounded-[24px] border border-border bg-card/98 p-5 text-card-foreground shadow-[0_24px_60px_-14px_rgba(15,23,28,0.52)] backdrop-blur-xl focus:outline-none"
+            className="fixed z-[85] max-h-[calc(100svh-32px)] overflow-y-auto rounded-[24px] border border-border bg-card/98 p-5 text-card-foreground shadow-[0_24px_60px_-14px_rgba(15,23,28,0.52)] focus:outline-none"
           >
             {/* Encabezado: progreso con contraste AAA + botón siempre visible de saltar */}
             <div className="flex items-center justify-between gap-2">

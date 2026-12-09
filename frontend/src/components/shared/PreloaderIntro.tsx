@@ -33,8 +33,11 @@ export function PreloaderIntro() {
     let cancelled = false;
     let loaded = 0;
     const targets = [
-      ...Array.from({ length: PRELOAD_COUNT }, (_, i) => i + 1),
-      TOTAL_DIORAMA_FRAMES,
+      '/logo-viajando-ya.png',
+      ...Array.from({ length: PRELOAD_COUNT }, (_, i) =>
+        getDioramaFrameUrl(i + 1),
+      ),
+      getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES),
     ];
     const total = targets.length;
     const startTime = performance.now();
@@ -83,14 +86,14 @@ export function PreloaderIntro() {
       }
     };
 
-    targets.forEach((frameNumber) => {
+    targets.forEach((assetUrl) => {
       const img = new Image();
       const markDone = () => {
         loaded += 1;
       };
       img.onload = markDone;
       img.onerror = markDone;
-      img.src = getDioramaFrameUrl(frameNumber);
+      img.src = assetUrl;
     });
 
     const rafId = window.requestAnimationFrame(updateProgress);

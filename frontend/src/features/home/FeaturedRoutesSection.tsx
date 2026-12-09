@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
   motion,
@@ -11,81 +11,139 @@ import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { ScrambleText } from '@/components/ui/scramble-text';
+import { useBuscarViajes } from '@/hooks/useViajes';
+import { computeDurationMinutes, formatDuration } from '@/lib/date';
+import { getDestinationMedia } from '@/lib/destinationImages';
 import { cn } from '@/lib/utils';
+import type { Viaje } from '@/types';
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const MAX_FEATURED = 4;
 
-interface RutaInsignia {
+interface RutaDestacada {
+  idViaje: number;
   origen: string;
   destino: string;
-  fechaOffset: 0 | 1;
-  tarifaBase: number;
+  tarifa: number;
   duracion: string;
   disponibilidad: string;
   critico: boolean;
-  amenidades: string;
-  corredor: string;
+  etiquetaSalida: string;
+  subtitulo: string;
   image: string;
   alt: string;
 }
 
-const RUTAS_INSIGNIA: readonly RutaInsignia[] = [
-  {
-    origen: 'Bogotá',
-    destino: 'Medellín',
-    fechaOffset: 0,
-    tarifaBase: 142000,
-    duracion: '8h 30m',
-    disponibilidad: '3 cupos hoy',
-    critico: true,
-    amenidades: 'SUITE CAMA 160° • WIFI STARLINK • EMBARQUE DIGITAL',
-    corredor: 'CORREDOR ANDINO',
-    image: '/images/destinos/medellin.jpg',
-    alt: 'Panorámica de Medellín en el Valle de Aburrá para la ruta Bogotá — Medellín',
-  },
-  {
-    origen: 'Bucaramanga',
-    destino: 'Bogotá',
-    fechaOffset: 0,
-    tarifaBase: 128000,
-    duracion: '7h 45m',
-    disponibilidad: 'Últimas 2 sillas',
-    critico: true,
-    amenidades: 'CABINA DIAMANTE • PANTALLA 4K • SNACK GOURMET',
-    corredor: 'RUTA ORIENTE',
-    image: '/images/destinos/bogota.jpg',
-    alt: 'Vista panorámica de Bogotá desde Monserrate para la ruta Bucaramanga — Bogotá',
-  },
-  {
-    origen: 'Barranquilla',
-    destino: 'Cartagena',
-    fechaOffset: 0,
-    tarifaBase: 38000,
-    duracion: '2h 15m',
-    disponibilidad: '17 cupos hoy',
-    critico: false,
-    amenidades: 'COSTA EXPRESS • WIFI A BORDO • EMBARQUE QR',
-    corredor: 'LITORAL CARIBE',
-    image: '/images/destinos/cartagena.jpg',
-    alt: 'Ciudad Amurallada de Cartagena para la ruta Barranquilla — Cartagena',
-  },
-  {
-    origen: 'Bogotá',
-    destino: 'Cali',
-    fechaOffset: 1,
-    tarifaBase: 148000,
-    duracion: '9h 35m',
-    disponibilidad: '8 cupos mañana',
-    critico: false,
-    amenidades: 'SUITE NOCTURNA • MANTA TÉRMICA • CONCIERGE',
-    corredor: 'CORREDOR PACÍFICO',
-    image: '/images/destinos/cali.jpg',
-    alt: 'Iglesia La Ermita en Cali para la ruta Bogotá — Cali',
-  },
-] as const;
+const bogotaDayFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Bogota',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const bogotaShortDateFormatter = new Intl.DateTimeFormat('es-CO', {
+  timeZone: 'America/Bogota',
+  day: 'numeric',
+  month: 'short',
+});
+
+const bogotaTimeFormatter = new Intl.DateTimeFormat('es-CO', {
+  timeZone: 'America/Bogota',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+function formatDepartureBadge(isoDate: string): { badge: string; hora: string } {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) {
+    return { badge: 'PRÓXIMA SALIDA', hora: '--:--' };
+  }
+  const hora = bogotaTimeFormatter.format(date);
+  const now = new Date();
+  const todayKey = bogotaDayFormatter.format(now);
+  const tomorrowKey = bogotaDayFormatter.format(
+    new Date(now.getTime() + 86_400_000),
+  );
+  const tripKey = bogotaDayFormatter.format(date);
+
+  if (tripKey === todayKey) return { badge: `HOY · ${hora}`, hora };
+  if (tripKey === tomorrowKey) return { badge: `MAÑANA · ${hora}`, hora };
+  return {
+    badge: `${bogotaShortDateFormatter.format(date).toUpperCase()} · ${hora}`,
+    hora,
+  };
+}
+
+function selectFeaturedTrips(viajes: Viaje[]): RutaDestacada[] {
+  const sorted = [...viajes]
+    .filter((v) => v.estado === 'PROGRAMADO')
+    .sort(
+      (a, b) =>
+        new Date(a.fechaHoraSalida).getTime() -
+        new Date(b.fechaHoraSalida).getTime(),
+    );
+
+  const picked: Viaje[] = [];
+  const usedDest = new Set<string>();
+  const usedRoute = new Set<string>();
+
+  for (const v of sorted) {
+    if (picked.length >= MAX_FEATURED) break;
+    const destKey = v.destino.trim().toLowerCase();
+    if (usedDest.has(destKey)) continue;
+    usedDest.add(destKey);
+    usedRoute.add(`${v.origen.trim().toLowerCase()}->${destKey}`);
+    picked.push(v);
+  }
+
+  for (const v of sorted) {
+    if (picked.length >= MAX_FEATURED) break;
+    const routeKey = `${v.origen.trim().toLowerCase()}->${v.destino.trim().toLowerCase()}`;
+    if (usedRoute.has(routeKey)) continue;
+    usedRoute.add(routeKey);
+    picked.push(v);
+  }
+
+  return picked.map((v) => {
+    const media = getDestinationMedia(v.destino);
+    const { badge, hora } = formatDepartureBadge(v.fechaHoraSalida);
+    const durMin = computeDurationMinutes(
+      v.fechaHoraSalida,
+      v.fechaHoraLlegadaEstimada,
+    );
+    const cupos = v.cuposDisponibles;
+    const critico = cupos !== null && cupos !== undefined && cupos <= 5;
+    const disponibilidad =
+      cupos === null || cupos === undefined
+        ? 'Cupos en vivo'
+        : cupos <= 0
+          ? 'Agotado'
+          : cupos === 1
+            ? 'Último cupo'
+            : cupos <= 5
+              ? `Últimos ${cupos} cupos`
+              : `${cupos} cupos disponibles`;
+
+    const detalleBus = v.placaBus ? `BUS ${v.placaBus}` : 'FLOTA INTERMUNICIPAL';
+    return {
+      idViaje: v.idViaje,
+      origen: v.origen,
+      destino: v.destino,
+      tarifa: Number(v.precio) || 0,
+      duracion: formatDuration(durMin),
+      disponibilidad,
+      critico,
+      etiquetaSalida: badge,
+      subtitulo: `SALIDA ${hora} • ${detalleBus} • EMBARQUE DIGITAL`,
+      image: media.src,
+      alt: `${media.alt} para la ruta ${v.origen} — ${v.destino}`,
+    };
+  });
+}
 
 interface FeaturedRouteCardProps {
-  ruta: RutaInsignia;
+  ruta: RutaDestacada;
 }
 
 function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
@@ -158,7 +216,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
 
               <div className="absolute inset-x-4 top-4 flex flex-wrap items-center justify-between gap-2 sm:inset-x-6 sm:top-6">
                 <span className="rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-3.5 py-1 text-[11px] font-medium tracking-[0.12em] text-[#CAD2C5] backdrop-blur-md">
-                  {ruta.corredor}
+                  {ruta.etiquetaSalida}
                 </span>
                 <span className="tabular-nums rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-3.5 py-1 text-[11px] font-medium text-[#FFFFFF] backdrop-blur-md">
                   {ruta.duracion}
@@ -186,7 +244,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
           >
             <ScrambleText
               as="span"
-              text={ruta.amenidades}
+              text={ruta.subtitulo}
               trigger={shouldReduceMotion ? true : triggerScramble}
               className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase"
             />
@@ -230,7 +288,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
                 {ruta.disponibilidad}
               </span>
               <span className="tabular-nums text-base font-semibold text-foreground sm:text-lg">
-                Desde ${ruta.tarifaBase.toLocaleString('es-CO')}
+                ${ruta.tarifa.toLocaleString('es-CO')}
               </span>
             </div>
           </motion.div>
@@ -248,6 +306,8 @@ export function FeaturedRoutesSection() {
     once: false,
     amount: 0.05,
   });
+  const { data: viajes, isLoading, isError } = useBuscarViajes();
+  const rutas = useMemo(() => selectFeaturedTrips(viajes ?? []), [viajes]);
 
   return (
     <section
@@ -276,14 +336,14 @@ export function FeaturedRoutesSection() {
             }}
             className="font-display text-3xl font-bold leading-[1.02] tracking-[-0.03em] text-foreground sm:text-4xl md:text-6xl"
           >
-            Rutas Insignia
+            Próximas Salidas
           </motion.h2>
         </div>
 
         <div className="flex flex-col items-start gap-4 sm:items-end">
           <p className="max-w-xs text-xs leading-relaxed tracking-[0.14em] text-muted-foreground uppercase sm:text-right">
-            Corredores intermunicipales de alta especificación con selección de
-            cabina en tiempo real.
+            Viajes programados en tiempo real con tarifas y cupos actualizados
+            directamente desde la terminal.
           </p>
           <Link to="/buscar">
             <Button variant="outline" className="rounded-full px-5">
@@ -294,14 +354,37 @@ export function FeaturedRoutesSection() {
         </div>
       </div>
 
-      <ul className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
-        {RUTAS_INSIGNIA.map((ruta) => (
-          <FeaturedRouteCard
-            key={`${ruta.origen}-${ruta.destino}`}
-            ruta={ruta}
-          />
-        ))}
-      </ul>
+      {isLoading ? (
+        <ul className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
+          {Array.from({ length: MAX_FEATURED }).map((_, idx) => (
+            <li key={idx} className="space-y-4">
+              <div className="aspect-[4/3] min-h-[240px] animate-pulse rounded-[28px] border border-border bg-muted/60 sm:min-h-[380px] lg:min-h-[420px]" />
+              <div className="h-4 w-2/3 animate-pulse rounded bg-muted/60" />
+              <div className="h-7 w-1/2 animate-pulse rounded bg-muted/60" />
+            </li>
+          ))}
+        </ul>
+      ) : rutas.length > 0 ? (
+        <ul className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
+          {rutas.map((ruta) => (
+            <FeaturedRouteCard key={ruta.idViaje} ruta={ruta} />
+          ))}
+        </ul>
+      ) : (
+        <div className="rounded-[28px] border border-border bg-card p-8 text-center shadow-[var(--shadow-bento)]">
+          <p className="text-sm text-muted-foreground">
+            {isError
+              ? 'No pudimos cargar las próximas salidas en este momento.'
+              : 'No hay viajes programados disponibles por ahora.'}
+          </p>
+          <Link to="/buscar" className="mt-4 inline-block">
+            <Button variant="outline" className="rounded-full px-5">
+              <span>Explorar buscador de viajes</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
