@@ -10,7 +10,7 @@ export function BrandLogo() {
       transition={
         shouldReduceMotion
           ? { duration: 0 }
-          : { type: 'spring', stiffness: 260, damping: 28, mass: 0.9 }
+          : { duration: 0.36, ease: [0.22, 1, 0.36, 1] }
       }
       className="fixed top-3 left-4 z-50 mix-blend-difference text-white lg:top-5 lg:left-6"
     >
@@ -23,10 +23,10 @@ export function BrandLogo() {
           src="/logo-viajando-ya.png"
           alt=""
           aria-hidden="true"
-          className="h-7 w-7 object-contain brightness-0 invert lg:h-10 lg:w-10"
+          className="h-7 w-7 object-contain brightness-0 invert lg:h-9 lg:w-9"
         />
-        <span className="font-display text-sm leading-none font-bold tracking-tight whitespace-nowrap uppercase lg:text-xl">
-          VIAJANDO YA
+        <span className="font-display text-base leading-none font-semibold whitespace-nowrap lg:text-lg">
+          Viajando ya
         </span>
       </Link>
     </motion.div>

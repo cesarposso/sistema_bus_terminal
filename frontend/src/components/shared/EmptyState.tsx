@@ -23,22 +23,18 @@ export interface EmptyStateProps {
 }
 
 const TONE_ICON_STYLES: Record<NonNullable<EmptyStateProps['tone']>, string> = {
-  default:
-    'border-[#84A98C]/35 bg-[#354F52]/15 text-[#354F52] dark:bg-[#84A98C]/15 dark:text-[#84A98C]',
-  warning:
-    'border-[#C5A880]/40 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]',
-  danger: 'border-destructive/35 bg-destructive/12 text-destructive',
+  default: 'border-border bg-muted text-muted-foreground',
+  warning: 'border-warning/25 bg-warning/10 text-warning',
+  danger: 'border-destructive/25 bg-destructive/10 text-destructive',
 };
 
 const TONE_EYEBROW_STYLES: Record<
   NonNullable<EmptyStateProps['tone']>,
   string
 > = {
-  default:
-    'border-[#84A98C]/30 bg-[#84A98C]/12 text-[#354F52] dark:text-[#CAD2C5]',
-  warning:
-    'border-[#C5A880]/35 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]',
-  danger: 'border-destructive/30 bg-destructive/10 text-destructive',
+  default: 'text-muted-foreground',
+  warning: 'text-warning',
+  danger: 'text-destructive',
 };
 
 function ActionControl({
@@ -82,26 +78,26 @@ export function EmptyState({
       {Icon && (
         <span
           className={cn(
-            'flex h-12 w-12 items-center justify-center rounded-2xl border',
+            'flex h-11 w-11 items-center justify-center rounded-md border',
             TONE_ICON_STYLES[tone],
           )}
         >
-          <Icon className="h-5 w-5" aria-hidden="true" />
+          <Icon className="h-[18px] w-[18px]" strokeWidth={1.5} aria-hidden="true" />
         </span>
       )}
 
       <div className="max-w-md space-y-2">
         {eyebrow && (
-          <span
+          <p
             className={cn(
-              'inline-flex items-center rounded-full border px-3 py-1 text-[11px] font-medium tracking-[0.08em] uppercase',
+              'text-xs font-medium',
               TONE_EYEBROW_STYLES[tone],
             )}
           >
             {eyebrow}
-          </span>
+          </p>
         )}
-        <h2 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+        <h2 className="font-display text-xl font-medium text-foreground sm:text-2xl">
           {title}
         </h2>
         <p className="text-sm leading-relaxed text-muted-foreground">

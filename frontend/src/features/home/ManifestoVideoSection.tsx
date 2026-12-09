@@ -161,10 +161,10 @@ export function ManifestoVideoSection() {
     scrollYProgress,
     [0, 0.45, 0.9, 1],
     [
-      'inset(0% 0% 0% 0% round 56px)',
-      'inset(1.5% 1.5% 1.5% 1.5% round 38px)',
       'inset(0% 0% 0% 0% round 28px)',
-      'inset(0% 0% 0% 0% round 28px)',
+      'inset(1.5% 1.5% 1.5% 1.5% round 20px)',
+      'inset(0% 0% 0% 0% round 16px)',
+      'inset(0% 0% 0% 0% round 16px)',
     ],
   );
   const chromeOpacity = useTransform(scrollYProgress, [0.72, 0.95], [0, 1]);
@@ -178,7 +178,7 @@ export function ManifestoVideoSection() {
           id="heading-manifiesto"
           className="font-display text-[clamp(2rem,7.2vw,6.8rem)] font-bold leading-[0.98] tracking-[-0.03em] text-balance"
         >
-          Viajar por tierra, elevado a primera clase
+          Viajar por tierra, con reserva clara
         </h2>
 
         <div className="mt-10 grid gap-8 md:mt-12 lg:grid-cols-12 lg:items-start">
@@ -189,21 +189,19 @@ export function ManifestoVideoSection() {
 
           <div className="relative z-20 space-y-6 lg:col-span-6 lg:col-start-7">
             <p className="max-w-[65ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Cada trayecto intermunicipal está diseñado como una cabina privada
-              en movimiento: poltronas cama de reclinación 160°, conectividad
-              Starlink de baja latencia, aislamiento acústico en doble piso y
-              embarque preferencial en nuestras terminales.
+              Salidas intermunicipales con mapa interactivo de sillas,
+              confirmación al correo y pasabordo digital con código QR.
             </p>
 
             <a
               href="#servicios"
-              className="inline-flex items-center gap-3 rounded-full border border-border bg-card px-5 py-2.5 text-xs font-semibold tracking-[0.14em] text-card-foreground uppercase shadow-[var(--shadow-bento)] transition-[background-color,color,transform,border-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center gap-3 rounded-sm border border-border bg-card px-4 py-2 text-xs font-medium text-card-foreground shadow-[var(--shadow-bento)] transition-[background-color,color,transform,border-color] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span
                 className="h-1.5 w-1.5 rounded-full bg-primary dark:bg-secondary"
                 aria-hidden="true"
               />
-              <span>NUESTRA EXPERIENCIA</span>
+              <span>Cómo funciona tu reserva</span>
             </a>
           </div>
         </div>
@@ -260,7 +258,7 @@ export function ManifestoVideoSection() {
                     }
                   : undefined
               }
-              className="pointer-events-auto relative aspect-[16/10] w-full overflow-hidden rounded-[28px] border border-border bg-card shadow-[var(--shadow-bento)] md:aspect-auto md:h-[calc(100svh-5rem)]"
+              className="pointer-events-auto relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-bento)] md:aspect-auto md:h-[calc(100svh-5rem)]"
             >
               <img
                 src={EXPERIENCE_POSTER_SRC}
@@ -298,15 +296,15 @@ export function ManifestoVideoSection() {
               >
                 <Link
                   to="/buscar"
-                  className="glass-island inline-flex items-center gap-3 rounded-full px-6 py-3 text-xs font-semibold tracking-[0.16em] text-foreground uppercase transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-card active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="glass-island inline-flex items-center gap-3 rounded-sm px-5 py-2.5 text-xs font-medium text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-card active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-primary text-primary-foreground">
                     <Play
                       className="h-3.5 w-3.5 translate-x-[0.5px] fill-current"
                       aria-hidden="true"
                     />
                   </span>
-                  <span>VER EXPERIENCIA</span>
+                  <span>Explorar horarios</span>
                 </Link>
               </motion.div>
             </motion.div>

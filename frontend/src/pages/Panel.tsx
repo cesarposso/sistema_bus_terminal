@@ -71,14 +71,27 @@ const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: 'usuarios', label: 'Usuarios' },
 ];
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+const ESTADO_LABEL: Record<EstadoViaje, string> = {
+  PROGRAMADO: 'Programado',
+  EN_CURSO: 'En curso',
+  FINALIZADO: 'Finalizado',
+  CANCELADO: 'Cancelado',
+};
 
 const ESTADO_BADGE: Record<EstadoViaje, string> = {
-  PROGRAMADO: 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
-  EN_CURSO: 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]',
+  PROGRAMADO:
+    'bg-primary/10 text-primary dark:bg-secondary/12 dark:text-secondary',
+  EN_CURSO: 'bg-warning/12 text-warning',
   FINALIZADO: 'bg-muted text-muted-foreground',
-  CANCELADO: 'bg-destructive/15 text-destructive',
+  CANCELADO: 'bg-destructive/12 text-destructive',
 };
+
+function formatEnumLabel(value: string): string {
+  const lower = value.replace(/_/g, ' ').toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
 
 type RutaMode = 'nueva' | 'existente';
 
@@ -121,7 +134,7 @@ function toBogotaDateIso(isoDate: string): string {
 
 function formatDateBogota(isoDate: string): string {
   const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return 'Fecha no valida';
+  if (Number.isNaN(parsed.getTime())) return 'Fecha no válida';
   return parsed.toLocaleDateString('es-CO', {
     timeZone: 'America/Bogota',
     day: '2-digit',
@@ -168,10 +181,8 @@ function SpeedometerGauge({
   const targetOffset = arcLen * (1 - clamped / 100);
 
   return (
-    <BentoCard className="flex flex-col items-center p-5 text-center sm:p-6">
-      <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-        {label}
-      </p>
+    <BentoCard className="flex flex-col items-center p-6 text-center">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
 
       <div className="relative mt-3 flex w-full max-w-[190px] flex-col items-center">
         <svg
@@ -212,7 +223,7 @@ function SpeedometerGauge({
 
         <span
           className={cn(
-            'tabular-nums -mt-7 font-display text-3xl font-bold tracking-tight',
+            'tabular-nums -mt-7 font-display text-3xl font-semibold tracking-tight',
             critical && 'text-destructive',
           )}
         >
@@ -311,26 +322,27 @@ function FleetGeoMap({
     buses.find((b) => b.viaje.idViaje === (hoveredId ?? selectedId)) ?? null;
 
   return (
-    <BentoCard className="space-y-4 p-5 sm:p-6">
+    <BentoCard className="space-y-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+          <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
             <MapPin
-              className="h-4 w-4 text-primary dark:text-[#84A98C]"
+              className="h-4 w-4 text-muted-foreground"
+              strokeWidth={1.5}
               aria-hidden="true"
             />
-            <span>Mapa de Flota en Tiempo Real</span>
+            <span>Rutas programadas y en curso</span>
           </h2>
           <p className="text-xs text-muted-foreground">
-            Red geoespacial proyectada sobre Colombia. Pasa el cursor sobre un
-            marcador para inspeccionar su telemetría.
+            Trayectos proyectados sobre Colombia según horario programado.
+            Selecciona o pasa el cursor sobre un marcador para ver el detalle.
           </p>
         </div>
 
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#84A98C]" />
-            <span>En ruta</span>
+            <span>Programado / en curso</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-destructive" />
@@ -339,7 +351,7 @@ function FleetGeoMap({
         </div>
       </div>
 
-      <div className="relative mx-auto aspect-[4/5] w-full max-w-md overflow-hidden rounded-2xl border border-[#84A98C]/20 bg-[#2F3E46]">
+      <div className="relative mx-auto aspect-[4/5] w-full max-w-md overflow-hidden rounded-md border border-border bg-[#1E292E]">
         {/* Red SVG en coordenadas porcentuales sin distorsión respecto al overlay */}
         <svg
           width="100%"
@@ -358,17 +370,12 @@ function FleetGeoMap({
               <path
                 d="M 36 0 L 0 0 0 36"
                 fill="none"
-                stroke="rgba(132, 169, 140, 0.10)"
+                stroke="rgba(132, 169, 140, 0.08)"
                 strokeWidth="1"
               />
             </pattern>
-            <radialGradient id="panel-fleet-glow" cx="50%" cy="48%" r="65%">
-              <stop offset="0%" stopColor="rgba(47, 62, 70, 0.65)" />
-              <stop offset="100%" stopColor="rgba(22, 32, 37, 0.96)" />
-            </radialGradient>
           </defs>
 
-          <rect width="100%" height="100%" fill="url(#panel-fleet-glow)" />
           <rect width="100%" height="100%" fill="url(#panel-fleet-grid)" />
 
           <svg
@@ -381,8 +388,8 @@ function FleetGeoMap({
           >
             <polygon
               points={COLOMBIA_SILUETA_POINTS}
-              fill="rgba(255, 255, 255, 0.02)"
-              stroke="rgba(255, 255, 255, 0.08)"
+              fill="rgba(255, 255, 255, 0.03)"
+              stroke="rgba(255, 255, 255, 0.1)"
               strokeWidth="1"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
@@ -425,7 +432,7 @@ function FleetGeoMap({
                 <span className="block h-2 w-2 rounded-full border border-[#84A98C]/80 bg-[#1B252A]" />
                 <span
                   className={cn(
-                    'absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium tracking-wide text-[#CAD2C5]/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]',
+                    'absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-xs leading-none font-medium text-[#CAD2C5]/85',
                     labelLeft ? 'right-3' : 'left-3',
                   )}
                 >
@@ -478,9 +485,9 @@ function FleetGeoMap({
                   )}
                   <span
                     className={cn(
-                      'animate-pulse relative inline-flex h-3 w-3 rounded-full border border-white/85 transition-transform duration-150 ease-[var(--ease-out)]',
+                      'relative inline-flex h-3 w-3 rounded-full border border-white/85 transition-shadow duration-150 ease-[var(--ease-out)]',
                       critico ? 'bg-destructive' : 'bg-[#84A98C]',
-                      isActive && 'scale-125 ring-4 ring-[#84A98C]/35',
+                      isActive && 'ring-2 ring-white/75',
                     )}
                   />
                 </span>
@@ -503,24 +510,24 @@ function FleetGeoMap({
                 left: `${Math.min(activeBus.pos.x + 2.5, 45)}%`,
                 top: `${Math.max(12, Math.min(activeBus.pos.y, 74))}%`,
               }}
-              className="pointer-events-none absolute z-20 w-[220px] rounded-xl border border-[#84A98C]/25 bg-[#1B252A]/95 p-3.5 text-xs text-[#CAD2C5] shadow-[var(--shadow-bento)] backdrop-blur-md max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-3 max-sm:left-3 max-sm:w-auto"
+              className="pointer-events-none absolute z-20 w-[230px] rounded-md border border-white/12 bg-[#161E22]/95 p-3.5 text-xs text-[#E4EAE5] shadow-[var(--shadow-bento)] max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-3 max-sm:left-3 max-sm:w-auto"
             >
               <div className="flex items-start justify-between gap-2">
-                <p className="font-display text-sm font-semibold text-white">
+                <p className="font-display text-sm font-medium text-white">
                   {activeBus.viaje.origen} → {activeBus.viaje.destino}
                 </p>
-                <span className="tabular-nums shrink-0 rounded-full bg-[#2F3E46] px-2 py-0.5 text-[10px] font-medium text-[#84A98C]">
-                  {activeBus.progressPct}% ruta
+                <span className="tabular-nums shrink-0 rounded-sm bg-[#222D32] px-1.5 py-0.5 text-xs font-medium text-[#84A98C]">
+                  {activeBus.progressPct}% est.
                 </span>
               </div>
-              <p className="tabular-nums mt-1 text-[#A6B8AF]">
+              <p className="tabular-nums mt-1 text-[#9EB0A6]">
                 Bus {activeBus.viaje.placaBus ?? `ID-${activeBus.viaje.idViaje}`}{' '}
                 · Salida {formatTimeShort(activeBus.viaje.fechaHoraSalida)}
               </p>
               <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2">
                 <span
                   className={cn(
-                    'tabular-nums font-semibold',
+                    'tabular-nums font-medium',
                     activeBus.critico ? 'text-destructive' : 'text-[#84A98C]',
                   )}
                 >
@@ -528,8 +535,8 @@ function FleetGeoMap({
                     ? `${activeBus.viaje.cuposDisponibles} sillas libres`
                     : 'Sin bus asignado'}
                 </span>
-                <span className="text-[11px] text-[#A6B8AF]">
-                  {activeBus.viaje.estado}
+                <span className="text-xs text-[#9EB0A6]">
+                  {ESTADO_LABEL[activeBus.viaje.estado]}
                 </span>
               </div>
             </motion.div>
@@ -677,7 +684,7 @@ export function Panel() {
       if (current) {
         opts.push({
           value: String(current.idBus),
-          label: `${current.placa} (${current.capacidad} sillas · ${current.estado})`,
+          label: `${current.placa} (${current.capacidad} sillas · ${formatEnumLabel(current.estado)})`,
         });
       }
     }
@@ -704,7 +711,7 @@ export function Panel() {
       if (current) {
         opts.push({
           value: String(current.idConductor),
-          label: `${current.nombres} ${current.apellidos} (${current.estado})`,
+          label: `${current.nombres} ${current.apellidos} (${formatEnumLabel(current.estado)})`,
         });
       }
     }
@@ -716,7 +723,7 @@ export function Panel() {
       editingViaje
         ? getAllowedStates(editingViaje.estado).map((est) => ({
             value: est,
-            label: est,
+            label: ESTADO_LABEL[est],
           }))
         : [],
     [editingViaje],
@@ -769,7 +776,6 @@ export function Panel() {
       viajesActivos.length > 0
         ? Math.round((programadosCount / viajesActivos.length) * 100)
         : 0;
-
     return {
       ocupadas,
       totalCapacidad,
@@ -852,7 +858,7 @@ export function Panel() {
       const precio = Number(form.precio);
       if (!form.fechaSalida || !/^\d{2}:\d{2}$/.test(form.horaSalida)) {
         setFormError({
-          message: 'Indica fecha y hora de salida validas.',
+          message: 'Indica fecha y hora de salida válidas.',
           isConflict: false,
         });
         return;
@@ -901,7 +907,7 @@ export function Panel() {
           }
           if (!Number.isInteger(duracionMin) || duracionMin <= 0) {
             setFormError({
-              message: 'La duracion estimada en minutos debe ser mayor a cero.',
+              message: 'La duración estimada en minutos debe ser mayor a cero.',
               isConflict: false,
             });
             return;
@@ -951,7 +957,7 @@ export function Panel() {
           }
         } else if (!Number.isInteger(idRuta) || idRuta <= 0) {
           setFormError({
-            message: 'Selecciona una ruta valida para programar el viaje.',
+            message: 'Selecciona una ruta válida para programar el viaje.',
             isConflict: false,
           });
           return;
@@ -968,8 +974,8 @@ export function Panel() {
         setPanelFeedback({
           message:
             form.rutaMode === 'nueva'
-              ? 'Ruta y viaje registrados correctamente en la base de datos.'
-              : 'Viaje programado correctamente en la base de datos.',
+              ? 'Ruta y viaje registrados correctamente.'
+              : 'Viaje programado correctamente.',
           tone: 'success',
         });
       } catch (error) {
@@ -1066,17 +1072,16 @@ export function Panel() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+          <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
             Panel operativo
           </h1>
           <p className="text-sm text-muted-foreground">
-            Supervisión de ocupación de flota, programación de viajes y mapa en
-            vivo.
+            Supervisión de ocupación, programación de viajes y rutas activas.
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
-          <Bus className="h-3.5 w-3.5 text-primary dark:text-[#84A98C]" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2 rounded-sm border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground">
+          <Bus className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
           <span className="tabular-nums">
             {viajesLista.length}{' '}
             {viajesLista.length === 1 ? 'viaje registrado' : 'viajes registrados'}
@@ -1088,7 +1093,7 @@ export function Panel() {
       <div
         role="tablist"
         aria-label="Módulos del panel operativo"
-        className="inline-flex flex-wrap gap-1.5 rounded-full border border-border bg-card/80 p-1"
+        className="inline-flex flex-wrap gap-1 rounded-md border border-border bg-card p-1"
       >
         {PANEL_TABS.map((item) => (
           <button
@@ -1098,9 +1103,9 @@ export function Panel() {
             aria-selected={activeTab === item.id}
             onClick={() => setActiveTab(item.id)}
             className={cn(
-              'cursor-pointer rounded-full px-4 py-1.5 text-xs font-medium transition-colors duration-150',
+              'cursor-pointer rounded-sm px-3.5 py-1.5 text-xs font-medium transition-colors duration-150',
               activeTab === item.id
-                ? 'bg-primary text-primary-foreground shadow-sm'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-foreground/80 hover:bg-muted hover:text-foreground',
             )}
           >
@@ -1136,8 +1141,8 @@ export function Panel() {
         <SpeedometerGauge
           label="Salidas en cupo crítico"
           valueText={String(metricas.criticosCount)}
-          subtitle={`<= 4 sillas libres (${metricas.criticosPct}% de la flota)`}
-          percent={Math.max(0, metricas.criticosPct * 2)}
+          subtitle={`≤ 4 sillas libres (${metricas.criticosPct}% de salidas activas)`}
+          percent={metricas.criticosPct}
           critical={metricas.criticosCount > 0}
           reduceMotion={reduceMotion}
         />
@@ -1146,12 +1151,13 @@ export function Panel() {
       {/* Tabla de datos CRUD para Viajes */}
       <BentoCard
         data-tour="panel-salidas"
-        className="space-y-4 p-5 sm:p-6"
+        className="space-y-4 p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+          <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
             <Bus
-              className="h-4 w-4 text-primary dark:text-[#84A98C]"
+              className="h-4 w-4 text-muted-foreground"
+              strokeWidth={1.5}
               aria-hidden="true"
             />
             <span>Gestión de viajes</span>
@@ -1175,7 +1181,7 @@ export function Panel() {
                   type="button"
                   onClick={() => setFiltro(item.id)}
                   className={cn(
-                    'cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                    'cursor-pointer rounded-sm px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
                     filtro === item.id
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-muted/70 text-foreground/85 hover:bg-muted',
@@ -1192,8 +1198,8 @@ export function Panel() {
               onClick={openCreateModal}
               className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Nuevo Viaje</span>
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <span>Nuevo viaje</span>
             </Button>
           </div>
         </div>
@@ -1204,11 +1210,11 @@ export function Panel() {
             className={cn(
               'flex items-center justify-between gap-3 rounded-sm border px-4 py-2.5 text-xs',
               panelFeedback.tone === 'success' &&
-                'border-[#84A98C]/40 bg-[#84A98C]/12 text-foreground',
+                'border-primary/25 bg-primary/8 text-foreground dark:border-secondary/30 dark:bg-secondary/10',
               panelFeedback.tone === 'warning' &&
-                'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]',
+                'border-warning/35 bg-warning/10 text-warning',
               panelFeedback.tone === 'danger' &&
-                'border-destructive/40 bg-destructive/10 text-destructive',
+                'border-destructive/35 bg-destructive/10 text-destructive',
             )}
           >
             <span>{panelFeedback.message}</span>
@@ -1216,9 +1222,9 @@ export function Panel() {
               type="button"
               aria-label="Cerrar aviso"
               onClick={() => setPanelFeedback(null)}
-              className="cursor-pointer rounded-full p-0.5 hover:bg-foreground/10"
+              className="cursor-pointer rounded-sm p-0.5 hover:bg-muted"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -1233,7 +1239,7 @@ export function Panel() {
             tone="danger"
             eyebrow="Error de consulta"
             title="No pudimos cargar la flota"
-            description="Verifica tu sesion de administrador e intenta consultar nuevamente."
+            description="Verifica tu sesión de administrador e intenta consultar nuevamente."
             action={{ label: 'Reintentar', onClick: () => void refetch() }}
             className="border-dashed shadow-none"
           />
@@ -1242,17 +1248,17 @@ export function Panel() {
             icon={Bus}
             title={
               filtro === 'TODOS'
-                ? 'Aun no hay viajes registrados'
+                ? 'Aún no hay viajes registrados'
                 : 'Sin salidas para este filtro'
             }
             description={
               filtro === 'TODOS'
-                ? 'Programa la primera salida de flota desde el boton Nuevo Viaje.'
-                : 'Cambia el filtro de alerta para ver el resto de la programacion.'
+                ? 'Programa la primera salida de flota desde el botón Nuevo viaje.'
+                : 'Cambia el filtro de alerta para ver el resto de la programación.'
             }
             action={
               filtro === 'TODOS'
-                ? { label: 'Nuevo Viaje', onClick: openCreateModal }
+                ? { label: 'Nuevo viaje', onClick: openCreateModal }
                 : { label: 'Ver todas', onClick: () => setFiltro('TODOS') }
             }
             className="border-dashed shadow-none"
@@ -1261,13 +1267,13 @@ export function Panel() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[660px] text-left text-sm">
               <thead>
-                <tr className="border-b border-border/50 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  <th className="py-2.5 pr-4">Ruta y unidad</th>
-                  <th className="px-3 py-2.5">Salida</th>
-                  <th className="px-3 py-2.5">Tarifa</th>
-                  <th className="px-3 py-2.5">Cupos</th>
-                  <th className="px-3 py-2.5">Estado</th>
-                  <th className="py-2.5 pl-3 text-right">Acciones</th>
+                <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
+                  <th className="py-2.5 pr-4 font-medium">Ruta y unidad</th>
+                  <th className="px-3 py-2.5 font-medium">Salida</th>
+                  <th className="px-3 py-2.5 font-medium">Tarifa</th>
+                  <th className="px-3 py-2.5 font-medium">Cupos</th>
+                  <th className="px-3 py-2.5 font-medium">Estado</th>
+                  <th className="py-2.5 pl-3 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -1292,10 +1298,10 @@ export function Panel() {
                   return (
                     <tr
                       key={viaje.idViaje}
-                      className="border-b border-border/50 transition-colors duration-150 hover:bg-white/5"
+                      className="border-b border-border/50 transition-colors duration-150 hover:bg-muted/60"
                     >
                       <td className="py-3 pr-4">
-                        <p className="font-display font-semibold text-foreground">
+                        <p className="font-display font-medium text-foreground">
                           {viaje.origen} → {viaje.destino}
                         </p>
                         <p className="tabular-nums text-xs text-muted-foreground">
@@ -1305,7 +1311,7 @@ export function Panel() {
                       </td>
                       <td className="tabular-nums px-3 py-3 text-foreground/90">
                         <div>{formatTimeShort(viaje.fechaHoraSalida)}</div>
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           {formatDateBogota(viaje.fechaHoraSalida)}
                         </div>
                       </td>
@@ -1315,9 +1321,9 @@ export function Panel() {
                       <td className="px-3 py-3">
                         <span
                           className={cn(
-                            'tabular-nums inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                            'tabular-nums inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                             critico
-                              ? 'bg-destructive/15 text-destructive'
+                              ? 'bg-destructive/12 text-destructive'
                               : 'bg-muted text-foreground/85',
                           )}
                         >
@@ -1331,11 +1337,11 @@ export function Panel() {
                       <td className="px-3 py-3">
                         <span
                           className={cn(
-                            'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                            'inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                             ESTADO_BADGE[viaje.estado],
                           )}
                         >
-                          {viaje.estado}
+                          {ESTADO_LABEL[viaje.estado]}
                         </span>
                       </td>
                       <td className="py-3 pl-3 text-right">
@@ -1348,7 +1354,7 @@ export function Panel() {
                                 onClick={() =>
                                   void handleCancelViaje(viaje.idViaje)
                                 }
-                                className="cursor-pointer rounded-full bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.96] disabled:opacity-50"
+                                className="cursor-pointer rounded-sm bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.96] disabled:opacity-50"
                               >
                                 Confirmar
                               </button>
@@ -1357,9 +1363,9 @@ export function Panel() {
                                 aria-label="Volver"
                                 disabled={isMutating}
                                 onClick={() => setConfirmCancelId(null)}
-                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-white/10 hover:text-foreground"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
                               >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                               </button>
                             </>
                           ) : (
@@ -1369,18 +1375,18 @@ export function Panel() {
                                 aria-label={`Ver pasajeros y recaudo del viaje ${viaje.origen} a ${viaje.destino}`}
                                 title="Ver pasajeros y recaudo"
                                 onClick={() => setVentasViaje(viaje)}
-                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white/10 hover:text-foreground active:scale-[0.95]"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.96]"
                               >
-                                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                                <Users className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
                                 aria-label={`Editar viaje ${viaje.origen} a ${viaje.destino}`}
                                 title="Gestionar bus, conductor y estado"
                                 onClick={() => openEditModal(viaje)}
-                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white/10 hover:text-foreground active:scale-[0.95]"
+                                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.96]"
                               >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <Pencil className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                               </button>
                               {viaje.estado === 'PROGRAMADO' && (
                                 <button
@@ -1390,10 +1396,11 @@ export function Panel() {
                                   onClick={() =>
                                     setConfirmCancelId(viaje.idViaje)
                                   }
-                                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-destructive/15 hover:text-destructive active:scale-[0.95]"
+                                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-destructive/12 hover:text-destructive active:scale-[0.96]"
                                 >
                                   <Ban
-                                    className="h-3.5 w-3.5"
+                                    className="h-4 w-4"
+                                    strokeWidth={1.5}
                                     aria-hidden="true"
                                   />
                                 </button>
@@ -1450,23 +1457,23 @@ export function Panel() {
                     duration: reduceMotion ? 0 : 0.22,
                     ease: EASE_OUT,
                   }}
-                  className="max-h-[90svh] w-full max-w-md overflow-y-auto overscroll-contain rounded-[28px]"
+                  className="max-h-[90svh] w-full max-w-md overflow-y-auto overscroll-contain rounded-lg"
                 >
                   <BentoCard className="space-y-4 p-6">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-semibold">
+                      <h3 className="font-display text-lg font-medium">
                         {editingViaje !== null
                           ? `Gestionar viaje #${editingViaje.idViaje}`
-                          : 'Nuevo Viaje'}
+                          : 'Nuevo viaje'}
                       </h3>
                       <button
                         type="button"
                         aria-label="Cerrar modal"
                         disabled={isMutating}
                         onClick={() => setModalOpen(false)}
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                       >
-                        <X className="h-4 w-4" aria-hidden="true" />
+                        <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       </button>
                     </div>
 
@@ -1484,7 +1491,7 @@ export function Panel() {
                               <div
                                 role="group"
                                 aria-label="Modo de ruta"
-                                className="inline-flex rounded-full border border-border bg-background/60 p-0.5 text-[11px]"
+                                className="inline-flex rounded-sm border border-border bg-background/60 p-0.5 text-xs"
                               >
                                 <button
                                   type="button"
@@ -1492,7 +1499,7 @@ export function Panel() {
                                     setForm((f) => ({ ...f, rutaMode: 'nueva' }))
                                   }
                                   className={cn(
-                                    'cursor-pointer rounded-full px-2.5 py-0.5 font-medium transition-colors duration-150',
+                                    'cursor-pointer rounded-sm px-2.5 py-0.5 font-medium transition-colors duration-150',
                                     form.rutaMode === 'nueva'
                                       ? 'bg-primary text-primary-foreground'
                                       : 'text-muted-foreground hover:text-foreground',
@@ -1517,7 +1524,7 @@ export function Panel() {
                                     }));
                                   }}
                                   className={cn(
-                                    'cursor-pointer rounded-full px-2.5 py-0.5 font-medium transition-colors duration-150',
+                                    'cursor-pointer rounded-sm px-2.5 py-0.5 font-medium transition-colors duration-150',
                                     form.rutaMode === 'existente'
                                       ? 'bg-primary text-primary-foreground'
                                       : 'text-muted-foreground hover:text-foreground',
@@ -1551,7 +1558,7 @@ export function Panel() {
                                           origenNombre,
                                         }))
                                       }
-                                      inputClassName="h-9 bg-background/70"
+                                      inputClassName="h-10 bg-background/70"
                                     />
                                   </div>
 
@@ -1575,7 +1582,7 @@ export function Panel() {
                                           destinoNombre,
                                         }))
                                       }
-                                      inputClassName="h-9 bg-background/70"
+                                      inputClassName="h-10 bg-background/70"
                                     />
                                   </div>
                                 </div>
@@ -1613,7 +1620,7 @@ export function Panel() {
                                                 origenDepto: e.target.value,
                                               }))
                                             }
-                                            className="h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            className="h-10 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                           />
                                         </label>
                                       )}
@@ -1637,7 +1644,7 @@ export function Panel() {
                                                 destinoDepto: e.target.value,
                                               }))
                                             }
-                                            className="h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            className="h-10 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                           />
                                         </label>
                                       )}
@@ -1659,7 +1666,7 @@ export function Panel() {
                                           distanciaKm: e.target.value,
                                         }))
                                       }
-                                      className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     />
                                   </label>
                                   <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1677,7 +1684,7 @@ export function Panel() {
                                           duracionMin: e.target.value,
                                         }))
                                       }
-                                      className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/70 px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     />
                                   </label>
                                 </div>
@@ -1700,7 +1707,7 @@ export function Panel() {
                                       : f.precio,
                                   }));
                                 }}
-                                triggerClassName="h-9"
+                                triggerClassName="h-10"
                               />
                             )}
                           </div>
@@ -1721,7 +1728,7 @@ export function Panel() {
                                 onChange={(fechaSalida) =>
                                   setForm((f) => ({ ...f, fechaSalida }))
                                 }
-                                triggerClassName="h-9 bg-background/60 text-xs"
+                                triggerClassName="h-10 bg-background/60 text-xs"
                               />
                             </div>
                             <div className="space-y-1">
@@ -1738,7 +1745,7 @@ export function Panel() {
                                 onChange={(horaSalida) =>
                                   setForm((f) => ({ ...f, horaSalida }))
                                 }
-                                triggerClassName="h-9 bg-background/60 text-xs"
+                                triggerClassName="h-10 bg-background/60 text-xs"
                               />
                             </div>
                           </div>
@@ -1757,7 +1764,7 @@ export function Panel() {
                                   precio: e.target.value,
                                 }))
                               }
-                              className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             />
                           </label>
                         </>
@@ -1769,7 +1776,7 @@ export function Panel() {
                           <p className="tabular-nums text-muted-foreground">
                             {formatDateBogota(editingViaje.fechaHoraSalida)} ·{' '}
                             {formatTimeShort(editingViaje.fechaHoraSalida)} · $
-                            {editingViaje.precio.toLocaleString('es-CO')} COP
+                            {editingViaje.precio.toLocaleString('es-CO')}
                           </p>
                         </div>
                       )}
@@ -1794,7 +1801,7 @@ export function Panel() {
                             onChange={(idBus) =>
                               setForm((f) => ({ ...f, idBus }))
                             }
-                            triggerClassName="h-9 text-xs"
+                            triggerClassName="h-10 text-xs"
                           />
                         </div>
 
@@ -1817,7 +1824,7 @@ export function Panel() {
                             onChange={(idConductor) =>
                               setForm((f) => ({ ...f, idConductor }))
                             }
-                            triggerClassName="h-9 text-xs"
+                            triggerClassName="h-10 text-xs"
                           />
                         </div>
                       </div>
@@ -1839,7 +1846,7 @@ export function Panel() {
                             onChange={(estado) =>
                               setForm((f) => ({ ...f, estado }))
                             }
-                            triggerClassName="h-9 text-xs"
+                            triggerClassName="h-10 text-xs"
                           />
                         </div>
                       )}
@@ -1850,8 +1857,8 @@ export function Panel() {
                           className={cn(
                             'flex items-start gap-2 rounded-sm border px-3 py-2 text-xs',
                             formError.isConflict
-                              ? 'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]'
-                              : 'border-destructive/40 bg-destructive/10 text-destructive',
+                              ? 'border-warning/35 bg-warning/10 text-warning'
+                              : 'border-destructive/35 bg-destructive/10 text-destructive',
                           )}
                         >
                           <AlertTriangle
@@ -1922,15 +1929,15 @@ export function Panel() {
                     duration: reduceMotion ? 0 : 0.22,
                     ease: EASE_OUT,
                   }}
-                  className="max-h-[90svh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-[28px]"
+                  className="max-h-[90svh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-lg"
                 >
-                  <BentoCard className="space-y-4 p-5 sm:p-6">
+                  <BentoCard className="space-y-4 p-6">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                        <p className="text-xs font-medium text-muted-foreground">
                           Manifiesto y ventas · Viaje #{ventasViaje.idViaje}
                         </p>
-                        <h3 className="font-display text-lg font-semibold">
+                        <h3 className="font-display text-lg font-medium">
                           {ventasViaje.origen} → {ventasViaje.destino}
                         </h3>
                         <p className="tabular-nums text-xs text-muted-foreground">
@@ -1943,9 +1950,9 @@ export function Panel() {
                         type="button"
                         aria-label="Cerrar modal"
                         onClick={() => setVentasViaje(null)}
-                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                       >
-                        <X className="h-4 w-4" aria-hidden="true" />
+                        <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       </button>
                     </div>
 
@@ -1969,19 +1976,19 @@ export function Panel() {
                       <>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <div className="rounded-md border border-border/80 bg-background/45 p-3">
-                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                            <p className="text-xs font-medium text-muted-foreground">
                               Sillas vendidas
                             </p>
-                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-foreground">
+                            <p className="tabular-nums mt-1 font-display text-xl font-medium text-foreground">
                               {ventasViajeQuery.data.sillasVendidas} /{' '}
                               {ventasViajeQuery.data.capacidad}
                             </p>
                           </div>
                           <div className="rounded-md border border-border/80 bg-background/45 p-3">
-                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                            <p className="text-xs font-medium text-muted-foreground">
                               Ocupación
                             </p>
-                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-foreground">
+                            <p className="tabular-nums mt-1 font-display text-xl font-medium text-foreground">
                               {ventasViajeQuery.data.capacidad > 0
                                 ? Math.round(
                                     (ventasViajeQuery.data.sillasVendidas /
@@ -1993,15 +2000,14 @@ export function Panel() {
                             </p>
                           </div>
                           <div className="rounded-md border border-border/80 bg-background/45 p-3">
-                            <p className="text-[11px] font-medium text-muted-foreground uppercase">
+                            <p className="text-xs font-medium text-muted-foreground">
                               Recaudo total
                             </p>
-                            <p className="tabular-nums mt-1 font-display text-xl font-bold text-primary dark:text-[#84A98C]">
+                            <p className="tabular-nums mt-1 font-display text-xl font-medium text-primary dark:text-secondary">
                               $
                               {Number(
                                 ventasViajeQuery.data.recaudo,
-                              ).toLocaleString('es-CO')}{' '}
-                              COP
+                              ).toLocaleString('es-CO')}
                             </p>
                           </div>
                         </div>
@@ -2014,12 +2020,12 @@ export function Panel() {
                           <div className="overflow-x-auto">
                             <table className="w-full min-w-[500px] text-left text-xs">
                               <thead>
-                                <tr className="border-b border-border/50 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                                  <th className="py-2 pr-3">Silla</th>
-                                  <th className="px-2.5 py-2">Código</th>
-                                  <th className="px-2.5 py-2">Pasajero</th>
-                                  <th className="px-2.5 py-2">Documento</th>
-                                  <th className="py-2 pl-2.5 text-right">
+                                <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
+                                  <th className="py-2 pr-3 font-medium">Silla</th>
+                                  <th className="px-2.5 py-2 font-medium">Código</th>
+                                  <th className="px-2.5 py-2 font-medium">Pasajero</th>
+                                  <th className="px-2.5 py-2 font-medium">Documento</th>
+                                  <th className="py-2 pl-2.5 text-right font-medium">
                                     Valor
                                   </th>
                                 </tr>
@@ -2030,10 +2036,10 @@ export function Panel() {
                                     key={`${p.numeroSilla}-${p.codigo}`}
                                     className="border-b border-border/40"
                                   >
-                                    <td className="tabular-nums py-2.5 pr-3 font-semibold">
-                                      {String(p.numeroSilla).padStart(2, '0')}
+                                    <td className="tabular-nums py-2.5 pr-3 font-medium">
+                                      {p.numeroSilla}
                                     </td>
-                                    <td className="tabular-nums px-2.5 py-2.5 font-mono text-[11px] text-muted-foreground">
+                                    <td className="tabular-nums px-2.5 py-2.5 font-mono text-xs text-muted-foreground">
                                       {p.codigo}
                                     </td>
                                     <td className="px-2.5 py-2.5 font-medium text-foreground">

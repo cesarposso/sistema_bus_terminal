@@ -34,6 +34,17 @@ const ROUTE_LABELS: Record<string, string> = {
   '/panel': 'Panel operativo',
 };
 
+const BACKDROP_ACCENT_BY_PATH: Record<string, BackdropAccent> = {
+  '/buscar': 'buscar',
+  '/asientos': 'asientos',
+  '/compra': 'compra',
+  '/pago': 'pago',
+  '/confirmacion': 'tickets',
+  '/login': 'login',
+  '/restablecer': 'restablecer',
+  '/panel': 'panel',
+};
+
 function RouteFallback() {
   return (
     <div
@@ -93,22 +104,15 @@ export function Layout() {
     return () => window.cancelAnimationFrame(raf);
   }, [location.pathname, location.hash, shouldReduceMotion]);
 
-  const isHome = location.pathname === '/';
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/';
+  const isHome = normalizedPath === '/';
   const skipRouteVeil =
-    location.pathname === '/buscar' || location.hash === '#servicios';
+    normalizedPath === '/buscar' || location.hash === '#servicios';
   const showIslands =
     preloaderDone && (!isHome || introComplete || Boolean(shouldReduceMotion));
-  const routeLabel = ROUTE_LABELS[location.pathname] ?? 'Viajando ya';
+  const routeLabel = ROUTE_LABELS[normalizedPath] ?? 'Viajando ya';
   const backdropAccent: BackdropAccent =
-    location.pathname === '/pago'
-      ? 'pago'
-      : location.pathname === '/confirmacion'
-        ? 'tickets'
-        : location.pathname === '/asientos'
-          ? 'asientos'
-          : location.pathname === '/panel'
-            ? 'panel'
-            : 'default';
+    BACKDROP_ACCENT_BY_PATH[normalizedPath] ?? 'default';
 
   return (
     <LayoutGroup id="brand-intro">
@@ -128,21 +132,21 @@ export function Layout() {
             initial={{ y: '100%' }}
             animate={{ y: ['100%', '0%', '0%', '-100%'] }}
             transition={{
-              duration: 0.54,
+              duration: 0.38,
               times: [0, 0.42, 0.56, 1],
               ease: EASE_IN_OUT,
             }}
-            className="pointer-events-none fixed inset-0 z-[55] flex items-center justify-center bg-[#2F3E46]/92 backdrop-blur-md will-change-transform dark:bg-[#1E2A30]/95"
+            className="pointer-events-none fixed inset-0 z-[55] flex items-center justify-center bg-[#2F3E46]/92 backdrop-blur-md will-change-transform dark:bg-[#1B2428]/95"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: [0, 1, 1, 0], scale: [0.95, 1, 1, 0.96] }}
               transition={{
-                duration: 0.54,
+                duration: 0.38,
                 times: [0, 0.36, 0.62, 1],
                 ease: EASE_OUT,
               }}
-              className="flex items-center gap-2.5 rounded-full border border-[#CAD2C5]/25 bg-[#354F52]/85 px-5 py-2.5 text-xs font-medium tracking-[0.12em] text-[#CAD2C5] uppercase shadow-xl"
+              className="flex items-center gap-2.5 rounded-sm border border-[#CAD2C5]/25 bg-[#354F52]/85 px-4 py-2 text-xs font-medium text-[#CAD2C5] shadow-xl"
             >
               <img
                 src="/logo-viajando-ya.png"

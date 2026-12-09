@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Gauge,
   Home,
@@ -17,7 +25,7 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { matchPath, NavLink, useLocation } from 'react-router-dom';
+import { matchPath, NavLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { useThemeTransition } from '@/hooks/useThemeTransition';
 import { refract, type RefractHandle } from '@/lib/liquidGlass';
@@ -143,6 +151,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const { theme, toggleWithRadialTransition } = useThemeTransition();
   const location = useLocation();
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
 
   const visibleDockLinks = useMemo(
@@ -179,6 +188,15 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
 
   const orbPos = useTransform(springCenter, (c) => c - ORB_SIZE / 2);
   const orbScale = useTransform(springDepth, [0, 1], [0.72, 1]);
+
+  const [dragPreviewIndex, setDragPreviewIndex] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    axis: 'y' | 'x';
+    startClient: number;
+    startCenter: number;
+  } | null>(null);
 
   const desktopClipRef = useRef<SVGPathElement | null>(null);
   const desktopRimRef = useRef<SVGPathElement | null>(null);
@@ -232,6 +250,7 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
   }, [visible]);
 
   useEffect(() => {
+    if (dragRef.current) return;
     const targetDepth = activeIndex >= 0 ? 1 : 0;
     const targetCenter =
       activeIndex >= 0
@@ -270,6 +289,94 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
     syncNotchPaths(springCenter.get(), latest);
   });
 
+  const startOrbDrag = (
+    event: PointerEvent<HTMLDivElement>,
+    axis: 'y' | 'x',
+  ) => {
+    if (activeIndex < 0 || navItems.length <= 1) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      axis,
+      startClient: axis === 'y' ? event.clientY : event.clientX,
+      startCenter: springCenter.get(),
+    };
+    setIsDragging(true);
+    setDragPreviewIndex(activeIndex);
+  };
+
+  const handleOrbPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const currentClient = drag.axis === 'y' ? event.clientY : event.clientX;
+    const delta = currentClient - drag.startClient;
+    const clamped = Math.max(
+      FIRST_CENTER,
+      Math.min(lastNavCenter, drag.startCenter + delta),
+    );
+
+    rawCenter.jump(clamped);
+    springCenter.jump(clamped);
+    syncNotchPaths(clamped, 1);
+
+    const nearest = Math.max(
+      0,
+      Math.min(
+        navItems.length - 1,
+        Math.round((clamped - FIRST_CENTER) / SLOT_STEP),
+      ),
+    );
+    setDragPreviewIndex((prev) => (prev === nearest ? prev : nearest));
+  };
+
+  const finishOrbDrag = (
+    event: PointerEvent<HTMLDivElement>,
+    commit: boolean,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    const nearest = Math.max(
+      0,
+      Math.min(
+        navItems.length - 1,
+        Math.round((springCenter.get() - FIRST_CENTER) / SLOT_STEP),
+      ),
+    );
+    const targetIdx = commit ? nearest : activeIndex;
+
+    dragRef.current = null;
+    setIsDragging(false);
+    setDragPreviewIndex(null);
+
+    const fallbackIdx = targetIdx >= 0 ? targetIdx : 0;
+    const snapCenter = FIRST_CENTER + fallbackIdx * SLOT_STEP;
+
+    if (shouldReduceMotion) {
+      rawCenter.jump(snapCenter);
+      springCenter.jump(snapCenter);
+      syncNotchPaths(snapCenter, activeIndex >= 0 ? 1 : 0);
+    } else {
+      rawCenter.set(snapCenter);
+    }
+
+    if (commit && targetIdx >= 0 && targetIdx !== activeIndex && navItems[targetIdx]) {
+      navigate(navItems[targetIdx].to);
+    }
+  };
+
+  const displayIndex = dragPreviewIndex ?? activeIndex;
+  const ActiveOrbIcon =
+    displayIndex >= 0 ? (navItems[displayIndex]?.icon ?? null) : null;
+
   const themeLabel =
     theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
   const ThemeIcon = theme === 'dark' ? Sun : Moon;
@@ -290,8 +397,12 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
             transition={{ duration: shouldReduceMotion ? 0.12 : 0.24, ease: EASE_OUT }}
-            style={{ width: PILL_THICKNESS, height: totalLength }}
-            className="fixed top-24 left-6 z-40 hidden select-none md:block"
+            style={{
+              width: PILL_THICKNESS,
+              height: totalLength,
+              marginTop: -totalLength / 2,
+            }}
+            className="fixed top-1/2 left-6 z-40 hidden select-none md:block"
           >
             {/* Definición de recorte dinámico para el vidrio esmerilado */}
             <svg
@@ -367,9 +478,23 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
               />
             </svg>
 
-            {/* Orbe flotante esmeralda de cristal líquido */}
+            {/* Orbe flotante esmeralda de cristal líquido arrastrable */}
             <motion.div
-              aria-hidden="true"
+              role="slider"
+              aria-label="Selector arrastrable de sección"
+              aria-orientation="vertical"
+              aria-valuemin={1}
+              aria-valuemax={navItems.length}
+              aria-valuenow={displayIndex >= 0 ? displayIndex + 1 : undefined}
+              title={
+                activeIndex >= 0
+                  ? 'Arrastra para cambiar de sección'
+                  : undefined
+              }
+              onPointerDown={(e) => startOrbDrag(e, 'y')}
+              onPointerMove={handleOrbPointerMove}
+              onPointerUp={(e) => finishOrbDrag(e, true)}
+              onPointerCancel={(e) => finishOrbDrag(e, false)}
               style={{
                 width: ORB_SIZE,
                 height: ORB_SIZE,
@@ -378,13 +503,27 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 opacity: springDepth,
                 scale: orbScale,
               }}
-              className="pointer-events-none absolute top-0 z-10 rounded-full border border-[#B7D8C9]/50 bg-[radial-gradient(circle_at_30%_26%,rgba(148,188,160,0.52),rgba(55,89,83,0.64)_60%,rgba(24,42,44,0.74))] shadow-[0_10px_24px_-4px_rgba(12,30,28,0.45),inset_0_1px_1.5px_rgba(255,255,255,0.52)] backdrop-blur-md"
-            />
+              className={cn(
+                'absolute top-0 z-30 flex touch-none items-center justify-center rounded-full border border-[#B7D8C9]/50 bg-[radial-gradient(circle_at_30%_26%,rgba(148,188,160,0.52),rgba(55,89,83,0.64)_60%,rgba(24,42,44,0.74))] shadow-[0_10px_24px_-4px_rgba(12,30,28,0.45),inset_0_1px_1.5px_rgba(255,255,255,0.52)] backdrop-blur-md',
+                activeIndex >= 0
+                  ? isDragging
+                    ? 'pointer-events-auto cursor-grabbing'
+                    : 'pointer-events-auto cursor-grab'
+                  : 'pointer-events-none',
+              )}
+            >
+              {ActiveOrbIcon && (
+                <ActiveOrbIcon
+                  className="pointer-events-none h-[18px] w-[18px] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                />
+              )}
+            </motion.div>
 
             {/* Enlaces de navegación */}
             {navItems.map((item, idx) => {
               const Icon = item.icon;
-              const isActive = idx === activeIndex;
+              const isHiddenInOrb = idx === displayIndex;
               const top = FIRST_CENTER + idx * SLOT_STEP - ITEM_HIT_SIZE / 2;
 
               return (
@@ -403,16 +542,11 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                   className="absolute z-20 flex touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
-                    style={
-                      isActive && !shouldReduceMotion
-                        ? { transform: `translateX(${ACTIVE_ICON_SHIFT}px)` }
-                        : undefined
-                    }
                     className={cn(
-                      'pointer-events-none flex items-center justify-center transition-[transform,color] duration-200 ease-[var(--ease-out)]',
-                      isActive
-                        ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
-                        : 'text-foreground/85 hover:text-foreground',
+                      'pointer-events-none flex items-center justify-center transition-opacity duration-150 ease-[var(--ease-out)]',
+                      isHiddenInOrb
+                        ? 'opacity-0'
+                        : 'text-foreground/85 opacity-100 hover:text-foreground',
                     )}
                   >
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -538,7 +672,16 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
             </svg>
 
             <motion.div
-              aria-hidden="true"
+              role="slider"
+              aria-label="Selector arrastrable de sección"
+              aria-orientation="horizontal"
+              aria-valuemin={1}
+              aria-valuemax={navItems.length}
+              aria-valuenow={displayIndex >= 0 ? displayIndex + 1 : undefined}
+              onPointerDown={(e) => startOrbDrag(e, 'x')}
+              onPointerMove={handleOrbPointerMove}
+              onPointerUp={(e) => finishOrbDrag(e, true)}
+              onPointerCancel={(e) => finishOrbDrag(e, false)}
               style={{
                 width: ORB_SIZE,
                 height: ORB_SIZE,
@@ -547,12 +690,26 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                 opacity: springDepth,
                 scale: orbScale,
               }}
-              className="pointer-events-none absolute left-0 z-10 rounded-full border border-[#B7D8C9]/50 bg-[radial-gradient(circle_at_30%_26%,rgba(148,188,160,0.52),rgba(55,89,83,0.64)_60%,rgba(24,42,44,0.74))] shadow-[0_10px_24px_-4px_rgba(12,30,28,0.45),inset_0_1px_1.5px_rgba(255,255,255,0.52)] backdrop-blur-md"
-            />
+              className={cn(
+                'absolute left-0 z-30 flex touch-none items-center justify-center rounded-full border border-[#B7D8C9]/50 bg-[radial-gradient(circle_at_30%_26%,rgba(148,188,160,0.52),rgba(55,89,83,0.64)_60%,rgba(24,42,44,0.74))] shadow-[0_10px_24px_-4px_rgba(12,30,28,0.45),inset_0_1px_1.5px_rgba(255,255,255,0.52)] backdrop-blur-md',
+                activeIndex >= 0
+                  ? isDragging
+                    ? 'pointer-events-auto cursor-grabbing'
+                    : 'pointer-events-auto cursor-grab'
+                  : 'pointer-events-none',
+              )}
+            >
+              {ActiveOrbIcon && (
+                <ActiveOrbIcon
+                  className="pointer-events-none h-[18px] w-[18px] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                />
+              )}
+            </motion.div>
 
             {navItems.map((item, idx) => {
               const Icon = item.icon;
-              const isActive = idx === activeIndex;
+              const isHiddenInOrb = idx === displayIndex;
               const left = FIRST_CENTER + idx * SLOT_STEP - ITEM_HIT_SIZE / 2;
 
               return (
@@ -570,16 +727,11 @@ export function LeftDock({ visible, items, extraItems }: LeftDockProps) {
                   className="absolute z-20 flex touch-manipulation items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span
-                    style={
-                      isActive && !shouldReduceMotion
-                        ? { transform: `translateY(-${ACTIVE_ICON_SHIFT}px)` }
-                        : undefined
-                    }
                     className={cn(
-                      'pointer-events-none flex items-center justify-center transition-[transform,color] duration-200 ease-[var(--ease-out)]',
-                      isActive
-                        ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
-                        : 'text-foreground/85 hover:text-foreground',
+                      'pointer-events-none flex items-center justify-center transition-opacity duration-150 ease-[var(--ease-out)]',
+                      isHiddenInOrb
+                        ? 'opacity-0'
+                        : 'text-foreground/85 opacity-100 hover:text-foreground',
                     )}
                   >
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />

@@ -119,17 +119,17 @@ export function PreloaderIntro() {
           role="status"
           aria-live="polite"
           aria-label="Cargando experiencia Viajando ya"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] px-6 text-[#CAD2C5]"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] px-6 text-[#E4EAE5]"
         >
           {phase === 'loading' ? (
             <div className="flex w-full max-w-xs flex-col items-center gap-4">
-              <div className="flex w-full items-center justify-between text-xs tracking-wider text-[#84A98C] uppercase">
+              <div className="flex w-full items-center justify-between text-xs text-[#9EB0A6]">
                 <span>Viajando ya</span>
                 <span ref={percentRef} className="tabular-nums font-medium">
                   0%
                 </span>
               </div>
-              <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#2F3E46]">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[#263338]">
                 <div
                   ref={barRef}
                   style={{ transform: 'scaleX(0.04)' }}
@@ -140,22 +140,22 @@ export function PreloaderIntro() {
           ) : (
             <motion.div
               layoutId="brand-logo"
-              transition={{ type: 'spring', stiffness: 260, damping: 28, mass: 0.9 }}
+              transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
               className="flex items-center gap-3 text-white"
             >
               <img
                 src="/logo-viajando-ya.png"
                 alt=""
                 aria-hidden="true"
-                className="h-10 w-10 object-contain brightness-0 invert"
+                className="h-9 w-9 object-contain brightness-0 invert"
               />
               <motion.span
                 initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
                 animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
-                transition={{ duration: 0.36, ease: EASE_OUT }}
-                className="font-display text-xl leading-none font-bold tracking-tight uppercase"
+                transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                className="font-display text-lg leading-none font-semibold"
               >
-                VIAJANDO YA
+                Viajando ya
               </motion.span>
             </motion.div>
           )}

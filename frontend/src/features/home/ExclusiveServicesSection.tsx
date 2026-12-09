@@ -18,7 +18,7 @@ import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 interface ServicioPilar {
   id: string;
@@ -62,7 +62,7 @@ const PILARES_SERVICIO: readonly ServicioPilar[] = [
       'Desde tu cuenta registrada puedes cancelar tiquetes comprados en cualquier momento antes de la salida: más de 24 horas antes devuelve el 90 %, entre 24 y 2 horas el 50 %, y con menos de 2 horas no tiene reembolso.',
     specs: ['> 24 h: 90 %', '24 a 2 h: 50 %', '< 2 h: sin reembolso'],
     href: '/confirmacion',
-    cta: 'Ir a Mis Tiquetes',
+    cta: 'Ir a Mis tiquetes',
     icon: RotateCcw,
   },
 ] as const;
@@ -98,7 +98,7 @@ export function ExclusiveServicesSection() {
         <div
           role="tablist"
           aria-label="Servicios de reserva"
-          className="grid grid-cols-1 gap-1.5 rounded-[24px] border border-border bg-card/70 p-1.5 sm:grid-cols-3"
+          className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-card p-1.5 sm:grid-cols-3"
         >
           {PILARES_SERVICIO.map((servicio) => {
             const Icon = servicio.icon;
@@ -113,13 +113,8 @@ export function ExclusiveServicesSection() {
                 aria-selected={isActive}
                 aria-controls="service-detail-panel"
                 onClick={() => setActiveId(servicio.id)}
-                onPointerEnter={(event) => {
-                  if (event.pointerType === 'mouse') {
-                    setActiveId(servicio.id);
-                  }
-                }}
                 className={cn(
-                  'relative flex cursor-pointer items-center gap-3 rounded-[18px] px-4 py-3 text-left transition-[color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'relative flex cursor-pointer items-center gap-3 rounded-[10px] px-4 py-3 text-left transition-[color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isActive
                     ? 'text-primary-foreground'
                     : 'text-foreground/80 hover:text-foreground',
@@ -132,24 +127,24 @@ export function ExclusiveServicesSection() {
                     transition={
                       shouldReduceMotion
                         ? { duration: 0.01 }
-                        : { type: 'spring', duration: 0.28, bounce: 0.1 }
+                        : { duration: 0.22, ease: EASE_OUT }
                     }
-                    className="absolute inset-0 rounded-[18px] bg-primary shadow-sm"
+                    className="absolute inset-0 rounded-[10px] bg-primary"
                   />
                 )}
 
                 <span
                   className={cn(
-                    'relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-[background-color,color] duration-150 ease-[var(--ease-out)]',
+                    'relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm transition-[background-color,color] duration-150 ease-[var(--ease-out)]',
                     isActive
                       ? 'bg-primary-foreground/15 text-primary-foreground'
-                      : 'bg-muted text-primary dark:text-secondary',
+                      : 'bg-muted text-muted-foreground',
                   )}
                 >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </span>
 
-                <span className="relative z-10 font-display text-sm font-semibold">
+                <span className="relative z-10 font-display text-sm font-medium">
                   {servicio.title}
                 </span>
               </button>
@@ -162,7 +157,7 @@ export function ExclusiveServicesSection() {
         id="service-detail-panel"
         role="tabpanel"
         aria-labelledby={`tab-${activeService.id}`}
-        className="min-h-[224px] p-6 sm:min-h-[176px] sm:p-8"
+        className="min-h-[200px] p-6 sm:min-h-[168px]"
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -182,14 +177,14 @@ export function ExclusiveServicesSection() {
           >
             <div className="space-y-3">
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary dark:text-secondary">
-                  <ActiveIcon className="h-5 w-5" aria-hidden="true" />
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
+                  <ActiveIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 className="font-display text-xl font-semibold">
+                  <h3 className="font-display text-lg font-semibold">
                     {activeService.title}
                   </h3>
-                  <p className="text-xs font-medium text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {activeService.subtitle}
                   </p>
                 </div>
@@ -203,7 +198,7 @@ export function ExclusiveServicesSection() {
                 {activeService.specs.map((spec) => (
                   <li
                     key={spec}
-                    className="tabular-nums rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-foreground"
+                    className="tabular-nums rounded-sm border border-border bg-muted/60 px-2.5 py-1 text-xs text-muted-foreground"
                   >
                     {spec}
                   </li>
@@ -212,9 +207,9 @@ export function ExclusiveServicesSection() {
             </div>
 
             <Link to={activeService.href} className="justify-self-start lg:justify-self-end">
-              <Button variant="outline" className="rounded-full px-5">
+              <Button variant="outline">
                 <span>{activeService.cta}</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </Link>
           </motion.div>

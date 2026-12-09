@@ -2,7 +2,6 @@ import {
   type FormEvent,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -11,13 +10,14 @@ import {
   ArrowRight,
   Bus,
   CalendarX2,
+  ChevronRight,
   Clock,
   Filter,
   MapPin,
   Search,
   Users,
 } from 'lucide-react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -38,14 +38,12 @@ import {
   getLocalDateIso,
 } from '@/lib/date';
 import { getDestinationMedia } from '@/lib/destinationImages';
-import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import { sanitizeLetters } from '@/lib/inputValidation';
 import { cn } from '@/lib/utils';
 import type { Viaje } from '@/types';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 const MAX_PASAJEROS = 5;
-const CARD_OFFSET_PX = 20;
 
 type FranjaHoraria = 'todos' | 'manana' | 'tarde' | 'noche';
 type OrdenViaje = 'precio-asc' | 'precio-desc' | 'salida-asc';
@@ -105,14 +103,6 @@ function ViajeCard({
   pasajeros,
   reduceMotion,
 }: ViajeCardProps) {
-  const itemRef = useRef<HTMLLIElement | null>(null);
-  // Se observa el <li> sin transform para evitar disparos dobles en el borde del viewport.
-  const isInView = useInView(itemRef, {
-    once: false,
-    amount: 0.2,
-    margin: '30px 0px 30px 0px',
-  });
-
   const tieneCupos = viaje.cuposDisponibles != null;
   const cupos = viaje.cuposDisponibles ?? 0;
   const agotado = tieneCupos && cupos === 0;
@@ -127,47 +117,34 @@ function ViajeCard({
   const totalEstimado = viaje.precio * pasajeros;
   const seatsUrl = `/asientos?viaje=${viaje.idViaje}&pasajeros=${pasajeros}`;
   const destinationMedia = getDestinationMedia(viaje.destino);
-  const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
-  const visible = reduceMotion || isInView;
 
   return (
-    <li ref={itemRef}>
+    <li>
       <motion.div
-        initial={
-          reduceMotion ? false : { opacity: 0, x: offsetX, scale: 0.97 }
-        }
-        animate={
-          visible
-            ? { opacity: 1, x: 0, scale: 1 }
-            : { opacity: 0, x: offsetX, scale: 0.97 }
-        }
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
         transition={
           reduceMotion
             ? { duration: 0 }
             : {
-              duration: visible ? 0.32 : 0.15,
-              ease: EASE_OUT,
-            }
+                duration: 0.28,
+                delay: Math.min(index, 5) * 0.04,
+                ease: EASE_OUT,
+              }
         }
       >
-        <BentoCard className="interactive-hover grid items-center gap-4 p-4 sm:gap-5 sm:p-5 md:grid-cols-[148px_1.05fr_1fr_auto] lg:grid-cols-[172px_1.1fr_1fr_auto]">
-          <div className="relative h-36 w-full overflow-hidden rounded-[18px] border border-border/70 bg-muted md:h-28">
+        <BentoCard className="interactive-hover group grid items-center gap-4 p-4 sm:gap-5 sm:p-5 md:grid-cols-[148px_1.05fr_1fr_auto] lg:grid-cols-[172px_1.1fr_1fr_auto]">
+          <div className="relative h-36 w-full overflow-hidden rounded-md border border-border/70 bg-muted md:h-28">
             <img
               src={destinationMedia.src}
               alt={destinationMedia.alt}
               loading="lazy"
               className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-out)] group-hover:scale-[1.03]"
             />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2F3E46]/70 via-transparent to-transparent"
-            />
-            <span className="absolute bottom-2 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-              {viaje.destino}
-            </span>
           </div>
 
-          <div className="min-w-0 space-y-2.5">
+          <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               {viaje.placaBus && (
                 <span className="tabular-nums text-xs text-muted-foreground">
@@ -176,12 +153,12 @@ function ViajeCard({
               )}
               <span
                 className={cn(
-                  'tabular-nums rounded-full px-2.5 py-0.5 text-xs font-medium',
+                  'tabular-nums rounded-sm px-2 py-0.5 text-xs font-medium',
                   agotado || cupoCritico
-                    ? 'bg-destructive/15 text-destructive'
+                    ? 'bg-destructive/12 text-destructive'
                     : tieneCupos
                       ? 'bg-muted text-foreground/85'
-                      : 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
+                      : 'bg-primary/10 text-primary dark:text-secondary',
                 )}
               >
                 {agotado
@@ -192,14 +169,14 @@ function ViajeCard({
               </span>
             </div>
 
-            <h2 className="font-display text-lg font-semibold sm:text-xl">
+            <h2 className="font-display text-lg font-medium sm:text-xl">
               {viaje.origen} → {viaje.destino}
             </h2>
           </div>
 
           <div className="flex min-w-0 items-center gap-2.5 border-y border-border py-3 sm:gap-4 md:border-y-0 md:border-x md:px-6 md:py-0">
             <div className="min-w-0 shrink-0">
-              <p className="tabular-nums text-lg font-semibold sm:text-xl">
+              <p className="tabular-nums text-lg font-medium sm:text-xl">
                 {formatTimeShort(viaje.fechaHoraSalida)}
               </p>
               <p className="max-w-[92px] truncate text-xs text-muted-foreground sm:max-w-[120px]">
@@ -209,7 +186,11 @@ function ViajeCard({
 
             <div className="flex min-w-[56px] flex-1 flex-col items-center gap-1.5 text-xs text-muted-foreground">
               <span className="tabular-nums inline-flex items-center gap-1 whitespace-nowrap">
-                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <Clock
+                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
                 {formatDuration(duracionMin)}
               </span>
               <span
@@ -218,31 +199,22 @@ function ViajeCard({
               >
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full border-[1.5px] border-primary bg-background dark:border-secondary"
+                  className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/60 bg-background"
                 />
                 <span
                   aria-hidden="true"
-                  className="h-[1.5px] flex-1 bg-gradient-to-r from-primary/55 via-primary/85 to-primary dark:from-secondary/55 dark:via-secondary/85 dark:to-secondary"
+                  className="h-px flex-1 bg-border"
                 />
-                <svg
-                  viewBox="0 0 10 10"
+                <ChevronRight
+                  className="-ml-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  strokeWidth={1.5}
                   aria-hidden="true"
-                  className="-ml-1 h-2.5 w-2.5 shrink-0 text-primary dark:text-secondary"
-                >
-                  <path
-                    d="M2 1.5L7.5 5L2 8.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                />
               </span>
             </div>
 
             <div className="min-w-0 shrink-0 text-right">
-              <p className="tabular-nums text-lg font-semibold sm:text-xl">
+              <p className="tabular-nums text-lg font-medium sm:text-xl">
                 {viaje.fechaHoraLlegadaEstimada
                   ? formatTimeShort(viaje.fechaHoraLlegadaEstimada)
                   : getArrivalTimeShort(viaje.fechaHoraSalida, duracionMin)}
@@ -255,7 +227,7 @@ function ViajeCard({
 
           <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 md:flex-col md:items-end">
             <div className="md:text-right">
-              <p className="tabular-nums text-xl font-bold sm:text-2xl">
+              <p className="tabular-nums text-xl font-medium sm:text-2xl">
                 ${viaje.precio.toLocaleString('es-CO')}
               </p>
               <p className="tabular-nums text-xs text-muted-foreground">
@@ -282,7 +254,7 @@ function ViajeCard({
               <Link to={seatsUrl}>
                 <Button className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
                   <span>Seleccionar silla</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 </Button>
               </Link>
             )}
@@ -422,16 +394,8 @@ export function Buscar() {
 
   return (
     <div className="isolate space-y-6">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
-        <img
-          src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
-          alt=""
-          className="h-full w-full object-cover opacity-10"
-        />
-      </div>
-
       <div className="space-y-1">
-        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
           Horarios y rutas disponibles
         </h1>
 
@@ -477,9 +441,9 @@ export function Buscar() {
               type="button"
               onClick={handleSwap}
               aria-label="Intercambiar origen y destino"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-background/60 text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97]"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm border border-border bg-background/60 text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97]"
             >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeftRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
 
             <div className="space-y-1">
@@ -519,10 +483,10 @@ export function Buscar() {
                       syncQuery({ fecha: hoyIso });
                     }}
                     className={cn(
-                      'cursor-pointer rounded-full px-2 py-0.5 text-[11px]',
+                      'cursor-pointer rounded-sm px-2 py-0.5 text-xs transition-colors',
                       fecha === hoyIso
                         ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-foreground/80',
+                        : 'bg-muted text-foreground/80 hover:text-foreground',
                     )}
                   >
                     Hoy
@@ -534,10 +498,10 @@ export function Buscar() {
                       syncQuery({ fecha: mananaIso });
                     }}
                     className={cn(
-                      'cursor-pointer rounded-full px-2 py-0.5 text-[11px]',
+                      'cursor-pointer rounded-sm px-2 py-0.5 text-xs transition-colors',
                       fecha === mananaIso
                         ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-foreground/80',
+                        : 'bg-muted text-foreground/80 hover:text-foreground',
                     )}
                   >
                     Mañana
@@ -572,11 +536,11 @@ export function Buscar() {
                     setPasajeros(next);
                     syncQuery({ pasajeros: next });
                   }}
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm font-semibold hover:bg-muted active:scale-[0.97]"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-sm font-medium hover:bg-muted active:scale-[0.97]"
                 >
                   −
                 </button>
-                <span className="tabular-nums min-w-[2ch] text-center text-sm font-semibold">
+                <span className="tabular-nums min-w-[2ch] text-center text-sm font-medium">
                   {pasajeros}
                 </span>
                 <button
@@ -587,7 +551,7 @@ export function Buscar() {
                     setPasajeros(next);
                     syncQuery({ pasajeros: next });
                   }}
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm font-semibold hover:bg-muted active:scale-[0.97]"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-sm font-medium hover:bg-muted active:scale-[0.97]"
                 >
                   +
                 </button>
@@ -595,14 +559,14 @@ export function Buscar() {
             </div>
 
             <Button type="submit" className="h-10 px-5">
-              <Search className="h-4 w-4" aria-hidden="true" />
+              <Search className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Filtrar</span>
             </Button>
           </form>
           {cityWarning && (
             <p
               role="alert"
-              className="mt-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+              className="mt-2 text-xs font-medium text-destructive"
             >
               {cityWarning}
             </p>
@@ -627,7 +591,7 @@ export function Buscar() {
                 type="button"
                 onClick={() => setFranja(item.id)}
                 className={cn(
-                  'cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors duration-150',
+                  'cursor-pointer rounded-sm px-3 py-1 text-xs font-medium transition-colors duration-150',
                   franja === item.id
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted/70 text-foreground/85 hover:bg-muted',
@@ -648,7 +612,7 @@ export function Buscar() {
                   value={orden}
                   options={ORDEN_OPTIONS}
                   onChange={setOrden}
-                  triggerClassName="h-8 rounded-full bg-background/70 px-3 text-xs font-medium"
+                  triggerClassName="h-8 rounded-sm bg-background/70 px-3 text-xs font-medium"
                 />
               </div>
             </div>
@@ -692,7 +656,7 @@ export function Buscar() {
             tone="danger"
             eyebrow="Error de consulta"
             title="No pudimos consultar los viajes"
-            description="Ocurrio un problema al conectar con el servidor de rutas. Intenta nuevamente."
+            description="Ocurrió un problema al conectar con el servidor de rutas. Intenta nuevamente."
             action={{ label: 'Reintentar', onClick: () => void refetch() }}
           />
         )}
@@ -711,13 +675,13 @@ export function Buscar() {
             }
             description={
               origen || destino || fecha || franja !== 'todos'
-                ? 'Prueba otra fecha, cambia la franja horaria o limpia los filtros para ver todo el catalogo.'
+                ? 'Prueba otra fecha, cambia la franja horaria o limpia los filtros para ver todo el catálogo.'
                 : 'No encontramos viajes activos disponibles en este momento. Vuelve a intentarlo en unos segundos.'
             }
             action={
               origen || destino || fecha || franja !== 'todos'
                 ? { label: 'Mostrar todas las salidas', onClick: handleClearFilters }
-                : { label: 'Actualizar catalogo', onClick: () => void refetch() }
+                : { label: 'Actualizar catálogo', onClick: () => void refetch() }
             }
           />
         )}

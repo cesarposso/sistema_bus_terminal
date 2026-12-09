@@ -11,7 +11,7 @@ interface ErrorViewProps {
 
 function ErrorFallbackView({
   eyebrow = 'Error inesperado',
-  description = 'No pudimos completar esta vista. Recarga la pagina o vuelve al inicio para continuar.',
+  description = 'No pudimos completar esta vista. Recarga la página o vuelve al inicio para continuar.',
 }: ErrorViewProps) {
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
@@ -19,10 +19,10 @@ function ErrorFallbackView({
         icon={AlertTriangle}
         tone="danger"
         eyebrow={eyebrow}
-        title="Ocurrio un error inesperado"
+        title="Ocurrió un error inesperado"
         description={description}
         action={{
-          label: 'Recargar pagina',
+          label: 'Recargar página',
           onClick: () => window.location.reload(),
         }}
         secondaryAction={{

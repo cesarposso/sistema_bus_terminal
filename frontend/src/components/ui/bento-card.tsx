@@ -8,7 +8,7 @@ export function BentoCard({ className, ...props }: BentoCardProps) {
   return (
     <div
       className={cn(
-        'rounded-[28px] border border-border bg-card text-card-foreground shadow-[var(--shadow-bento)]',
+        'rounded-[var(--radius-bento)] border border-border bg-card text-card-foreground shadow-[var(--shadow-bento)]',
         className,
       )}
       {...props}

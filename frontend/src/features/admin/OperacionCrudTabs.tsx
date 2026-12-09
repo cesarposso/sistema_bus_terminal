@@ -76,6 +76,25 @@ function formatDateShortBogota(iso: string): string {
   }).format(date);
 }
 
+function formatDateFullBogota(iso: string): string {
+  const ymd = iso.slice(0, 10);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(ymd)
+    ? new Date(`${ymd}T12:00:00Z`)
+    : new Date(iso);
+  if (Number.isNaN(date.getTime())) return ymd;
+  return new Intl.DateTimeFormat('es-CO', {
+    timeZone: 'America/Bogota',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+function formatEnumLabel(value: string): string {
+  const lower = value.replace(/_/g, ' ').toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
 function NoticeBanner({
   notice,
   action,
@@ -92,11 +111,11 @@ function NoticeBanner({
       className={cn(
         'flex flex-wrap items-center justify-between gap-3 rounded-sm border px-4 py-2.5 text-xs',
         notice.tone === 'success' &&
-          'border-[#84A98C]/40 bg-[#84A98C]/12 text-foreground',
+          'border-primary/25 bg-primary/8 text-foreground dark:border-secondary/30 dark:bg-secondary/10',
         notice.tone === 'warning' &&
-          'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]',
+          'border-warning/35 bg-warning/10 text-warning',
         notice.tone === 'danger' &&
-          'border-destructive/40 bg-destructive/10 text-destructive',
+          'border-destructive/35 bg-destructive/10 text-destructive',
       )}
     >
       <span className="flex-1">{notice.message}</span>
@@ -105,9 +124,9 @@ function NoticeBanner({
           <button
             type="button"
             onClick={action.onClick}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-current/35 bg-background/50 px-3 py-1 text-[11px] font-semibold transition-colors duration-150 hover:bg-background/80"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-current/30 bg-background/60 px-2.5 py-1 text-xs font-medium transition-colors duration-150 hover:bg-background"
           >
-            <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+            <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             <span>{action.label}</span>
           </button>
         )}
@@ -115,9 +134,9 @@ function NoticeBanner({
           type="button"
           aria-label="Cerrar aviso"
           onClick={onClose}
-          className="cursor-pointer rounded-full p-0.5 hover:bg-foreground/10"
+          className="cursor-pointer rounded-sm p-0.5 hover:bg-muted"
         >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <X className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -132,8 +151,8 @@ function FormErrorAlert({ error }: { error: FormFeedback | null }) {
       className={cn(
         'flex items-start gap-2 rounded-sm border px-3 py-2 text-xs',
         error.isConflict
-          ? 'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]'
-          : 'border-destructive/40 bg-destructive/10 text-destructive',
+          ? 'border-warning/35 bg-warning/10 text-warning'
+          : 'border-destructive/35 bg-destructive/10 text-destructive',
       )}
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -178,21 +197,21 @@ function SimpleModal({
     >
       <div
         className={cn(
-          'max-h-[90svh] w-full overflow-y-auto overscroll-contain rounded-[28px]',
+          'max-h-[90svh] w-full overflow-y-auto overscroll-contain rounded-lg',
           maxWidthClass,
         )}
       >
-        <BentoCard className="space-y-4 p-5 sm:p-6">
+        <BentoCard className="space-y-4 p-6">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-lg font-semibold">{title}</h3>
+            <h3 className="font-display text-lg font-medium">{title}</h3>
             <button
               type="button"
               aria-label="Cerrar modal"
               disabled={busy}
               onClick={onClose}
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
           {children}
@@ -259,9 +278,10 @@ function ReasignarViajesModal({
     >
       <div className="space-y-4">
         {targetStatus && (
-          <p className="rounded-sm border border-[#C5A880]/40 bg-[#C5A880]/12 px-3 py-2 text-xs text-foreground">
+          <p className="rounded-sm border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-foreground">
             Al reasignar todos los viajes pendientes, el estado se cambiará
-            automáticamente a <span className="font-semibold">{targetStatus}</span>.
+            automáticamente a{' '}
+            <span className="font-medium">{formatEnumLabel(targetStatus)}</span>.
           </p>
         )}
 
@@ -294,7 +314,7 @@ function ReasignarViajesModal({
                       options={replacementOptions}
                       onChange={setBulkTarget}
                       disabled={busy}
-                      triggerClassName="h-9 text-xs"
+                      triggerClassName="h-10 text-xs"
                     />
                   </div>
                   <Button
@@ -309,7 +329,7 @@ function ReasignarViajesModal({
                     {busy
                       ? 'Reasignando...'
                       : targetStatus && enCurso.length === 0
-                        ? `Reasignar todos y pasar a ${targetStatus}`
+                        ? `Reasignar todos y pasar a ${formatEnumLabel(targetStatus)}`
                         : 'Reasignar todos'}
                   </Button>
                 </div>
@@ -344,13 +364,13 @@ function ReasignarViajesModal({
                       </div>
                       <span
                         className={cn(
-                          'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                          'inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                           isEnCurso
-                            ? 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]'
-                            : 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
+                            ? 'bg-warning/12 text-warning'
+                            : 'bg-primary/10 text-primary dark:bg-secondary/12 dark:text-secondary',
                         )}
                       >
-                        {viaje.estado}
+                        {formatEnumLabel(viaje.estado)}
                       </span>
                     </div>
 
@@ -494,13 +514,13 @@ export function RutasAdminTab() {
       if (ruta.activa) {
         await desactivarRuta.mutateAsync(ruta.idRuta);
         setNotice({
-          message: `Ruta ${ruta.ciudadOrigen.nombre} -> ${ruta.ciudadDestino.nombre} desactivada.`,
+          message: `Ruta ${ruta.ciudadOrigen.nombre} → ${ruta.ciudadDestino.nombre} desactivada.`,
           tone: 'success',
         });
       } else {
         await activarRuta.mutateAsync(ruta.idRuta);
         setNotice({
-          message: `Ruta ${ruta.ciudadOrigen.nombre} -> ${ruta.ciudadDestino.nombre} activada.`,
+          message: `Ruta ${ruta.ciudadOrigen.nombre} → ${ruta.ciudadDestino.nombre} activada.`,
           tone: 'success',
         });
       }
@@ -547,7 +567,7 @@ export function RutasAdminTab() {
           },
         });
         setNotice({
-          message: `Ruta ${editingRuta.ciudadOrigen.nombre} -> ${editingRuta.ciudadDestino.nombre} actualizada.`,
+          message: `Ruta ${editingRuta.ciudadOrigen.nombre} → ${editingRuta.ciudadDestino.nombre} actualizada.`,
           tone: 'success',
         });
       }
@@ -588,9 +608,9 @@ export function RutasAdminTab() {
   return (
     <BentoCard className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+        <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
           <Route
-            className="h-4 w-4 text-primary dark:text-[#84A98C]"
+            className="h-4 w-4 text-muted-foreground" strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>Gestión de rutas</span>
@@ -603,7 +623,7 @@ export function RutasAdminTab() {
             onClick={openCreateCity}
           >
             <MapPin className="h-4 w-4" aria-hidden="true" />
-            <span>Nueva Ciudad</span>
+            <span>Nueva ciudad</span>
           </Button>
           <Button
             type="button"
@@ -611,8 +631,8 @@ export function RutasAdminTab() {
             onClick={openCreate}
             className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nueva Ruta</span>
+            <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <span>Nueva ruta</span>
           </Button>
         </div>
       </div>
@@ -635,14 +655,14 @@ export function RutasAdminTab() {
           icon={Route}
           title="No hay rutas registradas"
           description="Crea la primera ruta entre dos ciudades para programar viajes."
-          action={{ label: 'Nueva Ruta', onClick: openCreate }}
+          action={{ label: 'Nueva ruta', onClick: openCreate }}
           className="border-dashed shadow-none"
         />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border/50 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
                 <th className="py-2.5 pr-4">Trayecto</th>
                 <th className="px-3 py-2.5">Distancia</th>
                 <th className="px-3 py-2.5">Duración</th>
@@ -655,7 +675,7 @@ export function RutasAdminTab() {
               {rutas.map((ruta) => (
                 <tr
                   key={ruta.idRuta}
-                  className="border-b border-border/50 hover:bg-white/5"
+                  className="border-b border-border/50 transition-colors hover:bg-muted/60"
                 >
                   <td className="py-3 pr-4 font-display font-semibold">
                     {ruta.ciudadOrigen.nombre} → {ruta.ciudadDestino.nombre}
@@ -672,13 +692,13 @@ export function RutasAdminTab() {
                   <td className="px-3 py-3">
                     <span
                       className={cn(
-                        'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                        'inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                         ruta.activa
-                          ? 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]'
-                          : 'bg-destructive/15 text-destructive',
+                          ? 'bg-primary/10 text-primary dark:bg-secondary/12 dark:text-secondary'
+                          : 'bg-destructive/12 text-destructive',
                       )}
                     >
-                      {ruta.activa ? 'ACTIVA' : 'INACTIVA'}
+                      {ruta.activa ? 'Activa' : 'Inactiva'}
                     </span>
                   </td>
                   <td className="py-3 pl-3 text-right">
@@ -689,7 +709,7 @@ export function RutasAdminTab() {
                         title="Editar tarifa, distancia o duración"
                         disabled={busy}
                         onClick={() => openEdit(ruta)}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-white/10 hover:text-foreground disabled:opacity-50"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -715,7 +735,7 @@ export function RutasAdminTab() {
         open={modalOpen}
         title={
           editingRuta === null
-            ? 'Nueva Ruta'
+            ? 'Nueva ruta'
             : `Editar ${editingRuta.ciudadOrigen.nombre} → ${editingRuta.ciudadDestino.nombre}`
         }
         busy={crearRuta.isPending || modificarRuta.isPending}
@@ -738,7 +758,7 @@ export function RutasAdminTab() {
                   value={idOrigen}
                   options={ciudadOptions}
                   onChange={setIdOrigen}
-                  triggerClassName="h-9"
+                  triggerClassName="h-10"
                 />
               </div>
               <div className="space-y-1">
@@ -755,7 +775,7 @@ export function RutasAdminTab() {
                   value={idDestino}
                   options={ciudadOptions}
                   onChange={setIdDestino}
-                  triggerClassName="h-9"
+                  triggerClassName="h-10"
                 />
               </div>
             </div>
@@ -775,7 +795,7 @@ export function RutasAdminTab() {
                 step="0.01"
                 value={distanciaKm}
                 onChange={(e) => setDistanciaKm(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -787,7 +807,7 @@ export function RutasAdminTab() {
                 max={4320}
                 value={duracionMin}
                 onChange={(e) => setDuracionMin(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -799,7 +819,7 @@ export function RutasAdminTab() {
                 step="any"
                 value={precioBase}
                 onChange={(e) => setPrecioBase(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
           </div>
@@ -830,7 +850,7 @@ export function RutasAdminTab() {
 
       <SimpleModal
         open={cityModalOpen}
-        title="Nueva Ciudad"
+        title="Nueva ciudad"
         busy={crearCiudad.isPending}
         onClose={() => setCityModalOpen(false)}
       >
@@ -845,7 +865,7 @@ export function RutasAdminTab() {
               placeholder="Ej. Pereira"
               value={cityName}
               onChange={(e) => setCityName(e.target.value)}
-              className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+              className="h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
             />
           </label>
           <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -858,7 +878,7 @@ export function RutasAdminTab() {
               placeholder="Ej. Risaralda"
               value={cityDept}
               onChange={(e) => setCityDept(e.target.value)}
-              className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+              className="h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
             />
           </label>
           <FormErrorAlert error={cityError} />
@@ -888,9 +908,9 @@ export function RutasAdminTab() {
 /* ================================================================= BUSES */
 
 const ESTADOS_BUS_OPTIONS: readonly SelectOption<EstadoBus>[] = [
-  { value: 'ACTIVO', label: 'ACTIVO' },
-  { value: 'EN_MANTENIMIENTO', label: 'EN_MANTENIMIENTO' },
-  { value: 'INACTIVO', label: 'INACTIVO' },
+  { value: 'ACTIVO', label: 'Activo' },
+  { value: 'EN_MANTENIMIENTO', label: 'En mantenimiento' },
+  { value: 'INACTIVO', label: 'Inactivo' },
 ];
 
 export function BusesAdminTab() {
@@ -986,7 +1006,7 @@ export function BusesAdminTab() {
     try {
       await cambiarEstado.mutateAsync({ idBus: bus.idBus, estado });
       setNotice({
-        message: `Estado del bus ${bus.placa} actualizado a ${estado}.`,
+        message: `Estado del bus ${bus.placa} actualizado a ${formatEnumLabel(estado)}.`,
         tone: 'success',
       });
     } catch (error) {
@@ -1019,7 +1039,7 @@ export function BusesAdminTab() {
           estado: pendingBusStatus,
         });
         setNotice({
-          message: `Viajes reasignados y bus ${reassignBus.placa} actualizado a ${pendingBusStatus}.`,
+          message: `Viajes reasignados y bus ${reassignBus.placa} actualizado a ${formatEnumLabel(pendingBusStatus)}.`,
           tone: 'success',
         });
         setNoticeAction(null);
@@ -1058,7 +1078,7 @@ export function BusesAdminTab() {
           estado: pendingBusStatus,
         });
         setNotice({
-          message: `${programados.length} viajes reasignados y bus ${reassignBus.placa} actualizado a ${pendingBusStatus}.`,
+          message: `${programados.length} viajes reasignados y bus ${reassignBus.placa} actualizado a ${formatEnumLabel(pendingBusStatus)}.`,
           tone: 'success',
         });
         setNoticeAction(null);
@@ -1106,9 +1126,9 @@ export function BusesAdminTab() {
   return (
     <BentoCard className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+        <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
           <Bus
-            className="h-4 w-4 text-primary dark:text-[#84A98C]"
+            className="h-4 w-4 text-muted-foreground" strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>Gestión de flota</span>
@@ -1120,7 +1140,7 @@ export function BusesAdminTab() {
           className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Nuevo Bus</span>
+          <span>Nuevo bus</span>
         </Button>
       </div>
 
@@ -1149,14 +1169,14 @@ export function BusesAdminTab() {
           icon={Bus}
           title="No hay buses registrados"
           description="Registra el primer vehículo para asignarlo a los viajes."
-          action={{ label: 'Nuevo Bus', onClick: openCreate }}
+          action={{ label: 'Nuevo bus', onClick: openCreate }}
           className="border-dashed shadow-none"
         />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[660px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border/50 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
                 <th className="py-2.5 pr-4">Placa y número</th>
                 <th className="px-3 py-2.5">Marca / Modelo</th>
                 <th className="px-3 py-2.5">Capacidad</th>
@@ -1171,7 +1191,7 @@ export function BusesAdminTab() {
                 return (
                   <tr
                     key={bus.idBus}
-                    className="border-b border-border/50 hover:bg-white/5"
+                    className="border-b border-border/50 transition-colors hover:bg-muted/60"
                   >
                     <td className="py-3 pr-4">
                       <p className="tabular-nums font-display font-semibold">
@@ -1190,9 +1210,9 @@ export function BusesAdminTab() {
                     <td className="px-3 py-3">
                       <span
                         className={cn(
-                          'tabular-nums inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                          'tabular-nums inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                           pendingCount > 0
-                            ? 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]'
+                            ? 'bg-warning/12 text-warning'
                             : 'bg-muted text-muted-foreground',
                         )}
                       >
@@ -1242,7 +1262,7 @@ export function BusesAdminTab() {
 
       <SimpleModal
         open={modalOpen}
-        title="Nuevo Bus"
+        title="Nuevo bus"
         busy={crearBus.isPending}
         onClose={() => setModalOpen(false)}
       >
@@ -1258,7 +1278,7 @@ export function BusesAdminTab() {
                 value={placa}
                 onChange={(e) => setPlaca(e.target.value.toUpperCase())}
                 placeholder="SXT123"
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground uppercase"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1271,7 +1291,7 @@ export function BusesAdminTab() {
                 value={numeroInterno}
                 onChange={(e) => setNumeroInterno(e.target.value)}
                 placeholder="BUS-04"
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
           </div>
@@ -1286,7 +1306,7 @@ export function BusesAdminTab() {
                 value={marca}
                 onChange={(e) => setMarca(e.target.value)}
                 placeholder="Mercedes"
-                className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1298,7 +1318,7 @@ export function BusesAdminTab() {
                 max={2100}
                 value={modelo}
                 onChange={(e) => setModelo(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1310,7 +1330,7 @@ export function BusesAdminTab() {
                 max={60}
                 value={capacidad}
                 onChange={(e) => setCapacidad(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
           </div>
@@ -1362,14 +1382,14 @@ export function BusesAdminTab() {
 /* ============================================================ CONDUCTORES */
 
 const ESTADOS_CONDUCTOR_OPTIONS: readonly SelectOption<EstadoConductor>[] = [
-  { value: 'ACTIVO', label: 'ACTIVO' },
-  { value: 'SUSPENDIDO', label: 'SUSPENDIDO' },
-  { value: 'RETIRADO', label: 'RETIRADO' },
+  { value: 'ACTIVO', label: 'Activo' },
+  { value: 'SUSPENDIDO', label: 'Suspendido' },
+  { value: 'RETIRADO', label: 'Retirado' },
 ];
 const TIPOS_DOC_COND_OPTIONS: readonly SelectOption<TipoDocumento>[] = [
   { value: 'CC', label: 'CC' },
   { value: 'CE', label: 'CE' },
-  { value: 'PASAPORTE', label: 'PASAPORTE' },
+  { value: 'PASAPORTE', label: 'Pasaporte' },
   { value: 'PPT', label: 'PPT' },
 ];
 const CATEGORIAS_LIC_OPTIONS: readonly SelectOption<CategoriaLicencia>[] = [
@@ -1519,7 +1539,7 @@ export function ConductoresAdminTab() {
         estado,
       });
       setNotice({
-        message: `Estado de ${c.nombres} ${c.apellidos} actualizado a ${estado}.`,
+        message: `Estado de ${c.nombres} ${c.apellidos} actualizado a ${formatEnumLabel(estado)}.`,
         tone: 'success',
       });
     } catch (error) {
@@ -1561,7 +1581,7 @@ export function ConductoresAdminTab() {
           estado: pendingCondStatus,
         });
         setNotice({
-          message: `Viajes reasignados y estado de ${reassignConductor.nombres} ${reassignConductor.apellidos} actualizado a ${pendingCondStatus}.`,
+          message: `Viajes reasignados y estado de ${reassignConductor.nombres} ${reassignConductor.apellidos} actualizado a ${formatEnumLabel(pendingCondStatus)}.`,
           tone: 'success',
         });
         setNoticeAction(null);
@@ -1600,7 +1620,7 @@ export function ConductoresAdminTab() {
           estado: pendingCondStatus,
         });
         setNotice({
-          message: `${programados.length} viajes reasignados y estado de ${reassignConductor.nombres} ${reassignConductor.apellidos} actualizado a ${pendingCondStatus}.`,
+          message: `${programados.length} viajes reasignados y estado de ${reassignConductor.nombres} ${reassignConductor.apellidos} actualizado a ${formatEnumLabel(pendingCondStatus)}.`,
           tone: 'success',
         });
         setNoticeAction(null);
@@ -1683,9 +1703,9 @@ export function ConductoresAdminTab() {
   return (
     <BentoCard className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+        <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
           <Users
-            className="h-4 w-4 text-primary dark:text-[#84A98C]"
+            className="h-4 w-4 text-muted-foreground" strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>Gestión de conductores</span>
@@ -1697,7 +1717,7 @@ export function ConductoresAdminTab() {
           className="border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Nuevo Conductor</span>
+          <span>Nuevo conductor</span>
         </Button>
       </div>
 
@@ -1728,14 +1748,14 @@ export function ConductoresAdminTab() {
           icon={Users}
           title="No hay conductores registrados"
           description="Registra el primer conductor con licencia C2 o C3."
-          action={{ label: 'Nuevo Conductor', onClick: openCreate }}
+          action={{ label: 'Nuevo conductor', onClick: openCreate }}
           className="border-dashed shadow-none"
         />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[740px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border/50 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
                 <th className="py-2.5 pr-4">Conductor</th>
                 <th className="px-3 py-2.5">Teléfono</th>
                 <th className="px-3 py-2.5">Licencia</th>
@@ -1751,7 +1771,7 @@ export function ConductoresAdminTab() {
                 return (
                   <tr
                     key={c.idConductor}
-                    className="border-b border-border/50 hover:bg-white/5"
+                    className="border-b border-border/50 transition-colors hover:bg-muted/60"
                   >
                     <td className="py-3 pr-4">
                       <p className="font-display font-semibold">
@@ -1767,10 +1787,10 @@ export function ConductoresAdminTab() {
                     <td className="tabular-nums px-3 py-3 text-xs text-muted-foreground">
                       <div>
                         {c.numeroLicencia} · {c.categoriaLicencia} · vence{' '}
-                        {c.fechaVencimientoLicencia.slice(0, 10)}
+                        {formatDateFullBogota(c.fechaVencimientoLicencia)}
                       </div>
                       {c.categoriaLicencia === 'C1' && (
-                        <div className="text-[11px] text-[#856033] dark:text-[#C5A880]">
+                        <div className="text-xs text-warning">
                           Requiere C2 o C3 para conducir buses
                         </div>
                       )}
@@ -1778,9 +1798,9 @@ export function ConductoresAdminTab() {
                     <td className="px-3 py-3">
                       <span
                         className={cn(
-                          'tabular-nums inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                          'tabular-nums inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                           pendingCount > 0
-                            ? 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]'
+                            ? 'bg-warning/12 text-warning'
                             : 'bg-muted text-muted-foreground',
                         )}
                       >
@@ -1823,7 +1843,7 @@ export function ConductoresAdminTab() {
                           aria-label={`Editar conductor ${c.nombres} ${c.apellidos}`}
                           title="Editar datos del conductor"
                           onClick={() => openEdit(c)}
-                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -1841,7 +1861,7 @@ export function ConductoresAdminTab() {
         open={modalOpen}
         title={
           editing === null
-            ? 'Nuevo Conductor'
+            ? 'Nuevo conductor'
             : `Editar a ${editing.nombres} ${editing.apellidos}`
         }
         busy={crearConductor.isPending || actualizarConductor.isPending}
@@ -1849,10 +1869,10 @@ export function ConductoresAdminTab() {
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           {editing !== null && editingPendingCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#C5A880]/40 bg-[#C5A880]/12 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
               <span className="text-foreground">
                 Tiene{' '}
-                <span className="tabular-nums font-semibold">
+                <span className="tabular-nums font-medium">
                   {editingPendingCount}{' '}
                   {editingPendingCount === 1
                     ? 'viaje pendiente'
@@ -1867,7 +1887,7 @@ export function ConductoresAdminTab() {
                   setModalOpen(false);
                   openReassignModal(target, null);
                 }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-background/70 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-background"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-border bg-background/80 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-background"
               >
                 <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                 <span>Reasignar viajes</span>
@@ -1889,7 +1909,7 @@ export function ConductoresAdminTab() {
                 value={tipoDocumento}
                 options={TIPOS_DOC_COND_OPTIONS}
                 onChange={setTipoDocumento}
-                triggerClassName="h-9"
+                triggerClassName="h-10"
               />
             </div>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1901,7 +1921,7 @@ export function ConductoresAdminTab() {
                 maxLength={20}
                 value={numeroDocumento}
                 onChange={(e) => setNumeroDocumento(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
           </div>
@@ -1915,7 +1935,7 @@ export function ConductoresAdminTab() {
                 maxLength={80}
                 value={nombres}
                 onChange={(e) => setNombres(e.target.value)}
-                className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted-foreground">
@@ -1927,7 +1947,7 @@ export function ConductoresAdminTab() {
                 maxLength={80}
                 value={apellidos}
                 onChange={(e) => setApellidos(e.target.value)}
-                className="h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
           </div>
@@ -1941,7 +1961,7 @@ export function ConductoresAdminTab() {
                 maxLength={30}
                 value={numeroLicencia}
                 onChange={(e) => setNumeroLicencia(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground uppercase"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <div className="space-y-1">
@@ -1957,7 +1977,7 @@ export function ConductoresAdminTab() {
                 value={categoriaLicencia}
                 options={CATEGORIAS_LIC_OPTIONS}
                 onChange={setCategoriaLicencia}
-                triggerClassName="h-9"
+                triggerClassName="h-10"
               />
             </div>
           </div>
@@ -1972,7 +1992,7 @@ export function ConductoresAdminTab() {
                 maxLength={20}
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value)}
-                className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
+                className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-2.5 text-sm text-foreground"
               />
             </label>
             <div className="space-y-1">
@@ -1987,7 +2007,7 @@ export function ConductoresAdminTab() {
                 ariaLabel="Fecha de vencimiento de licencia"
                 value={fechaVencimiento}
                 onChange={setFechaVencimiento}
-                triggerClassName="h-9 bg-background/60 text-xs"
+                triggerClassName="h-10 bg-background/60 text-xs"
               />
             </div>
           </div>
@@ -2046,9 +2066,9 @@ export function ConductoresAdminTab() {
 /* =============================================================== USUARIOS */
 
 const ESTADOS_USUARIO_OPTIONS: readonly SelectOption<EstadoUsuario>[] = [
-  { value: 'ACTIVO', label: 'ACTIVO' },
-  { value: 'INACTIVO', label: 'INACTIVO' },
-  { value: 'BLOQUEADO', label: 'BLOQUEADO' },
+  { value: 'ACTIVO', label: 'Activo' },
+  { value: 'INACTIVO', label: 'Inactivo' },
+  { value: 'BLOQUEADO', label: 'Bloqueado' },
 ];
 
 export function UsuariosAdminTab() {
@@ -2076,7 +2096,7 @@ export function UsuariosAdminTab() {
     try {
       await cambiarEstado.mutateAsync({ idUsuario: u.idUsuario, estado });
       setNotice({
-        message: `Cuenta de ${u.nombres} ${u.apellidos} actualizada a ${estado}.`,
+        message: `Cuenta de ${u.nombres} ${u.apellidos} actualizada a ${formatEnumLabel(estado)}.`,
         tone: 'success',
       });
     } catch (error) {
@@ -2094,9 +2114,9 @@ export function UsuariosAdminTab() {
   return (
     <BentoCard className="space-y-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+        <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
           <UserCheck
-            className="h-4 w-4 text-primary dark:text-[#84A98C]"
+            className="h-4 w-4 text-muted-foreground" strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>Gestión de usuarios</span>
@@ -2113,7 +2133,7 @@ export function UsuariosAdminTab() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar por nombre, correo o doc."
             aria-label="Buscar usuarios"
-            className="h-9 w-full rounded-full border border-border bg-background/60 pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-10 w-full rounded-sm border border-border bg-background/60 pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       </div>
@@ -2152,7 +2172,7 @@ export function UsuariosAdminTab() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[700px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border/50 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <tr className="border-b border-border/60 text-xs font-medium text-muted-foreground">
                 <th className="py-2.5 pr-4">Usuario</th>
                 <th className="px-3 py-2.5">Documento</th>
                 <th className="px-3 py-2.5">Teléfono</th>
@@ -2166,13 +2186,13 @@ export function UsuariosAdminTab() {
                 return (
                   <tr
                     key={u.idUsuario}
-                    className="border-b border-border/50 hover:bg-white/5"
+                    className="border-b border-border/50 transition-colors hover:bg-muted/60"
                   >
                     <td className="py-3 pr-4">
                       <p className="font-display font-semibold">
                         {u.nombres} {u.apellidos}{' '}
                         {isSelf && (
-                          <span className="text-[11px] font-normal text-muted-foreground">
+                          <span className="text-xs font-normal text-muted-foreground">
                             (Tu cuenta)
                           </span>
                         )}
@@ -2188,13 +2208,13 @@ export function UsuariosAdminTab() {
                     <td className="px-3 py-3">
                       <span
                         className={cn(
-                          'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                          'inline-flex rounded-sm px-2 py-0.5 text-xs font-medium',
                           u.rol === 'ADMINISTRADOR'
-                            ? 'bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]'
-                            : 'bg-[#84A98C]/15 text-[#354F52] dark:text-[#84A98C]',
+                            ? 'bg-warning/12 text-warning'
+                            : 'bg-primary/10 text-primary dark:bg-secondary/12 dark:text-secondary',
                         )}
                       >
-                        {u.rol}
+                        {formatEnumLabel(u.rol)}
                       </span>
                     </td>
                     <td className="py-3 pl-3 text-right">

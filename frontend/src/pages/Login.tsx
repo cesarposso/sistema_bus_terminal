@@ -17,7 +17,6 @@ import { authApi, type TipoDocumento, type Usuario } from '@/api';
 import { BentoCard } from '@/components/ui/bento-card';
 import { Button } from '@/components/ui/button';
 import { SelectPopover } from '@/components/ui/popover-dropdown';
-import { getDioramaFrameUrl, TOTAL_DIORAMA_FRAMES } from '@/lib/frames';
 import {
   EMAIL_DOMAIN_PATTERN,
   isValidEmail,
@@ -252,20 +251,9 @@ export function Login() {
   return (
     <div className="mx-auto max-w-4xl py-2 sm:py-6">
       <div className="grid items-stretch gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-        {/* Panel visual de bienvenida Viajando ya */}
-        <BentoCard className="relative flex min-h-[280px] flex-col justify-between overflow-hidden border-[#CAD2C5]/20 bg-[#2F3E46] p-6 text-[#CAD2C5] sm:p-8">
-          <img
-            src={getDioramaFrameUrl(TOTAL_DIORAMA_FRAMES)}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2F3E46] via-[#2F3E46]/70 to-[#2F3E46]/45"
-          />
-
-          <div className="relative z-10 inline-flex w-fit items-center gap-2 rounded-full border border-[#CAD2C5]/25 bg-[#354F52]/75 px-3 py-1 text-xs font-medium tracking-[0.12em] uppercase backdrop-blur-md">
+        {/* Panel lateral de contexto Viajando ya */}
+        <BentoCard className="flex min-h-[260px] flex-col justify-between bg-[#222D32] p-6 text-[#E4EAE5] sm:p-8">
+          <div className="inline-flex w-fit items-center gap-2 text-xs font-medium text-[#CAD2C5]">
             <img
               src="/logo-viajando-ya.png"
               alt=""
@@ -275,31 +263,33 @@ export function Login() {
             <span>Viajando ya</span>
           </div>
 
-          <div className="relative z-10 space-y-4">
+          <div className="space-y-4">
             <div className="space-y-1.5">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Tu terminal, en un solo lugar.
+              <h2 className="font-display text-2xl font-medium tracking-tight text-white sm:text-3xl">
+                Tu terminal en un solo lugar
               </h2>
-              <p className="text-sm text-[#CAD2C5]/90">
-                Gestiona tus pasajes QR o supervisa la ocupación de flota en
-                tiempo real.
+              <p className="text-sm text-[#CAD2C5]/85">
+                Consulta tus tiquetes con código QR o gestiona rutas, buses y
+                salidas desde tu cuenta.
               </p>
             </div>
 
-            <ul className="space-y-2 text-xs text-[#CAD2C5]/90">
+            <ul className="space-y-2 text-xs text-[#CAD2C5]/85">
               <li className="flex items-center gap-2">
                 <QrCode
-                  className="h-3.5 w-3.5 text-[#84A98C]"
+                  className="h-4 w-4 shrink-0 text-[#84A98C]"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
-                <span>Pases de abordaje siempre disponibles</span>
+                <span>Pases de abordaje disponibles en tu historial</span>
               </li>
               <li className="flex items-center gap-2">
                 <ShieldCheck
-                  className="h-3.5 w-3.5 text-[#84A98C]"
+                  className="h-4 w-4 shrink-0 text-[#84A98C]"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
-                <span>Acceso unificado de pasajeros y operadores</span>
+                <span>Acceso unificado para pasajeros y operadores</span>
               </li>
             </ul>
           </div>
@@ -310,11 +300,13 @@ export function Login() {
           {user ? (
             <div className="space-y-6">
               <div className="space-y-2">
-                <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary dark:text-secondary">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{user.rol}</span>
+                <span className="inline-flex w-fit items-center gap-1.5 rounded-sm bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary dark:text-secondary">
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>
+                    {user.rol === 'ADMINISTRADOR' ? 'Administrador' : 'Cliente'}
+                  </span>
                 </span>
-                <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
                   Sesión activa
                 </h1>
                 <p className="text-sm text-muted-foreground">
@@ -373,7 +365,7 @@ export function Login() {
           ) : (
             <div className="space-y-4">
               <div className="space-y-1">
-                <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
                   {tab === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
                 </h1>
                 <p className="text-sm text-muted-foreground">
@@ -390,7 +382,7 @@ export function Login() {
                 redirectState?.reason === 'auth-required') && (
                 <p
                   role="status"
-                  className="rounded-sm border border-[#C5A880]/40 bg-[#C5A880]/15 px-3 py-2 text-xs text-[#856033] dark:text-[#C5A880]"
+                  className="rounded-sm border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning"
                 >
                   {redirectState?.reason === 'session-expired' ||
                   sessionNotice === 'session-expired'
@@ -402,7 +394,7 @@ export function Login() {
               <div
                 role="tablist"
                 aria-label="Modo de acceso"
-                className="grid grid-cols-2 gap-1 rounded-full bg-muted/70 p-1"
+                className="grid grid-cols-2 gap-1 rounded-md bg-muted/70 p-1"
               >
                 {(
                   [
@@ -417,9 +409,9 @@ export function Login() {
                     aria-selected={tab === item.id}
                     onClick={() => handleTabChange(item.id)}
                     className={cn(
-                      'cursor-pointer rounded-full py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                      'cursor-pointer rounded-sm py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98]',
                       tab === item.id
-                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        ? 'bg-primary text-primary-foreground'
                         : 'text-foreground/80 hover:text-foreground',
                     )}
                   >
@@ -475,7 +467,7 @@ export function Login() {
                       {recoverWarning && (
                         <p
                           role="alert"
-                          className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                          className="pt-0.5 text-xs font-medium text-destructive"
                         >
                           {recoverWarning}
                         </p>
@@ -485,7 +477,7 @@ export function Login() {
                     {recoverSuccess && (
                       <p
                         role="status"
-                        className="rounded-sm border border-[#84A98C]/40 bg-[#84A98C]/12 px-3 py-2 text-xs text-foreground"
+                        className="rounded-sm border border-primary/25 bg-primary/8 px-3 py-2 text-xs text-foreground dark:border-secondary/30 dark:bg-secondary/10"
                       >
                         {recoverSuccess}
                       </p>
@@ -494,7 +486,7 @@ export function Login() {
                     {formError && (
                       <p
                         role="alert"
-                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
                       >
                         {formError}
                       </p>
@@ -567,7 +559,7 @@ export function Login() {
                       {correoWarning && (
                         <p
                           role="alert"
-                          className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                          className="pt-0.5 text-xs font-medium text-destructive"
                         >
                           {correoWarning}
                         </p>
@@ -603,7 +595,7 @@ export function Login() {
                                 ? 'Ocultar contraseña'
                                 : 'Mostrar contraseña'
                             }
-                            className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                           >
                             {showPassword ? (
                               <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -628,7 +620,7 @@ export function Login() {
                     {formError && (
                       <p
                         role="alert"
-                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+                        className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
                       >
                         {formError}
                       </p>
@@ -663,7 +655,7 @@ export function Login() {
                         value={regTipoDoc}
                         options={TIPOS_DOCUMENTO}
                         onChange={setRegTipoDoc}
-                        triggerClassName="h-9 text-xs"
+                        triggerClassName="h-10 text-xs"
                       />
                     </div>
 
@@ -684,8 +676,8 @@ export function Login() {
                             e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 30),
                           )
                         }
-                        placeholder="Ej. 1020304050"
-                        className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        placeholder="Número de documento"
+                        className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </label>
                   </div>
@@ -710,7 +702,7 @@ export function Login() {
                           setRegNombres(sanitizeLetters(e.target.value).value)
                         }
                         placeholder="Ana María"
-                        className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </label>
 
@@ -730,7 +722,7 @@ export function Login() {
                           setRegApellidos(sanitizeLetters(e.target.value).value)
                         }
                         placeholder="Pérez Gómez"
-                        className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </label>
                   </div>
@@ -762,12 +754,12 @@ export function Login() {
                           )
                         }
                         placeholder="nombre@correo.com"
-                        className="h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                       {regCorreoWarning && (
                         <p
                           role="alert"
-                          className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                          className="pt-0.5 text-xs font-medium text-destructive"
                         >
                           {regCorreoWarning}
                         </p>
@@ -792,8 +784,8 @@ export function Login() {
                         onChange={(e) =>
                           setRegTelefono(sanitizePhone(e.target.value))
                         }
-                        placeholder="300 123 4567"
-                        className="tabular-nums h-9 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        placeholder="300 000 0000"
+                        className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </label>
                   </div>
@@ -816,8 +808,8 @@ export function Login() {
                         maxLength={128}
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Mínimo 8 caracteres, letra y número"
-                        className="h-9 w-full rounded-sm border border-border bg-background/60 pr-10 pl-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        placeholder="8+ caracteres, letra y número"
+                        className="h-10 w-full rounded-sm border border-border bg-background/60 pr-10 pl-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                       <button
                         type="button"
@@ -827,7 +819,7 @@ export function Login() {
                             ? 'Ocultar contraseña'
                             : 'Mostrar contraseña'
                         }
-                        className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                       >
                         {showRegPassword ? (
                           <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -841,7 +833,7 @@ export function Login() {
                   {formError && (
                     <p
                       role="alert"
-                      className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300"
+                      className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
                     >
                       {formError}
                     </p>

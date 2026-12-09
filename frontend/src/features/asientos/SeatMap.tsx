@@ -341,7 +341,7 @@ export function Seat({
       aria-label={`Asiento ${number}, ${isOccupied ? 'ocupada' : status}`}
       aria-pressed={isSelected}
       className={cn(
-        'group relative flex h-11 w-full items-center justify-center rounded-xl border p-0.5 text-xs font-semibold tabular-nums transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:h-12',
+        'group relative flex h-11 w-full items-center justify-center rounded-sm border p-0.5 text-xs font-semibold tabular-nums transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:h-12',
         status === 'disponible' &&
           !locked &&
           'cursor-pointer border-border/80 bg-muted/85 text-foreground hover:border-secondary/65 dark:bg-[#26333A]',
@@ -485,17 +485,17 @@ export function SeatMap({
   return (
     <AnimatePresence>
       <div className="space-y-5">
-        <div className="relative mx-auto w-full max-w-md rounded-3xl px-4 py-8">
+        <div className="relative mx-auto w-full max-w-md rounded-lg px-4 py-8">
           {isScarce && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-destructive/35 shadow-[0_0_28px_-4px_rgba(225,29,72,0.32)] motion-safe:animate-[pulse_2.8s_cubic-bezier(0.4,0,0.6,1)_infinite]"
+              className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-destructive/35 shadow-[0_0_28px_-4px_rgba(225,29,72,0.32)] motion-safe:animate-[pulse_2.8s_cubic-bezier(0.4,0,0.6,1)_infinite]"
             />
           )}
           <BusChassisSvg reduceMotion={reduceMotion} rowCount={rows.length} />
 
-          <div className="relative z-10 mx-2 mb-4 flex items-center justify-between pt-12 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            <span>Cabina del Conductor</span>
+          <div className="relative z-10 mx-2 mb-4 flex items-center justify-between pt-12 text-xs font-medium text-muted-foreground">
+            <span>Cabina del conductor</span>
             {isScarce ? (
               <span className="tabular-nums text-destructive">
                 Últimos {totalFree} {totalFree === 1 ? 'cupo' : 'cupos'}
@@ -511,7 +511,7 @@ export function SeatMap({
               hidden: {},
               visible: {
                 transition: {
-                  delayChildren: 1.0,
+                  delayChildren: 0.22,
                   staggerChildren: Math.min(0.02, 0.4 / seatCount),
                 },
               },

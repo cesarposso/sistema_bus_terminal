@@ -29,7 +29,7 @@ export function ProtectedRoute({
           aria-live="polite"
           className="px-6 py-10 text-center text-sm text-muted-foreground"
         >
-          Verificando sesion...
+          Verificando sesión...
         </BentoCard>
       </div>
     );
@@ -59,9 +59,9 @@ export function ProtectedRoute({
           tone="warning"
           eyebrow="Acceso restringido · 403"
           title="No tienes permisos para esta vista"
-          description="Esta seccion es exclusiva para administradores autorizados de Viajando ya."
+          description="Esta sección es exclusiva para administradores autorizados de Viajando ya."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
-          secondaryAction={{ label: 'Ir a Mis Tiquetes', to: '/confirmacion' }}
+          secondaryAction={{ label: 'Ir a Mis tiquetes', to: '/confirmacion' }}
         />
       </div>
     );

@@ -195,7 +195,7 @@ export function PopoverDropdown({
               },
             }}
             className={cn(
-              'overflow-hidden rounded-[16px] border border-border bg-popover/95 text-popover-foreground shadow-[var(--shadow-island)] backdrop-blur-xl will-change-transform',
+              'overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[var(--shadow-island)] will-change-transform',
               className,
             )}
           >
@@ -413,7 +413,7 @@ export function CitySelectPopover({
                 }}
                 onClick={() => selectCity(ciudad.nombre)}
                 className={cn(
-                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isSelected
                     ? 'bg-primary text-primary-foreground'
                     : index === activeIndex
@@ -428,7 +428,7 @@ export function CitySelectPopover({
                   {ciudad.departamento && (
                     <span
                       className={cn(
-                        'block truncate text-[11px] leading-tight',
+                        'block truncate text-xs leading-tight',
                         isSelected
                           ? 'text-primary-foreground/80'
                           : 'text-muted-foreground',
@@ -770,7 +770,7 @@ export function DatePickerPopover({
               </button>
             </div>
 
-            <span className="font-display text-sm font-semibold tracking-tight">
+            <span className="font-display text-sm font-medium">
               {MONTHS_ES[viewMonth]} {viewYear}
             </span>
 
@@ -805,7 +805,7 @@ export function DatePickerPopover({
                 <span
                   key={day}
                   role="columnheader"
-                  className="py-1 text-[11px] font-semibold text-muted-foreground"
+                  className="py-1 text-xs font-medium text-muted-foreground"
                 >
                   {day}
                 </span>
@@ -832,7 +832,7 @@ export function DatePickerPopover({
                     aria-pressed={isSelected}
                     onClick={() => selectDate(cell.iso)}
                     className={cn(
-                      'tabular-nums flex h-8 w-full cursor-pointer items-center justify-center rounded-[10px] text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
+                      'tabular-nums flex h-8 w-full cursor-pointer items-center justify-center rounded-sm text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
                       isSelected
                         ? 'bg-primary font-semibold text-primary-foreground shadow-sm'
                         : cell.inCurrentMonth
@@ -856,14 +856,14 @@ export function DatePickerPopover({
                 type="button"
                 disabled={Boolean(minDate && todayIso < minDate)}
                 onClick={() => selectDate(todayIso)}
-                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 dark:text-secondary"
+                className="cursor-pointer rounded-sm px-2.5 py-1 text-xs font-medium text-primary transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 dark:text-secondary"
               >
                 Hoy
               </button>
               <button
                 type="button"
                 onClick={() => selectDate(getLocalDateIso(1))}
-                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-foreground/80 transition-colors duration-150 hover:bg-muted"
+                className="cursor-pointer rounded-sm px-2.5 py-1 text-xs font-medium text-foreground/80 transition-colors duration-150 hover:bg-muted"
               >
                 Mañana
               </button>
@@ -876,7 +876,7 @@ export function DatePickerPopover({
                   setOpen(false);
                   triggerRef.current?.focus();
                 }}
-                className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+                className="cursor-pointer rounded-sm px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
               >
                 Limpiar
               </button>
@@ -1093,7 +1093,7 @@ export function SelectPopover<T extends string = string>({
                 }}
                 onClick={() => selectOption(option.value)}
                 className={cn(
-                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left text-sm transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-3 py-2 text-left text-sm transition-colors duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isSelected
                     ? 'bg-primary font-medium text-primary-foreground'
                     : index === activeIndex
@@ -1282,7 +1282,7 @@ export function ComboboxPopover({
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => pickSuggestion(item.value)}
                 className={cn(
-                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)]',
+                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)]',
                   isSelected
                     ? 'bg-primary text-primary-foreground'
                     : index === safeActiveIndex
@@ -1297,7 +1297,7 @@ export function ComboboxPopover({
                   {item.subtitle && (
                     <span
                       className={cn(
-                        'block truncate text-[11px] leading-tight',
+                        'block truncate text-xs leading-tight',
                         isSelected
                           ? 'text-primary-foreground/80'
                           : 'text-muted-foreground',
@@ -1419,7 +1419,7 @@ export function TimePickerPopover({
       >
         <div className="grid grid-cols-2 gap-1.5">
           <div>
-            <p className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+            <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">
               Hora
             </p>
             <div className="max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5">
@@ -1431,7 +1431,7 @@ export function TimePickerPopover({
                     type="button"
                     onClick={() => onChange(`${h}:${currentMin}`)}
                     className={cn(
-                      'tabular-nums flex w-full cursor-pointer items-center justify-between rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition-colors duration-150',
+                      'tabular-nums flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors duration-150',
                       selected
                         ? 'bg-primary text-primary-foreground'
                         : 'text-popover-foreground hover:bg-muted',
@@ -1448,7 +1448,7 @@ export function TimePickerPopover({
           </div>
 
           <div>
-            <p className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+            <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">
               Min
             </p>
             <div className="max-h-48 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5">
@@ -1464,7 +1464,7 @@ export function TimePickerPopover({
                       triggerRef.current?.focus();
                     }}
                     className={cn(
-                      'tabular-nums flex w-full cursor-pointer items-center justify-between rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition-colors duration-150',
+                      'tabular-nums flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors duration-150',
                       selected
                         ? 'bg-primary text-primary-foreground'
                         : 'text-popover-foreground hover:bg-muted',

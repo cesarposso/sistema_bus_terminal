@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -6,7 +6,6 @@ import {
   Ban,
   Clock,
   Printer,
-  QrCode,
   Search,
   Ticket,
   X,
@@ -14,9 +13,9 @@ import {
 import {
   AnimatePresence,
   motion,
-  useInView,
   useReducedMotion,
 } from 'motion/react';
+import QRCode from 'qrcode';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
@@ -42,10 +41,41 @@ import { printTicketPdf } from '@/lib/printTicket';
 import { cn } from '@/lib/utils';
 import type { Viaje } from '@/types';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-const CARD_OFFSET_PX = 18;
-const STAGGER_STEP_S = 0.055;
-const MAX_STAGGER_INDEX = 6;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+const STAGGER_STEP_S = 0.04;
+const MAX_STAGGER_INDEX = 5;
+
+function TicketQrSvg({ code }: { code: string }) {
+  const qr = useMemo(() => {
+    const matrix = QRCode.create(code || 'VIAJANDO-YA', {
+      errorCorrectionLevel: 'M',
+    });
+    const { size, data } = matrix.modules;
+    let d = '';
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (data[y * size + x]) {
+          d += `M${x},${y}h1v1h-1z`;
+        }
+      }
+    }
+    return { size, d };
+  }, [code]);
+
+  return (
+    <div className="rounded-sm bg-white p-3 ring-1 ring-border">
+      <svg
+        viewBox={`0 0 ${qr.size} ${qr.size}`}
+        className="h-32 w-32 text-[#1F2B30]"
+        shapeRendering="crispEdges"
+        role="img"
+        aria-label={`Código QR ${code}`}
+      >
+        <path d={qr.d} fill="currentColor" />
+      </svg>
+    </div>
+  );
+}
 
 type EstadoTiquete = 'ACTIVO' | 'ABORDADO' | 'CANCELADO';
 type FiltroEstado = 'TODOS' | EstadoTiquete;
@@ -85,20 +115,18 @@ const ESTADO_STYLE: Record<
   ACTIVO: {
     label: 'Activo',
     badge:
-      'border-emerald-500/45 bg-emerald-500/20 text-emerald-900 dark:bg-emerald-500/25 dark:text-emerald-200',
-    dot: 'bg-emerald-500 dark:bg-emerald-400',
+      'border-primary/25 bg-primary/10 text-primary dark:border-secondary/30 dark:bg-secondary/12 dark:text-secondary',
+    dot: 'bg-primary dark:bg-secondary',
   },
   ABORDADO: {
     label: 'Abordado',
-    badge:
-      'border-sky-500/45 bg-sky-500/20 text-sky-900 dark:bg-sky-500/25 dark:text-sky-200',
-    dot: 'bg-sky-500 dark:bg-sky-400',
+    badge: 'border-border bg-muted text-foreground/85',
+    dot: 'bg-muted-foreground',
   },
   CANCELADO: {
     label: 'Cancelado',
-    badge:
-      'border-rose-500/50 bg-rose-500/20 text-rose-900 dark:bg-rose-500/25 dark:text-rose-200',
-    dot: 'bg-rose-500 dark:bg-rose-400',
+    badge: 'border-destructive/25 bg-destructive/10 text-destructive',
+    dot: 'bg-destructive',
   },
 };
 
@@ -106,9 +134,8 @@ function getBadgeVisual(tiquete: TiqueteVista) {
   if (tiquete.estadoCompra === 'PENDIENTE_PAGO') {
     return {
       label: 'Pendiente de pago',
-      badge:
-        'border-[#C5A880]/55 bg-[#C5A880]/20 text-[#856033] dark:text-[#C5A880]',
-      dot: 'bg-[#C5A880]',
+      badge: 'border-warning/30 bg-warning/10 text-warning',
+      dot: 'bg-warning',
     };
   }
   if (tiquete.estadoCompra === 'EXPIRADA') {
@@ -138,7 +165,7 @@ function formatDateShort(isoDate: string): string {
 }
 
 function formatCop(value: number): string {
-  return `$${value.toLocaleString('es-CO')} COP`;
+  return `$${value.toLocaleString('es-CO')}`;
 }
 
 function calcularReembolsoEstimado(
@@ -156,7 +183,7 @@ function calcularReembolsoEstimado(
       porcentajeReembolso: 0,
       valorReembolso: 0,
       puedeCancelarse: false,
-      motivo: 'El viaje ya salio: ya no se puede cancelar el tiquete.' as
+      motivo: 'El viaje ya salió: ya no se puede cancelar el tiquete.' as
         | string
         | null,
     };
@@ -173,7 +200,7 @@ function calcularReembolsoEstimado(
 }
 
 const REGLAS_REEMBOLSO = [
-  { porcentaje: 90, etiqueta: 'Mas de 24 horas antes de la salida' },
+  { porcentaje: 90, etiqueta: 'Más de 24 horas antes de la salida' },
   { porcentaje: 50, etiqueta: 'Entre 24 y 2 horas antes de la salida' },
   {
     porcentaje: 0,
@@ -189,11 +216,11 @@ function formatearEstadoReembolso(cancelacion: CancelacionRespuesta): string {
     case 'PROCESADO':
       return 'Procesado';
     case 'PENDIENTE':
-      return 'En verificacion';
+      return 'En verificación';
     case 'FALLIDO':
       return 'Fallido (requiere soporte)';
     default:
-      return 'Pendiente de gestion';
+      return 'Pendiente de gestión';
   }
 }
 
@@ -253,7 +280,7 @@ function CancelacionModal({
       key="cancelacion-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Confirmar cancelacion de tiquete"
+      aria-label="Confirmar cancelación de tiquete"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -270,10 +297,10 @@ function CancelacionModal({
         <BentoCard className="space-y-5 p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <span className="inline-flex items-center rounded-full border border-[#C5A880]/35 bg-[#C5A880]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#856033] dark:text-[#C5A880]">
-                Politica de cancelacion
-              </span>
-              <h2 className="font-display text-xl font-bold tracking-tight">
+              <p className="text-xs font-medium text-warning">
+                Política de cancelación
+              </p>
+              <h2 className="font-display text-xl font-medium tracking-tight">
                 Cancelar pasaje · Silla {tiquete.silla}
               </h2>
               <p className="text-xs text-muted-foreground">
@@ -285,15 +312,15 @@ function CancelacionModal({
               aria-label="Cerrar ventana"
               disabled={cancelarMutation.isPending}
               onClick={onClose}
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
 
           <div className="space-y-2 rounded-md border border-border bg-background/50 p-4 text-sm">
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>Anticipacion estimada</span>
+              <span>Anticipación estimada</span>
               <span className="tabular-nums font-medium text-foreground">
                 {loadingSimulacion
                   ? 'Calculando...'
@@ -302,13 +329,13 @@ function CancelacionModal({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>Porcentaje aplicable</span>
-              <span className="tabular-nums font-semibold text-foreground">
+              <span className="tabular-nums font-medium text-foreground">
                 {calculo.porcentajeReembolso}%
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2.5">
               <span className="font-medium">Reembolso esperado</span>
-              <span className="tabular-nums font-display text-xl font-bold text-[#354F52] dark:text-[#84A98C]">
+              <span className="tabular-nums font-display text-xl font-medium text-primary dark:text-secondary">
                 {formatCop(calculo.valorReembolso)}
               </span>
             </div>
@@ -323,12 +350,12 @@ function CancelacionModal({
                   className={cn(
                     'flex items-center justify-between rounded-sm border px-3 py-2',
                     activa
-                      ? 'border-[#84A98C]/45 bg-[#84A98C]/12 font-medium text-foreground'
+                      ? 'border-primary/35 bg-primary/8 font-medium text-foreground dark:border-secondary/40 dark:bg-secondary/10'
                       : 'border-border/60 text-muted-foreground',
                   )}
                 >
                   <span>{regla.etiqueta}</span>
-                  <span className="tabular-nums font-semibold">
+                  <span className="tabular-nums font-medium">
                     {regla.porcentaje}%
                   </span>
                 </li>
@@ -339,10 +366,10 @@ function CancelacionModal({
           {calculo.puedeCancelarse && calculo.porcentajeReembolso === 0 && (
             <p
               role="status"
-              className="rounded-sm border border-[#C5A880]/45 bg-[#C5A880]/15 px-3 py-2 text-xs text-[#856033] dark:text-[#C5A880]"
+              className="rounded-sm border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning"
             >
-              Al faltar menos de 2 horas para la salida, la cancelacion tiene 0%
-              de reembolso: la silla quedara libre sin devolucion de dinero.
+              Al faltar menos de 2 horas para la salida, la cancelación tiene 0%
+              de reembolso: la silla quedará libre sin devolución de dinero.
             </p>
           )}
 
@@ -381,7 +408,7 @@ function CancelacionModal({
             >
               {cancelarMutation.isPending
                 ? 'Cancelando...'
-                : 'Confirmar cancelacion'}
+                : 'Confirmar cancelación'}
             </Button>
           </div>
         </BentoCard>
@@ -406,12 +433,12 @@ function PaseAbordajeCard({
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
-            <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+            <p className="text-xs font-medium text-muted-foreground">
               Pase de abordaje
             </p>
             <span
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium',
                 estadoStyle.badge,
               )}
             >
@@ -422,7 +449,7 @@ function PaseAbordajeCard({
               {estadoStyle.label}
             </span>
           </div>
-          <h2 className="font-display text-lg font-semibold">
+          <h2 className="font-display text-lg font-medium">
             {tiquete.origen} → {tiquete.destino}
           </h2>
         </div>
@@ -432,25 +459,27 @@ function PaseAbordajeCard({
             type="button"
             onClick={onClose}
             aria-label="Cerrar detalle del tiquete"
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-background/70 text-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border bg-background/70 text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
         ) : (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary dark:text-secondary">
-            <Ticket className="h-4 w-4" aria-hidden="true" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
+            <Ticket className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           </span>
         )}
       </div>
 
-      {/* Espacio reservado para código QR */}
-      <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-background/50 p-6 text-center">
-        <QrCode className="h-24 w-24 text-foreground/85" aria-hidden="true" />
-        <p className="tabular-nums font-display text-sm font-semibold tracking-wider">
+      {/* Código QR escaneable */}
+      <div className="flex flex-col items-center justify-center gap-2.5 rounded-md border border-border bg-background/50 p-5 text-center">
+        <TicketQrSvg code={tiquete.codigoQr} />
+        <p className="tabular-nums font-display text-sm font-medium tracking-wide">
           {tiquete.codigoQr}
         </p>
         <p className="text-xs text-muted-foreground">
-          Presenta este código al abordar en {tiquete.anden}
+          {tiquete.anden.toLowerCase().startsWith('por confirmar')
+            ? 'Presenta este código al abordar (andén por confirmar en terminal)'
+            : `Presenta este código al abordar en ${tiquete.anden}`}
         </p>
       </div>
 
@@ -484,7 +513,7 @@ function PaseAbordajeCard({
                 ? 'Total de reserva'
                 : 'Total pagado'}
           </dt>
-          <dd className="tabular-nums font-display text-xl font-semibold">
+          <dd className="tabular-nums font-display text-xl font-medium">
             {formatCop(tiquete.precio)}
           </dd>
         </div>
@@ -513,7 +542,7 @@ function PaseAbordajeCard({
             <Link to={`/pago?compra=${tiquete.idCompra}`} className="w-full">
               <Button className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
                 <span>Completar pago</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </Link>
           )}
@@ -523,7 +552,7 @@ function PaseAbordajeCard({
             className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
             onClick={() => printTicketPdf(tiquete)}
           >
-            <Printer className="h-4 w-4" aria-hidden="true" />
+            <Printer className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>Descargar / Imprimir PDF</span>
           </Button>
         )}
@@ -564,32 +593,19 @@ function TiqueteCardItem({
   reduceMotion: boolean;
   onSelect: (idTiquete: number) => void;
 }) {
-  const itemRef = useRef<HTMLLIElement | null>(null);
-  // Observa el <li> sin transform para que IntersectionObserver dispare una sola vez con fiabilidad.
-  const isInView = useInView(itemRef, { once: true, amount: 0.15 });
   const estadoStyle = getBadgeVisual(tiquete);
-  const offsetX = index % 2 === 0 ? -CARD_OFFSET_PX : CARD_OFFSET_PX;
 
   return (
-    <li ref={itemRef}>
+    <li>
       <motion.div
-        initial={
-          reduceMotion
-            ? { opacity: 0 }
-            : { opacity: 0, x: offsetX, scale: 0.97 }
-        }
-        animate={
-          isInView
-            ? { opacity: 1, x: 0, scale: 1 }
-            : reduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, x: offsetX, scale: 0.97 }
-        }
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
         transition={
           reduceMotion
-            ? { duration: 0.14, ease: EASE_OUT }
+            ? { duration: 0 }
             : {
-                duration: 0.26,
+                duration: 0.24,
                 delay: Math.min(index, MAX_STAGGER_INDEX) * STAGGER_STEP_S,
                 ease: EASE_OUT,
               }
@@ -599,19 +615,19 @@ function TiqueteCardItem({
           type="button"
           aria-pressed={isSelected}
           onClick={() => onSelect(tiquete.idTiquete)}
-          className="block w-full cursor-pointer touch-manipulation select-none rounded-[28px] text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="block w-full cursor-pointer touch-manipulation select-none rounded-lg text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <BentoCard
             className={cn(
-              'interactive-hover grid items-center gap-5 p-6 transition-[border-color,box-shadow] duration-150 ease-[var(--ease-out)] sm:grid-cols-[1.15fr_1fr_auto]',
-              isSelected && 'lg:border-primary lg:ring-1 lg:ring-primary/40',
+              'interactive-hover grid items-center gap-5 p-6 sm:grid-cols-[1.15fr_1fr_auto]',
+              isSelected && 'lg:border-primary lg:ring-1 lg:ring-primary/35',
             )}
           >
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                    'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium',
                     estadoStyle.badge,
                   )}
                 >
@@ -629,7 +645,7 @@ function TiqueteCardItem({
                 </span>
               </div>
 
-              <h2 className="font-display text-xl font-semibold">
+              <h2 className="font-display text-xl font-medium">
                 {tiquete.origen} → {tiquete.destino}
               </h2>
 
@@ -641,7 +657,7 @@ function TiqueteCardItem({
 
             <div className="flex items-center gap-4 border-y border-border py-3 sm:border-y-0 sm:border-x sm:px-5 sm:py-0">
               <div>
-                <p className="tabular-nums text-lg font-semibold">
+                <p className="tabular-nums text-lg font-medium">
                   {formatTimeShort(tiquete.fechaSalida)}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -651,14 +667,14 @@ function TiqueteCardItem({
 
               <div className="flex flex-1 flex-col items-center gap-1 text-xs text-muted-foreground">
                 <span className="tabular-nums inline-flex items-center gap-1">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  <Clock className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   {formatDuration(tiquete.duracionMin)}
                 </span>
                 <span className="h-px w-full bg-border" />
               </div>
 
               <div className="text-right">
-                <p className="tabular-nums text-lg font-semibold">
+                <p className="tabular-nums text-lg font-medium">
                   {getArrivalTimeShort(
                     tiquete.fechaSalida,
                     tiquete.duracionMin,
@@ -671,13 +687,13 @@ function TiqueteCardItem({
             </div>
 
             <div className="flex items-baseline justify-between gap-2 sm:flex-col sm:items-end sm:text-right">
-              <p className="tabular-nums font-display text-xl font-bold">
-                ${tiquete.precio.toLocaleString('es-CO')}
+              <p className="tabular-nums font-display text-xl font-medium">
+                {formatCop(tiquete.precio)}
               </p>
               <p className="text-xs text-muted-foreground">
-                <span className="lg:hidden">COP · Toca para ver</span>
+                <span className="lg:hidden">Toca para ver</span>
                 <span className="hidden lg:inline">
-                  COP · {isSelected ? 'En pantalla' : 'Ver pase'}
+                  {isSelected ? 'En pantalla' : 'Ver pase'}
                 </span>
               </p>
             </div>
@@ -769,7 +785,7 @@ export function Confirmacion() {
           destino: viaje?.destino ?? 'Destino confirmado',
           fechaSalida,
           duracionMin,
-          silla: String(t.numeroSilla).padStart(2, '0'),
+          silla: String(t.numeroSilla),
           placaBus: viaje?.placaBus ?? 'Por asignar',
           pasajero: nombrePasajero,
           documento,
@@ -874,7 +890,7 @@ export function Confirmacion() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="font-display text-3xl font-bold tracking-tight">
+        <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
           Mis tiquetes
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -886,16 +902,16 @@ export function Confirmacion() {
       {cancelFeedback && (
         <BentoCard
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 border-[#84A98C]/40 bg-[#84A98C]/12 px-5 py-3.5 text-sm text-foreground"
+          className="flex flex-wrap items-center justify-between gap-3 border-primary/25 bg-primary/8 px-5 py-3.5 text-sm text-foreground dark:border-secondary/30 dark:bg-secondary/10"
         >
           <span>{cancelFeedback}</span>
           <button
             type="button"
             onClick={() => setCancelFeedback(null)}
             aria-label="Cerrar aviso"
-            className="cursor-pointer rounded-full p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+            className="cursor-pointer rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
         </BentoCard>
       )}
@@ -910,15 +926,15 @@ export function Confirmacion() {
           tone="danger"
           eyebrow="Error de consulta"
           title="No pudimos cargar tus tiquetes"
-          description="Ocurrio un problema al consultar tu historial de compras. Intenta nuevamente."
+          description="Ocurrió un problema al consultar tu historial de compras. Intenta nuevamente."
           action={{ label: 'Reintentar', onClick: () => void refetch() }}
           secondaryAction={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       ) : tiquetesReales.length === 0 ? (
         <EmptyState
           icon={Ticket}
-          title="Aun no tienes tiquetes emitidos"
-          description="Cuando compres un pasaje aparecera aqui con su codigo QR y los detalles de tu salida."
+          title="Aún no tienes tiquetes emitidos"
+          description="Cuando compres un pasaje aparecerá aquí con su código QR y los detalles de tu salida."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       ) : (
@@ -943,7 +959,7 @@ export function Confirmacion() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar por código, ruta o pasajero"
-                className="h-9 w-full rounded-sm border border-border bg-background/60 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-10 w-full rounded-sm border border-border bg-background/60 pr-3 pl-9 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </label>
 
@@ -958,7 +974,7 @@ export function Confirmacion() {
                   type="button"
                   onClick={() => setEstado(item.id)}
                   className={cn(
-                    'cursor-pointer touch-manipulation rounded-full px-3 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
+                    'cursor-pointer touch-manipulation rounded-sm px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97]',
                     estado === item.id
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-muted/70 text-foreground/85 hover:bg-muted',
@@ -992,14 +1008,14 @@ export function Confirmacion() {
             <EmptyState
               icon={Search}
               title="Sin tiquetes con esos filtros"
-              description="Prueba otro codigo o limpia los filtros para ver todos tus pasajes."
+              description="Prueba otro código o limpia los filtros para ver todos tus pasajes."
               action={{ label: 'Mostrar todos', onClick: handleClearFilters }}
               secondaryAction={{ label: 'Buscar rutas', to: '/buscar' }}
             />
           ) : (
             <div
               className={cn(
-                'grid lg:items-start lg:transition-[grid-template-columns,gap] lg:duration-[280ms] lg:ease-[var(--ease-out)]',
+                'grid lg:items-start',
                 tiqueteActivo
                   ? 'lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6'
                   : 'lg:grid-cols-[minmax(0,1fr)_0px] lg:gap-0',
@@ -1094,7 +1110,7 @@ export function Confirmacion() {
                   }
                   transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE_OUT }}
                   onClick={(event) => event.stopPropagation()}
-                  className="max-h-[88svh] w-full max-w-md overflow-y-auto rounded-[28px]"
+                  className="max-h-[88svh] w-full max-w-md overflow-y-auto rounded-lg"
                 >
                   <PaseAbordajeCard
                     tiquete={tiqueteActivo}

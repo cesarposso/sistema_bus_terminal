@@ -10,7 +10,7 @@ export const TOUR_CONFIGS: Record<TourRouteId, RouteTourConfig> = {
         selector: '[data-tour="home-search"]',
         title: 'Busca tu viaje aquí',
         description:
-          'Escribe de qué ciudad sales, a dónde vas, el día y cuántas personas viajan. Luego toca el botón Buscar horarios.',
+          'Selecciona de qué ciudad sales, a dónde vas, el día y cuántas personas viajan. Luego toca Buscar horarios disponibles.',
         placement: 'top',
       },
       {

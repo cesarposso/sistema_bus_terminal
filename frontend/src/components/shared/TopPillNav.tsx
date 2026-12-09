@@ -7,7 +7,7 @@ import { refract } from '@/lib/liquidGlass';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 const TOP_PILL_REFRACT_OPTIONS = { strength: 48, bezel: 16, dispersion: 0.12 } as const;
 
 const SERVICE_ITEMS = [
@@ -96,18 +96,18 @@ export function TopPillNav({ visible }: TopPillNavProps) {
             ref={navRef}
             data-tour="nav-top"
             aria-label="Navegación principal"
-            className="liquid-glass flex items-center justify-between gap-1 rounded-full px-1.5 py-1 sm:px-3 sm:py-1.5"
+            className="liquid-glass flex items-center justify-between gap-1 rounded-xl px-2 py-1.5 sm:px-2.5"
           >
-            <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+            <div className="flex min-w-0 items-center gap-1">
               <NavLink
                 to="/"
                 end
                 className={({ isActive }) =>
                   cn(
-                    'whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3 sm:text-xs',
+                    'whitespace-nowrap rounded-sm px-2.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3',
                     isActive
                       ? 'bg-primary text-primary-foreground'
-                      : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                      : 'text-foreground/85 hover:bg-foreground/8 hover:text-foreground',
                   )
                 }
               >
@@ -125,18 +125,19 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                     )
                   }
                   className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3 sm:text-xs',
+                    'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm px-2.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3',
                     servicesOpen
-                      ? 'bg-foreground/12 text-foreground'
-                      : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                      ? 'bg-foreground/10 text-foreground'
+                      : 'text-foreground/85 hover:bg-foreground/8 hover:text-foreground',
                   )}
                 >
                   <span>Servicios</span>
                   <ChevronDown
                     className={cn(
-                      'h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-[var(--ease-out)]',
+                      'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-[var(--ease-out)]',
                       servicesOpen && 'rotate-180',
                     )}
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 </button>
@@ -148,15 +149,15 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                       aria-label="Servicios disponibles"
                       initial={{
                         opacity: 0,
-                        scale: shouldReduceMotion ? 1 : 0.96,
+                        y: shouldReduceMotion ? 0 : -4,
                       }}
-                      animate={{ opacity: 1, scale: 1 }}
+                      animate={{ opacity: 1, y: 0 }}
                       exit={{
                         opacity: 0,
-                        scale: shouldReduceMotion ? 1 : 0.96,
+                        y: shouldReduceMotion ? 0 : -4,
                       }}
                       transition={{ duration: 0.16, ease: EASE_OUT }}
-                      className="glass-island absolute top-full left-0 mt-2.5 w-[min(16rem,calc(100vw-2rem))] origin-top rounded-[22px] p-2"
+                      className="glass-island absolute top-full left-0 mt-2 w-[min(16rem,calc(100vw-2rem))] origin-top rounded-lg p-2"
                     >
                       {SERVICE_ITEMS.map((item) => {
                         const Icon = item.icon;
@@ -166,16 +167,16 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                             role="menuitem"
                             to={item.to}
                             onClick={() => setOpenRouteKey(null)}
-                            className="flex items-start gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors duration-150 ease-[var(--ease-out)] hover:bg-foreground/10"
+                            className="flex items-start gap-2.5 rounded-sm px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)] hover:bg-foreground/8"
                           >
-                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary dark:text-secondary">
-                              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
+                              <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                             </span>
                             <span>
-                              <span className="block text-xs font-semibold text-foreground">
+                              <span className="block text-xs font-medium text-foreground">
                                 {item.label}
                               </span>
-                              <span className="block text-[11px] text-muted-foreground">
+                              <span className="block text-xs text-muted-foreground">
                                 {item.description}
                               </span>
                             </span>
@@ -192,14 +193,14 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                   to="/confirmacion"
                   className={({ isActive }) =>
                     cn(
-                      'hidden rounded-full px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex',
+                      'hidden rounded-sm px-3 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:inline-flex',
                       isActive
                         ? 'bg-primary text-primary-foreground'
-                        : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                        : 'text-foreground/85 hover:bg-foreground/8 hover:text-foreground',
                     )
                   }
                 >
-                  Mis Tiquetes
+                  Mis tiquetes
                 </NavLink>
               )}
 
@@ -208,10 +209,10 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                   to="/panel"
                   className={({ isActive }) =>
                     cn(
-                      'whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3 sm:text-xs',
+                      'whitespace-nowrap rounded-sm px-2.5 py-1.5 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:px-3',
                       isActive
                         ? 'bg-primary text-primary-foreground'
-                        : 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground',
+                        : 'text-foreground/85 hover:bg-foreground/8 hover:text-foreground',
                     )
                   }
                 >
@@ -221,10 +222,10 @@ export function TopPillNav({ visible }: TopPillNavProps) {
             </div>
 
             {user ? (
-              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <Link
                   to={user.rol === 'ADMINISTRADOR' ? '/panel' : '/confirmacion'}
-                  className="max-w-[70px] truncate rounded-full border border-secondary/35 bg-primary px-2.5 py-1.5 text-[11px] font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97] sm:max-w-[110px] sm:px-3 sm:text-xs"
+                  className="max-w-[72px] truncate rounded-sm border border-border bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97] sm:max-w-[112px] sm:px-3"
                   title={`${user.nombres} ${user.apellidos}`}
                 >
                   {user.nombres.trim().split(/\s+/)[0] || user.nombres}
@@ -237,16 +238,16 @@ export function TopPillNav({ visible }: TopPillNavProps) {
                   }}
                   aria-label="Cerrar sesión"
                   title="Cerrar sesión"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-1.5 text-[11px] font-medium text-foreground/85 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/10 hover:text-foreground active:scale-[0.97] sm:px-2.5 sm:text-xs"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-sm px-2 py-1.5 text-xs font-medium text-foreground/85 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-foreground/8 hover:text-foreground active:scale-[0.97] sm:px-2.5"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <LogOut className="h-4 w-4 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
                   <span className="hidden sm:inline">Salir</span>
                 </button>
               </div>
             ) : (
               <Link
                 to="/login"
-                className="shrink-0 whitespace-nowrap rounded-full border border-secondary/35 bg-primary px-3 py-1.5 text-[11px] font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97] sm:px-4 sm:text-xs"
+                className="shrink-0 whitespace-nowrap rounded-sm border border-border bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-[var(--primary-hover)] active:scale-[0.97] sm:px-4"
               >
                 Acceder
               </Link>

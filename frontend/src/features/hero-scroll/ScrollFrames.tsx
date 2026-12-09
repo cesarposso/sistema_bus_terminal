@@ -9,7 +9,6 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
-  ArrowRight,
   Calendar,
   ChevronDown,
   Search,
@@ -44,7 +43,7 @@ import { getLenis, initLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/ui.store';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export function ScrollFrames() {
   const navigate = useNavigate();
@@ -412,16 +411,16 @@ export function ScrollFrames() {
               }
             >
               <div className="pointer-events-auto mx-auto my-auto grid w-full max-w-5xl grid-cols-1 items-end gap-4 sm:gap-6 lg:my-0 lg:grid-cols-[1.05fr_0.95fr]">
-                <div className="min-w-0 space-y-2 text-white sm:space-y-3">
+                <div className="min-w-0 space-y-3 text-white">
                   <ScrambleText
                     as="h1"
-                    text="EXPLORA NUEVAS RUTAS"
+                    text="VIAJA ENTRE CIUDADES DE COLOMBIA"
                     trigger={showReveal}
                     className="font-display text-2xl font-bold leading-[1.05] tracking-tight text-balance sm:text-4xl lg:text-6xl"
                   />
-                  <p className="max-w-lg text-xs leading-relaxed text-[#CAD2C5] sm:text-base">
-                    Reserva tus tiquetes intermunicipales con selección de
-                    asientos en tiempo real desde la terminal.
+                  <p className="max-w-lg text-sm leading-relaxed text-[#E4EAE5]/90 sm:text-base">
+                    Consulta salidas activas, elige tu silla en el mapa y recibe
+                    tu pasabordo digital con código QR.
                   </p>
                 </div>
 
@@ -468,7 +467,8 @@ export function ScrollFrames() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-xs font-medium text-foreground/85">
                             <Calendar
-                              className="h-3.5 w-3.5 text-primary dark:text-secondary"
+                              className="h-4 w-4 text-muted-foreground"
+                              strokeWidth={1.5}
                               aria-hidden="true"
                             />
                             Fecha de salida
@@ -478,10 +478,10 @@ export function ScrollFrames() {
                               type="button"
                               onClick={() => setFecha(hoyIso)}
                               className={cn(
-                                'cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-150',
+                                'cursor-pointer rounded-sm px-2.5 py-0.5 text-xs font-medium transition-colors duration-150',
                                 fecha === hoyIso
                                   ? 'bg-primary text-primary-foreground'
-                                  : 'bg-muted/80 text-foreground/80 hover:bg-muted',
+                                  : 'bg-muted text-muted-foreground hover:text-foreground',
                               )}
                             >
                               Hoy
@@ -490,10 +490,10 @@ export function ScrollFrames() {
                               type="button"
                               onClick={() => setFecha(mananaIso)}
                               className={cn(
-                                'cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-150',
+                                'cursor-pointer rounded-sm px-2.5 py-0.5 text-xs font-medium transition-colors duration-150',
                                 fecha === mananaIso
                                   ? 'bg-primary text-primary-foreground'
-                                  : 'bg-muted/80 text-foreground/80 hover:bg-muted',
+                                  : 'bg-muted text-muted-foreground hover:text-foreground',
                               )}
                             >
                               Mañana
@@ -511,21 +511,25 @@ export function ScrollFrames() {
 
                       <div className="space-y-1.5">
                         <span className="flex items-center gap-1.5 text-xs font-medium text-foreground/85">
-                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Users
+                            className="h-4 w-4 text-muted-foreground"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
                           Pasajeros
                         </span>
-                        <div className="flex h-10 items-center justify-between gap-2 rounded-sm border border-border bg-card/85 px-2">
+                        <div className="flex h-10 items-center justify-between gap-2 rounded-sm border border-border bg-card px-2">
                           <button
                             type="button"
                             aria-label="Reducir pasajeros"
                             onClick={() =>
                               setPasajeros((p) => Math.max(1, p - 1))
                             }
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm font-semibold hover:bg-muted active:scale-[0.97]"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-sm font-medium hover:bg-muted active:scale-[0.97]"
                           >
                             −
                           </button>
-                          <span className="tabular-nums min-w-[2ch] text-center text-sm font-semibold">
+                          <span className="tabular-nums min-w-[2ch] text-center text-sm font-medium">
                             {pasajeros}
                           </span>
                           <button
@@ -534,7 +538,7 @@ export function ScrollFrames() {
                             onClick={() =>
                               setPasajeros((p) => Math.min(5, p + 1))
                             }
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-sm font-semibold hover:bg-muted active:scale-[0.97]"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-sm font-medium hover:bg-muted active:scale-[0.97]"
                           >
                             +
                           </button>
@@ -545,11 +549,14 @@ export function ScrollFrames() {
                     <MagneticSurface>
                       <Button
                         type="submit"
-                        className="h-auto min-h-11 w-full border-transparent bg-[#9B7240] px-3 py-2.5 text-xs whitespace-normal text-white hover:bg-[#856033] sm:px-4 sm:text-sm dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                        className="h-11 w-full border-transparent bg-[#9B7240] px-4 text-sm text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
                       >
-                        <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Search
+                          className="h-4 w-4 shrink-0"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                         <span>Buscar horarios disponibles</span>
-                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                       </Button>
                     </MagneticSurface>
                   </form>

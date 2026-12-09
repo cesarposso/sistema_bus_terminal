@@ -18,9 +18,9 @@ import { useOnboardingStore } from './onboarding.store';
 import { TOUR_CONFIGS } from './tour.steps';
 import type { TourPlacement, TourStep } from './tour.types';
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-const SPOTLIGHT_PADDING = 10;
-const SPOTLIGHT_RADIUS = 20;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+const SPOTLIGHT_PADDING = 8;
+const SPOTLIGHT_RADIUS = 16;
 const VIEWPORT_MARGIN = 16;
 const CARD_GAP = 16;
 const DEFAULT_CARD_HEIGHT = 310;
@@ -479,24 +479,17 @@ export function OnboardingOverlay() {
             />
           </svg>
 
-          {/* Marco luminoso sincronizado con el recorte */}
+          {/* Marco de foco limpio dentro de la paleta salvia (sin brillo violeta ni animar layout) */}
           {cutout && (
-            <motion.div
+            <div
               aria-hidden="true"
-              initial={false}
-              animate={{
-                x: cutout.x1,
-                y: cutout.y1,
+              style={{
+                transform: `translate3d(${cutout.x1}px, ${cutout.y1}px, 0)`,
                 width: cutout.width,
                 height: cutout.height,
+                borderRadius: SPOTLIGHT_RADIUS,
               }}
-              transition={
-                shouldReduceMotion
-                  ? { duration: 0 }
-                  : { duration: 0.24, ease: EASE_OUT }
-              }
-              style={{ top: 0, left: 0, borderRadius: SPOTLIGHT_RADIUS }}
-              className="pointer-events-none fixed border-2 border-[#A78BFA]/85 shadow-[0_0_0_4px_rgba(132,169,140,0.28),0_0_24px_rgba(139,92,246,0.34)] will-change-transform"
+              className="pointer-events-none fixed top-0 left-0 border-2 border-secondary/85 ring-2 ring-secondary/20 transition-[transform,opacity] duration-200 ease-[var(--ease-out)] will-change-transform"
             />
           )}
 
@@ -536,24 +529,24 @@ export function OnboardingOverlay() {
               left: cardPos.left,
               width: cardPos.width,
             }}
-            className="fixed z-[85] max-h-[calc(100svh-32px)] overflow-y-auto rounded-[24px] border border-border bg-card/98 p-5 text-card-foreground shadow-[0_24px_60px_-14px_rgba(15,23,28,0.52)] focus:outline-none"
+            className="fixed z-[85] max-h-[calc(100svh-32px)] overflow-y-auto rounded-lg border border-border bg-card p-5 text-card-foreground shadow-[var(--shadow-island)] focus:outline-none"
           >
-            {/* Encabezado: progreso con contraste AAA + botón siempre visible de saltar */}
+            {/* Encabezado: progreso con contraste claro + botón siempre visible de saltar */}
             <div className="flex items-center justify-between gap-2">
-              <span className="tabular-nums inline-flex items-center gap-1.5 rounded-full bg-[#E2EBE5] px-3 py-1 text-xs font-semibold text-[#223539] dark:bg-[#23343A] dark:text-[#DDE7DF]">
+              <span className="tabular-nums inline-flex items-center gap-1.5 rounded-sm bg-muted px-2.5 py-1 text-xs font-medium text-foreground">
                 <span>
                   Paso {safeStepIndex + 1} de {totalSteps}
                 </span>
                 <span aria-hidden="true" className="opacity-60">
                   ·
                 </span>
-                <span className="font-medium">{config.routeTitle}</span>
+                <span className="text-muted-foreground">{config.routeTitle}</span>
               </span>
 
               <button
                 type="button"
                 onClick={skipTour}
-                className="inline-flex min-h-10 cursor-pointer items-center rounded-full px-3.5 text-xs font-semibold text-foreground/80 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-sm px-3 text-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Saltar tutorial
               </button>
@@ -563,7 +556,7 @@ export function OnboardingOverlay() {
             <div className="mt-3 space-y-2">
               <h2
                 id={titleId}
-                className="font-display text-lg font-semibold leading-snug text-foreground"
+                className="font-display text-lg font-medium leading-snug text-foreground"
               >
                 {currentStep.title}
               </h2>
@@ -582,10 +575,10 @@ export function OnboardingOverlay() {
                   <span
                     key={step.id}
                     className={cn(
-                      'h-2 rounded-full transition-[width,background-color] duration-200 ease-[var(--ease-out)]',
+                      'h-2 w-2 rounded-full transition-colors duration-150 ease-[var(--ease-out)]',
                       idx === safeStepIndex
-                        ? 'w-6 bg-primary dark:bg-secondary'
-                        : 'w-2 bg-border',
+                        ? 'bg-primary dark:bg-secondary'
+                        : 'bg-border',
                     )}
                   />
                 ))}
@@ -600,7 +593,7 @@ export function OnboardingOverlay() {
                     onClick={prevStep}
                     className="min-h-10 px-3.5"
                   >
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                     <span>Anterior</span>
                   </Button>
                 )}
@@ -609,13 +602,13 @@ export function OnboardingOverlay() {
                   type="button"
                   size="sm"
                   onClick={handleNext}
-                  className="min-h-10 border-transparent bg-[#354F52] px-4 text-white hover:bg-[#2F3E46] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
+                  className="min-h-10 px-4"
                 >
                   <span>{isLast ? 'Entendido' : 'Siguiente'}</span>
                   {isLast ? (
-                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <Check className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   ) : (
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </Button>
               </div>

@@ -57,7 +57,7 @@ const bogotaTimeFormatter = new Intl.DateTimeFormat('es-CO', {
 function formatDepartureBadge(isoDate: string): { badge: string; hora: string } {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) {
-    return { badge: 'PRÓXIMA SALIDA', hora: '--:--' };
+    return { badge: 'Próxima salida', hora: '--:--' };
   }
   const hora = bogotaTimeFormatter.format(date);
   const now = new Date();
@@ -67,10 +67,10 @@ function formatDepartureBadge(isoDate: string): { badge: string; hora: string } 
   );
   const tripKey = bogotaDayFormatter.format(date);
 
-  if (tripKey === todayKey) return { badge: `HOY · ${hora}`, hora };
-  if (tripKey === tomorrowKey) return { badge: `MAÑANA · ${hora}`, hora };
+  if (tripKey === todayKey) return { badge: `Hoy · ${hora}`, hora };
+  if (tripKey === tomorrowKey) return { badge: `Mañana · ${hora}`, hora };
   return {
-    badge: `${bogotaShortDateFormatter.format(date).toUpperCase()} · ${hora}`,
+    badge: `${bogotaShortDateFormatter.format(date)} · ${hora}`,
     hora,
   };
 }
@@ -116,7 +116,7 @@ function selectFeaturedTrips(viajes: Viaje[]): RutaDestacada[] {
     const critico = cupos !== null && cupos !== undefined && cupos <= 5;
     const disponibilidad =
       cupos === null || cupos === undefined
-        ? 'Cupos en vivo'
+        ? 'Disponible'
         : cupos <= 0
           ? 'Agotado'
           : cupos === 1
@@ -125,7 +125,7 @@ function selectFeaturedTrips(viajes: Viaje[]): RutaDestacada[] {
               ? `Últimos ${cupos} cupos`
               : `${cupos} cupos disponibles`;
 
-    const detalleBus = v.placaBus ? `BUS ${v.placaBus}` : 'FLOTA INTERMUNICIPAL';
+    const detalleBus = v.placaBus ? `Bus ${v.placaBus}` : 'Flota intermunicipal';
     return {
       idViaje: v.idViaje,
       origen: v.origen,
@@ -135,7 +135,7 @@ function selectFeaturedTrips(viajes: Viaje[]): RutaDestacada[] {
       disponibilidad,
       critico,
       etiquetaSalida: badge,
-      subtitulo: `SALIDA ${hora} • ${detalleBus} • EMBARQUE DIGITAL`,
+      subtitulo: `Salida ${hora} · ${detalleBus} · Pasabordo QR`,
       image: media.src,
       alt: `${media.alt} para la ruta ${v.origen} — ${v.destino}`,
     };
@@ -153,8 +153,8 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
   const textWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Observadores sobre contenedores SIN clip-path para que IntersectionObserver nunca falle
-  const isImageInView = useInView(imageWrapRef, { once: false, amount: 0.2 });
-  const isTextInView = useInView(textWrapRef, { once: false, amount: 0.2 });
+  const isImageInView = useInView(imageWrapRef, { once: true, amount: 0.2 });
+  const isTextInView = useInView(textWrapRef, { once: true, amount: 0.2 });
 
   const [triggerScramble, setTriggerScramble] = useState(false);
 
@@ -182,7 +182,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
     <li ref={cardRef} className="min-w-0">
       <Link
         to={href}
-        className="route-card group block rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+        className="route-card group block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
       >
         {/* Imagen siempre visible (opacity: 1) con escala rápida 0.94 -> 1 en 0.32s */}
         <div ref={imageWrapRef}>
@@ -196,7 +196,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
               ease: EASE_OUT,
             }}
           >
-            <div className="route-frame relative aspect-[4/3] min-h-[240px] overflow-hidden rounded-[28px] border border-border bg-card shadow-[var(--shadow-bento)] sm:min-h-[380px] lg:min-h-[420px]">
+            <div className="route-frame relative aspect-[4/3] min-h-[240px] overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-bento)] sm:min-h-[380px] lg:min-h-[420px]">
               <motion.div
                 style={shouldReduceMotion ? undefined : { y: imageY }}
                 className="absolute inset-x-0 -inset-y-6"
@@ -211,14 +211,14 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
 
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2F3E46]/72 via-[#2F3E46]/12 to-transparent"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1B2428]/72 via-[#1B2428]/12 to-transparent"
               />
 
               <div className="absolute inset-x-4 top-4 flex flex-wrap items-center justify-between gap-2 sm:inset-x-6 sm:top-6">
-                <span className="rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-3.5 py-1 text-[11px] font-medium tracking-[0.12em] text-[#CAD2C5] backdrop-blur-md">
+                <span className="rounded-sm border border-[#CAD2C5]/25 bg-[#1B2428]/80 px-3 py-1 text-xs font-medium text-[#E4EAE5] backdrop-blur-md">
                   {ruta.etiquetaSalida}
                 </span>
-                <span className="tabular-nums rounded-full border border-[#CAD2C5]/25 bg-[#2F3E46]/75 px-3.5 py-1 text-[11px] font-medium text-[#FFFFFF] backdrop-blur-md">
+                <span className="tabular-nums rounded-sm border border-[#CAD2C5]/25 bg-[#1B2428]/80 px-3 py-1 text-xs font-medium text-[#FFFFFF] backdrop-blur-md">
                   {ruta.duracion}
                 </span>
               </div>
@@ -246,7 +246,7 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
               as="span"
               text={ruta.subtitulo}
               trigger={shouldReduceMotion ? true : triggerScramble}
-              className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase"
+              className="text-xs font-medium text-muted-foreground"
             />
           </motion.div>
 
@@ -279,15 +279,15 @@ function FeaturedRouteCard({ ruta }: FeaturedRouteCardProps) {
             <div className="flex items-center gap-2.5">
               <span
                 className={cn(
-                  'tabular-nums rounded-full px-3 py-0.5 text-xs font-semibold',
+                  'tabular-nums rounded-sm px-2.5 py-0.5 text-xs font-medium',
                   ruta.critico
-                    ? 'border border-destructive/40 bg-destructive/15 text-[#BE123C] dark:bg-destructive/20 dark:text-[#FDA4AF]'
+                    ? 'border border-destructive/35 bg-destructive/12 text-destructive'
                     : 'border border-border bg-secondary/20 text-foreground',
                 )}
               >
                 {ruta.disponibilidad}
               </span>
-              <span className="tabular-nums text-base font-semibold text-foreground sm:text-lg">
+              <span className="tabular-nums text-base font-medium text-foreground sm:text-lg">
                 ${ruta.tarifa.toLocaleString('es-CO')}
               </span>
             </div>
@@ -303,7 +303,7 @@ export function FeaturedRoutesSection() {
   const headingWrapRef = useRef<HTMLDivElement | null>(null);
   // Contenedor externo sin clip-path para disparo temprano y seguro (amount: 0.05)
   const isHeadingInView = useInView(headingWrapRef, {
-    once: false,
+    once: true,
     amount: 0.05,
   });
   const { data: viajes, isLoading, isError } = useBuscarViajes();
@@ -336,17 +336,17 @@ export function FeaturedRoutesSection() {
             }}
             className="font-display text-3xl font-bold leading-[1.02] tracking-[-0.03em] text-foreground sm:text-4xl md:text-6xl"
           >
-            Próximas Salidas
+            Próximas salidas
           </motion.h2>
         </div>
 
         <div className="flex flex-col items-start gap-4 sm:items-end">
-          <p className="max-w-xs text-xs leading-relaxed tracking-[0.14em] text-muted-foreground uppercase sm:text-right">
-            Viajes programados en tiempo real con tarifas y cupos actualizados
-            directamente desde la terminal.
+          <p className="max-w-xs text-xs leading-relaxed text-muted-foreground sm:text-right">
+            Viajes programados con tarifas y cupos actualizados directamente desde
+            la terminal.
           </p>
           <Link to="/buscar">
-            <Button variant="outline" className="rounded-full px-5">
+            <Button variant="outline" className="rounded-sm px-5">
               <span>Ver todas las rutas</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -358,7 +358,7 @@ export function FeaturedRoutesSection() {
         <ul className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
           {Array.from({ length: MAX_FEATURED }).map((_, idx) => (
             <li key={idx} className="space-y-4">
-              <div className="aspect-[4/3] min-h-[240px] animate-pulse rounded-[28px] border border-border bg-muted/60 sm:min-h-[380px] lg:min-h-[420px]" />
+              <div className="aspect-[4/3] min-h-[240px] animate-pulse rounded-lg border border-border bg-muted/60 sm:min-h-[380px] lg:min-h-[420px]" />
               <div className="h-4 w-2/3 animate-pulse rounded bg-muted/60" />
               <div className="h-7 w-1/2 animate-pulse rounded bg-muted/60" />
             </li>
@@ -371,14 +371,14 @@ export function FeaturedRoutesSection() {
           ))}
         </ul>
       ) : (
-        <div className="rounded-[28px] border border-border bg-card p-8 text-center shadow-[var(--shadow-bento)]">
+        <div className="rounded-lg border border-border bg-card p-8 text-center shadow-[var(--shadow-bento)]">
           <p className="text-sm text-muted-foreground">
             {isError
               ? 'No pudimos cargar las próximas salidas en este momento.'
               : 'No hay viajes programados disponibles por ahora.'}
           </p>
           <Link to="/buscar" className="mt-4 inline-block">
-            <Button variant="outline" className="rounded-full px-5">
+            <Button variant="outline" className="rounded-sm px-5">
               <span>Explorar buscador de viajes</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>

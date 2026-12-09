@@ -59,7 +59,7 @@ const EMPTY_PASAJERO: PasajeroForm = {
   numeroDocumento: '',
 };
 
-const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
+const formatCop = (value: number) => `$${value.toLocaleString('es-CO')}`;
 
 export function Compra() {
   const navigate = useNavigate();
@@ -334,7 +334,7 @@ export function Compra() {
       <div className="mx-auto max-w-xl py-8">
         <EmptyState
           icon={Ticket}
-          title="Seleccion de viaje incompleta"
+          title="Selección de viaje incompleta"
           description="Debes elegir una salida disponible y entre 1 y 5 sillas antes de ingresar los datos de pasajeros."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
           secondaryAction={
@@ -366,7 +366,7 @@ export function Compra() {
           description={
             errorSillas && sillasErr instanceof Error
               ? sillasErr.message
-              : 'Regresa al catalogo para elegir un viaje activo disponible.'
+              : 'Regresa al catálogo para elegir un viaje activo disponible.'
           }
           action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
           secondaryAction={
@@ -390,7 +390,7 @@ export function Compra() {
           <span>Volver a selección de asientos</span>
         </Link>
         <div className="space-y-1">
-          <h1 className="font-display text-3xl font-bold tracking-tight">
+          <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
             Datos de compra
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -403,16 +403,16 @@ export function Compra() {
       {submitError && (
         <BentoCard
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 border-[#C5A880]/45 bg-[#C5A880]/15 px-5 py-4 text-sm text-[#856033] dark:text-[#C5A880]"
+          className="flex flex-wrap items-center justify-between gap-3 border-warning/35 bg-warning/10 px-5 py-4 text-sm text-warning"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>{submitError.message}</span>
           </div>
           {submitError.isConflict && (
             <Link
               to={asientosUrl}
-              className="text-xs font-semibold underline underline-offset-4"
+              className="text-xs font-medium underline underline-offset-4"
             >
               Volver a elegir sillas
             </Link>
@@ -434,17 +434,18 @@ export function Compra() {
               <BentoCard
                 key={silla}
                 data-tour={index === 0 ? 'compra-pasajeros' : undefined}
-                className="space-y-4 p-5 sm:p-6"
+                className="space-y-4 p-6"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+                  <h2 className="inline-flex items-center gap-2 font-display text-lg font-medium">
                     <User
-                      className="h-4 w-4 text-primary dark:text-secondary"
+                      className="h-4 w-4 text-muted-foreground"
+                      strokeWidth={1.5}
                       aria-hidden="true"
                     />
                     <span>Pasajero {index + 1}</span>
                   </h2>
-                  <span className="tabular-nums rounded-full bg-primary/15 px-3 py-0.5 text-xs font-medium text-primary dark:text-secondary">
+                  <span className="tabular-nums rounded-sm bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary dark:text-secondary">
                     Asiento {silla}
                   </span>
                 </div>
@@ -473,7 +474,7 @@ export function Compra() {
                     {nombresWarn && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {nombresWarn}
                       </p>
@@ -503,7 +504,7 @@ export function Compra() {
                     {apellidosWarn && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {apellidosWarn}
                       </p>
@@ -546,13 +547,13 @@ export function Compra() {
                       aria-invalid={Boolean(docWarn)}
                       value={datos.numeroDocumento}
                       onChange={(e) => handleDocChange(silla, e.target.value)}
-                      placeholder={permiteAlfanumerico ? 'AB123456' : '1098742310'}
+                      placeholder={permiteAlfanumerico ? 'Ej. AO482915' : 'Número de documento'}
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     {docWarn && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {docWarn}
                       </p>
@@ -569,7 +570,8 @@ export function Compra() {
               className="flex items-center gap-3 px-5 py-4 text-xs text-muted-foreground sm:px-6"
             >
               <Mail
-                className="h-4 w-4 shrink-0 text-primary dark:text-secondary"
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <span>
@@ -588,10 +590,10 @@ export function Compra() {
         <div className="lg:sticky lg:top-24">
           <BentoCard data-tour="compra-resumen" className="space-y-5 p-6">
             <div className="space-y-1">
-              <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              <p className="text-xs font-medium text-muted-foreground">
                 Resumen de compra
               </p>
-              <p className="tabular-nums font-display text-lg font-semibold">
+              <p className="tabular-nums font-display text-lg font-medium">
                 {formatTimeShort(viaje.fechaHoraSalida)}
                 {arrival && ` → ${arrival}`}
               </p>
@@ -612,7 +614,7 @@ export function Compra() {
                 {sillasSeleccionadas.map((seat) => (
                   <li
                     key={seat}
-                    className="tabular-nums rounded-full bg-primary/15 px-3 py-1 text-xs font-medium"
+                    className="tabular-nums rounded-sm bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary dark:text-secondary"
                   >
                     Asiento {seat}
                   </li>
@@ -631,7 +633,7 @@ export function Compra() {
               </div>
               <div className="flex items-baseline justify-between border-t border-border pt-3">
                 <dt className="font-medium">Total a pagar</dt>
-                <dd className="tabular-nums font-display text-2xl font-semibold">
+                <dd className="tabular-nums font-display text-2xl font-medium">
                   {formatCop(total)}
                 </dd>
               </div>
@@ -648,7 +650,7 @@ export function Compra() {
                 <span>
                   {isSubmitting ? 'Reservando sillas...' : 'Continuar al pago'}
                 </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
               <Link to={asientosUrl} className="w-full">
                 <Button variant="outline" className="w-full">

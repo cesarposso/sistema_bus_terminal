@@ -76,7 +76,7 @@ const TIPOS_PERSONA_PSE = [
   { value: 'juridica', label: 'Persona jurídica' },
 ] as const;
 
-const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
+const formatCop = (value: number) => `$${value.toLocaleString('es-CO')}`;
 
 function formatHold(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -200,7 +200,7 @@ export function Pago() {
         title: 'Pago rechazado por la pasarela',
         detail:
           pago.motivoRechazo ||
-          'La entidad rechazo la transaccion. Puedes cambiar de metodo o reintentar mientras tu reserva siga activa.',
+          'La entidad rechazó la transacción. Puedes cambiar de método o reintentar mientras tu reserva siga activa.',
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 503) {
@@ -286,7 +286,7 @@ export function Pago() {
           tone="danger"
           eyebrow="Reserva no encontrada"
           title="No pudimos cargar tu reserva"
-          description="Es posible que la reserva haya expirado o no pertenezca a tu sesion actual."
+          description="Es posible que la reserva haya expirado o no pertenezca a tu sesión actual."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       </div>
@@ -299,8 +299,8 @@ export function Pago() {
         <EmptyState
           icon={ShieldCheck}
           title="Esta compra ya fue pagada"
-          description="Tus tiquetes ya estan emitidos y disponibles en Mis Tiquetes."
-          action={{ label: 'Ir a Mis Tiquetes', to: '/confirmacion' }}
+          description="Tus tiquetes ya están emitidos y disponibles en Mis tiquetes."
+          action={{ label: 'Ir a Mis tiquetes', to: '/confirmacion' }}
         />
       </div>
     );
@@ -315,8 +315,8 @@ export function Pago() {
         <EmptyState
           icon={Clock}
           tone="warning"
-          title="Tu reserva ya no esta activa"
-          description="El tiempo limite de reserva vencio o la compra fue cancelada. Selecciona nuevamente tus sillas."
+          title="Tu reserva ya no está activa"
+          description="El tiempo límite de reserva venció o la compra fue cancelada. Selecciona nuevamente tus sillas."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       </div>
@@ -337,7 +337,7 @@ export function Pago() {
           title="Faltan datos de los pasajeros"
           description="Completa el registro de pasajeros antes de realizar el pago de esta reserva."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
-          secondaryAction={{ label: 'Ir a Mis Tiquetes', to: '/confirmacion' }}
+          secondaryAction={{ label: 'Ir a Mis tiquetes', to: '/confirmacion' }}
         />
       </div>
     );
@@ -350,8 +350,8 @@ export function Pago() {
           icon={Clock}
           tone="warning"
           eyebrow="Reserva expirada"
-          title="El tiempo de reserva expiro"
-          description="Las sillas apartadas se liberaron automaticamente. Selecciona nuevamente tu salida y tus sillas."
+          title="El tiempo de reserva expiró"
+          description="Las sillas apartadas se liberaron automáticamente. Selecciona nuevamente tu salida y tus sillas."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       </div>
@@ -366,7 +366,7 @@ export function Pago() {
           tone="danger"
           eyebrow="Viaje no disponible"
           title="No pudimos validar la salida para el pago"
-          description="Vuelve al catalogo para iniciar una nueva reserva."
+          description="Vuelve al catálogo para iniciar una nueva reserva."
           action={{ label: 'Explorar horarios', to: '/buscar' }}
         />
       </div>
@@ -385,7 +385,7 @@ export function Pago() {
             <span>Volver a selección de asientos</span>
           </Link>
           <div className="space-y-1">
-            <h1 className="font-display text-3xl font-bold tracking-tight">
+            <h1 className="font-display text-2xl font-medium tracking-tight sm:text-3xl">
               Pasarela de pago
             </h1>
             <p className="text-sm text-muted-foreground">
@@ -399,15 +399,15 @@ export function Pago() {
         <div
           data-tour="pago-temporizador"
           className={cn(
-            'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium',
+            'inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium',
             holdCritical
-              ? 'border-destructive/45 bg-destructive/15 text-destructive'
-              : 'border-border bg-card/80 text-foreground',
+              ? 'border-destructive/40 bg-destructive/12 text-destructive'
+              : 'border-border bg-card text-foreground',
           )}
         >
-          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          <Clock className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
           <span>Sillas reservadas por</span>
-          <span className="tabular-nums font-semibold">
+          <span className="tabular-nums font-medium">
             {formatHold(secondsLeft)}
           </span>
         </div>
@@ -418,15 +418,15 @@ export function Pago() {
         aria-label="Progreso de compra"
         className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
       >
-        <li className="rounded-full bg-muted/70 px-3 py-1">1. Asientos</li>
+        <li className="rounded-sm bg-muted/70 px-2.5 py-1">1. Asientos</li>
         <li aria-hidden="true">→</li>
-        <li className="rounded-full bg-muted/70 px-3 py-1">2. Pasajeros</li>
+        <li className="rounded-sm bg-muted/70 px-2.5 py-1">2. Pasajeros</li>
         <li aria-hidden="true">→</li>
-        <li className="rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground">
+        <li className="rounded-sm bg-primary px-2.5 py-1 font-medium text-primary-foreground">
           3. Pago
         </li>
         <li aria-hidden="true">→</li>
-        <li className="rounded-full bg-muted/40 px-3 py-1">4. Tiquetes</li>
+        <li className="rounded-sm bg-muted/40 px-2.5 py-1">4. Tiquetes</li>
       </ol>
 
       {paymentError && (
@@ -435,21 +435,22 @@ export function Pago() {
           className={cn(
             'flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-sm',
             paymentError.kind === 'verifying'
-              ? 'border-[#C5A880]/45 bg-[#C5A880]/15 text-[#856033] dark:text-[#C5A880]'
-              : 'border-destructive/40 bg-destructive/10 text-destructive',
+              ? 'border-warning/35 bg-warning/10 text-warning'
+              : 'border-destructive/35 bg-destructive/10 text-destructive',
           )}
         >
           <div className="flex items-start gap-2.5">
             {paymentError.kind === 'verifying' ? (
-              <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             ) : (
               <AlertTriangle
                 className="mt-0.5 h-4 w-4 shrink-0"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
             )}
             <div className="space-y-0.5">
-              <p className="font-semibold">{paymentError.title}</p>
+              <p className="font-medium">{paymentError.title}</p>
               <p
                 className={cn(
                   'text-xs',
@@ -468,10 +469,10 @@ export function Pago() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-[#C5A880]/50 bg-card text-foreground hover:bg-muted"
+                className="border-warning/40 bg-card text-foreground hover:bg-muted"
               >
                 <span>Ver estado en Mis tiquetes</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </Link>
           ) : (
@@ -493,7 +494,7 @@ export function Pago() {
       <ol
         data-tour="pago-pasos-movil"
         aria-label="Pasos del pago móvil"
-        className="grid grid-cols-3 gap-1.5 rounded-full bg-muted/65 p-1 text-center text-xs lg:hidden"
+        className="grid grid-cols-3 gap-1.5 rounded-md bg-muted/65 p-1 text-center text-xs lg:hidden"
       >
         {(
           [
@@ -511,7 +512,7 @@ export function Pago() {
                 disabled={!canJumpBack}
                 onClick={() => canJumpBack && setMobileStep(item.step)}
                 className={cn(
-                  'w-full rounded-full py-1.5 font-medium transition-[background-color,color] duration-150 ease-[var(--ease-out)]',
+                  'w-full rounded-sm py-1.5 font-medium transition-[background-color,color] duration-150 ease-[var(--ease-out)]',
                   isCurrent
                     ? 'bg-primary text-primary-foreground'
                     : canJumpBack
@@ -536,11 +537,11 @@ export function Pago() {
           <BentoCard
             data-tour="pago-metodos"
             className={cn(
-              'space-y-4 p-5 sm:p-6',
+              'space-y-4 p-6',
               mobileStep !== 1 && 'hidden lg:block',
             )}
           >
-            <h2 className="font-display text-lg font-semibold">
+            <h2 className="font-display text-lg font-medium">
               Método de pago
             </h2>
             <div
@@ -562,27 +563,27 @@ export function Pago() {
                       if (paymentError) setPaymentError(null);
                     }}
                     className={cn(
-                      'flex cursor-pointer items-center gap-3 rounded-md border p-3.5 text-left transition-[border-color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98]',
+                      'flex cursor-pointer items-center gap-3 rounded-sm border p-3.5 text-left transition-[border-color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.98]',
                       active
-                        ? 'border-primary bg-primary/12 text-foreground ring-1 ring-primary/40'
+                        ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/35'
                         : 'border-border bg-background/50 text-foreground/85 hover:bg-muted/70',
                     )}
                   >
                     <span
                       className={cn(
-                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
+                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-sm',
                         active
                           ? 'bg-primary text-primary-foreground'
-                          : 'bg-muted text-foreground/80',
+                          : 'bg-muted text-muted-foreground',
                       )}
                     >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                     </span>
                     <span>
-                      <span className="block text-sm font-semibold">
+                      <span className="block text-sm font-medium">
                         {item.label}
                       </span>
-                      <span className="block text-[11px] text-muted-foreground">
+                      <span className="block text-xs text-muted-foreground">
                         {item.hint}
                       </span>
                     </span>
@@ -598,7 +599,7 @@ export function Pago() {
               className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] lg:hidden dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
             >
               <span>Continuar con {metodoActual.label}</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </Button>
           </BentoCard>
 
@@ -606,46 +607,36 @@ export function Pago() {
           <BentoCard
             data-tour="pago-detalles"
             className={cn(
-              'space-y-5 p-5 sm:p-6',
+              'space-y-4 p-6',
               mobileStep !== 2 && 'hidden lg:block',
             )}
           >
             {esTarjeta && (
               <>
-                {/* Vista previa de tarjeta con proporción real ISO (1.586:1) */}
-                <div className="relative mx-auto flex aspect-[1.586/1] w-full max-w-[360px] flex-col justify-between overflow-hidden rounded-[22px] border border-[#CAD2C5]/25 bg-gradient-to-br from-[#233037] via-[#354F52] to-[#52796F] p-5 text-[#CAD2C5] shadow-[0_20px_42px_-16px_rgba(15,23,28,0.55)] sm:p-6">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#84A98C]/20 blur-2xl"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -bottom-14 -left-10 h-36 w-36 rounded-full bg-[#C5A880]/20 blur-2xl"
-                  />
-
-                  <div className="relative flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-[#CAD2C5] uppercase">
+                {/* Vista previa interactiva con proporción ISO (1.586:1) */}
+                <div className="mx-auto flex aspect-[1.586/1] w-full max-w-[360px] flex-col justify-between rounded-lg border border-[#CAD2C5]/20 bg-gradient-to-br from-[#222D32] via-[#354F52] to-[#52796F] p-5 text-[#E4EAE5] shadow-[var(--shadow-island)] sm:p-6">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#CAD2C5]">
                       <img
                         src="/logo-viajando-ya.png"
                         alt=""
                         aria-hidden="true"
                         className="h-4 w-4 object-contain brightness-0 invert"
                       />
-                      <span>Viajando ya Pay</span>
+                      <span>Viajando ya</span>
                     </span>
                     <div className="flex items-center gap-2">
                       <Wifi
                         className="h-4 w-4 rotate-90 text-[#CAD2C5]/75"
                         aria-hidden="true"
                       />
-                      <span className="font-display text-xs font-bold tracking-[0.14em] text-[#E2CFAF]">
+                      <span className="font-display text-xs font-medium tracking-wider text-[#E2CFAF]">
                         {cardNetwork}
                       </span>
                     </div>
                   </div>
 
-                  <div className="relative space-y-3">
-                    {/* Chip metálico EMV */}
+                  <div className="space-y-3">
                     <div
                       aria-hidden="true"
                       className="grid h-8 w-11 grid-cols-3 gap-px overflow-hidden rounded-[6px] border border-[#E2CFAF]/50 bg-gradient-to-br from-[#E2CFAF] via-[#C5A880] to-[#9B7240] p-1 opacity-90"
@@ -655,22 +646,22 @@ export function Pago() {
                       <span className="rounded-[2px] border border-[#2F3E46]/30" />
                     </div>
 
-                    <p className="tabular-nums font-display text-base font-semibold tracking-[0.16em] text-white sm:text-lg">
+                    <p className="tabular-nums font-display text-base font-medium tracking-[0.14em] text-white sm:text-lg">
                       {cardPreview}
                     </p>
                   </div>
 
-                  <div className="relative flex items-end justify-between gap-4 text-xs">
+                  <div className="flex items-end justify-between gap-4 text-xs">
                     <div className="min-w-0">
-                      <span className="block text-[9px] tracking-[0.14em] uppercase opacity-70">
+                      <span className="block text-xs text-[#CAD2C5]/75">
                         Titular
                       </span>
-                      <span className="block truncate font-medium tracking-wide text-white uppercase">
-                        {cardName.trim() || 'NOMBRE DEL TITULAR'}
+                      <span className="block truncate font-medium text-white">
+                        {cardName.trim() || 'Nombre del titular'}
                       </span>
                     </div>
                     <div className="shrink-0 text-right">
-                      <span className="block text-[9px] tracking-[0.14em] uppercase opacity-70">
+                      <span className="block text-xs text-[#CAD2C5]/75">
                         Vence
                       </span>
                       <span className="tabular-nums font-medium text-white">
@@ -680,6 +671,9 @@ export function Pago() {
                   </div>
                 </div>
 
+                <h2 className="font-display text-lg font-medium">
+                  Datos de la {metodo === 'tarjeta_credito' ? 'tarjeta de crédito' : 'tarjeta débito'}
+                </h2>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label
                     htmlFor="pago-tarjeta-numero"
@@ -701,13 +695,13 @@ export function Pago() {
                         setCardNumber(res.value);
                         setFieldWarning('cardNumber', res.warning);
                       }}
-                      placeholder="4532 8900 1234 5678"
+                      placeholder="0000 0000 0000 0000"
                       className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     {warnings.cardNumber && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {warnings.cardNumber}
                       </p>
@@ -737,7 +731,7 @@ export function Pago() {
                     {warnings.cardName && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {warnings.cardName}
                       </p>
@@ -770,7 +764,7 @@ export function Pago() {
                     {warnings.cardExpiry && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {warnings.cardExpiry}
                       </p>
@@ -803,12 +797,15 @@ export function Pago() {
                     {warnings.cardCvv && (
                       <p
                         role="alert"
-                        className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                        className="pt-0.5 text-xs font-medium text-destructive"
                       >
                         {warnings.cardCvv}
                       </p>
                     )}
                   </label>
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    Modo demo: los datos de tarjeta no se envían ni se almacenan.
+                  </p>
                 </div>
               </>
             )}
@@ -867,13 +864,13 @@ export function Pago() {
                       setPseDoc(res.value);
                       setFieldWarning('pseDoc', res.warning);
                     }}
-                    placeholder="1098742310"
+                    placeholder="Número de documento"
                     className="tabular-nums h-10 w-full rounded-sm border border-border bg-background/60 px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                   {warnings.pseDoc && (
                     <p
                       role="alert"
-                      className="pt-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      className="pt-0.5 text-xs font-medium text-destructive"
                     >
                       {warnings.pseDoc}
                     </p>
@@ -902,7 +899,7 @@ export function Pago() {
                 className="flex-[1.5] border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]"
               >
                 <span>Ver resumen</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </div>
           </BentoCard>
@@ -917,10 +914,10 @@ export function Pago() {
         >
           <BentoCard className="space-y-5 p-6">
             <div className="space-y-1">
-              <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              <p className="text-xs font-medium text-muted-foreground">
                 Resumen del pago
               </p>
-              <p className="font-display text-lg font-semibold">
+              <p className="font-display text-lg font-medium">
                 {viaje.origen} → {viaje.destino}
               </p>
               <p className="tabular-nums text-xs text-muted-foreground">
@@ -946,18 +943,19 @@ export function Pago() {
               </div>
               <div className="flex items-baseline justify-between border-t border-border pt-3">
                 <dt className="font-medium">Total a pagar</dt>
-                <dd className="tabular-nums font-display text-2xl font-semibold">
+                <dd className="tabular-nums font-display text-2xl font-medium">
                   {formatCop(total)}
                 </dd>
               </div>
             </dl>
 
-            <div className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 rounded-sm bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
               <ShieldCheck
-                className="h-4 w-4 shrink-0 text-primary dark:text-secondary"
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
-              <span>Transacción cifrada · Emisión instantánea de QR</span>
+              <span>Entorno demo · Emisión de pasabordo con QR</span>
             </div>
 
             <div className="flex flex-col gap-2">
@@ -977,7 +975,7 @@ export function Pago() {
                     ? 'Procesando pago...'
                     : `Pagar ${formatCop(total)}`}
                 </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
               <Button
                 type="button"

@@ -1,12 +1,29 @@
+// @refresh reset
 import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'motion/react';
 
 export type BackdropAccent =
   | 'default'
+  | 'buscar'
+  | 'asientos'
+  | 'compra'
   | 'pago'
   | 'tickets'
-  | 'asientos'
+  | 'login'
+  | 'restablecer'
   | 'panel';
+
+const BACKDROP_ACCENTS: readonly BackdropAccent[] = [
+  'default',
+  'buscar',
+  'asientos',
+  'compra',
+  'pago',
+  'tickets',
+  'login',
+  'restablecer',
+  'panel',
+];
 
 type BusPhysicsMode = 'roam' | 'grabbed' | 'thrown' | 'recovering';
 
@@ -770,6 +787,281 @@ export function RoamingBusBackdrop({
       });
     };
 
+    const drawBuscarIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.15;
+
+        // Pin de origen a la izquierda
+        ctx.beginPath();
+        ctx.arc(-9, -6, 5.5, Math.PI, 0);
+        ctx.quadraticCurveTo(-3.5, 0, -9, 7);
+        ctx.quadraticCurveTo(-14.5, 0, -14.5, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(-9, -6, 2, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.stroke();
+
+        // Ruta punteada hacia el punto de destino
+        ctx.beginPath();
+        ctx.setLineDash([2.2, 2.2]);
+        ctx.moveTo(-6.5, 7);
+        ctx.quadraticCurveTo(2, -2, 10, 5);
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.9).toFixed(3)})`;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Punto de destino + pulso exterior sutil
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 1.1).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(12, 5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        const pulse = 4.6 + 1.4 * Math.sin(nowSec * 1.8 + s.phase);
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.arc(12, 5, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    };
+
+    const drawCompraIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+
+        // Tarjeta de pasajero
+        ctx.beginPath();
+        ctx.roundRect(-20, -13, 40, 26, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Silueta de pasajero a la izquierda
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(-10, -3.5, 3.6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(-10, 6.5, 5.8, Math.PI, 0);
+        ctx.stroke();
+
+        // 3 líneas de datos a la derecha
+        ctx.beginPath();
+        ctx.moveTo(0, -5);
+        ctx.lineTo(14, -5);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(12, 0);
+        ctx.moveTo(0, 5);
+        ctx.lineTo(15, 5);
+        ctx.stroke();
+      });
+    };
+
+    const drawPagoIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+
+        // Cuerpo de tarjeta
+        ctx.beginPath();
+        ctx.roundRect(-21, -13, 42, 26, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Banda superior
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(-21, -5.5);
+        ctx.lineTo(21, -5.5);
+        ctx.stroke();
+
+        // Chip EMV
+        ctx.beginPath();
+        ctx.roundRect(-15, -1, 8, 6, 1.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Guiones numéricos inferiores
+        ctx.beginPath();
+        ctx.moveTo(-2, 4);
+        ctx.lineTo(6, 4);
+        ctx.moveTo(9, 4);
+        ctx.lineTo(15, 4);
+        ctx.stroke();
+
+        // Ondas contactless arriba a la derecha
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.arc(13, -9, 2.8, -0.6, 0.6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(13, -9, 5, -0.6, 0.6);
+        ctx.stroke();
+      });
+    };
+
+    const drawLoginIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.15;
+
+        // Arco superior del candado
+        ctx.beginPath();
+        ctx.moveTo(-7, -3);
+        ctx.arc(0, -6, 7, Math.PI, 0);
+        ctx.lineTo(7, -3);
+        ctx.stroke();
+
+        // Cuerpo del candado
+        ctx.beginPath();
+        ctx.roundRect(-12, -3, 24, 17, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cerradura interior
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 1.1).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 4, 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 1.05).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.lineTo(0, 9.5);
+        ctx.stroke();
+      });
+    };
+
+    const drawRestablecerIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.15;
+
+        // Anillo de la llave
+        ctx.beginPath();
+        ctx.arc(-10, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(-10, 0, 2.8, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.stroke();
+
+        // Eje y dientes de la llave
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-2.5, 0);
+        ctx.lineTo(16, 0);
+        ctx.moveTo(10, 0);
+        ctx.lineTo(10, 5.5);
+        ctx.moveTo(14.5, 0);
+        ctx.lineTo(14.5, 4);
+        ctx.stroke();
+      });
+    };
+
+    const drawDefaultIcon = (
+      s: FloatingStub,
+      nowSec: number,
+      layerOpacity: number,
+    ) => {
+      withStubTransform(s, nowSec, layerOpacity, (rgb, alpha) => {
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.15;
+
+        // Aro de brújula
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Marcas cardinales
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * 0.9).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(0, -11);
+        ctx.moveTo(0, 11);
+        ctx.lineTo(0, 14);
+        ctx.moveTo(-14, 0);
+        ctx.lineTo(-11, 0);
+        ctx.moveTo(11, 0);
+        ctx.lineTo(14, 0);
+        ctx.stroke();
+
+        // Aguja romboidal con oscilación suave
+        const needleRot = Math.sin(nowSec * 1.2 + s.phase) * 0.45;
+        ctx.save();
+        ctx.rotate(needleRot);
+        ctx.beginPath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(2.8, 0);
+        ctx.lineTo(0, 9);
+        ctx.lineTo(-2.8, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 1.15).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
+    const iconRenderers: Record<
+      BackdropAccent,
+      (s: FloatingStub, nowSec: number, layerOpacity: number) => void
+    > = {
+      default: drawDefaultIcon,
+      buscar: drawBuscarIcon,
+      asientos: drawSeatIcon,
+      compra: drawCompraIcon,
+      pago: drawPagoIcon,
+      tickets: drawStub,
+      login: drawLoginIcon,
+      restablecer: drawRestablecerIcon,
+      panel: drawPanelIcon,
+    };
+
     const drawMenacingIcon = (
       s: FloatingStub,
       nowSec: number,
@@ -980,9 +1272,19 @@ export function RoamingBusBackdrop({
       }
     };
 
-    let ticketsOpacity = accentRef.current === 'tickets' ? 1 : 0;
-    let seatsOpacity = accentRef.current === 'asientos' ? 1 : 0;
-    let panelOpacity = accentRef.current === 'panel' ? 1 : 0;
+    const opacities: Record<BackdropAccent, number> = {
+      default: 0,
+      buscar: 0,
+      asientos: 0,
+      compra: 0,
+      pago: 0,
+      tickets: 0,
+      login: 0,
+      restablecer: 0,
+      panel: 0,
+    };
+    opacities[accentRef.current] = 1;
+    let arcsOpacity = 1;
     let lastTime = now0;
     let rafId = 0;
 
@@ -993,18 +1295,18 @@ export function RoamingBusBackdrop({
       const mode = accentRef.current;
 
       const fadeStep = Math.min(1, dt * 4);
-      ticketsOpacity += ((mode === 'tickets' ? 1 : 0) - ticketsOpacity) * fadeStep;
-      seatsOpacity += ((mode === 'asientos' ? 1 : 0) - seatsOpacity) * fadeStep;
-      panelOpacity += ((mode === 'panel' ? 1 : 0) - panelOpacity) * fadeStep;
-      const thematicOpacity = Math.max(ticketsOpacity, seatsOpacity, panelOpacity);
+      for (const key of BACKDROP_ACCENTS) {
+        opacities[key] += ((mode === key ? 1 : 0) - opacities[key]) * fadeStep;
+      }
+      arcsOpacity += (1 - arcsOpacity) * fadeStep;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Capas temáticas: siluetas flotantes + arcos de estrellitas para tickets, asientos y panel
-      if (thematicOpacity > 0.01) {
+      // Capas temáticas persistentes en todas las vistas secundarias: siluetas flotantes + arcos de estrellitas
+      if (arcsOpacity > 0.01) {
         for (const s of stubs) {
           s.x += s.vx * dt;
           s.y += s.vy * dt;
@@ -1022,11 +1324,13 @@ export function RoamingBusBackdrop({
           if (s.x > width + 50) s.x = -50;
 
           if (s.menacing) {
-            drawMenacingIcon(s, nowSec, thematicOpacity);
+            drawMenacingIcon(s, nowSec, arcsOpacity);
           } else {
-            if (ticketsOpacity > 0.01) drawStub(s, nowSec, ticketsOpacity);
-            if (seatsOpacity > 0.01) drawSeatIcon(s, nowSec, seatsOpacity);
-            if (panelOpacity > 0.01) drawPanelIcon(s, nowSec, panelOpacity);
+            for (const key of BACKDROP_ACCENTS) {
+              if (opacities[key] > 0.01) {
+                iconRenderers[key](s, nowSec, opacities[key]);
+              }
+            }
           }
         }
 
@@ -1042,7 +1346,7 @@ export function RoamingBusBackdrop({
           const fadeOut =
             a.progress > 1 ? Math.max(0, 1 - (a.progress - 1) / 0.38) : 1;
           const fadeIn = Math.min(1, a.progress / 0.14);
-          const arcAlpha = fadeIn * fadeOut * thematicOpacity;
+          const arcAlpha = fadeIn * fadeOut * arcsOpacity;
 
           ctx.beginPath();
           ctx.setLineDash([4, 7]);
@@ -1072,7 +1376,7 @@ export function RoamingBusBackdrop({
               const t1 = tailT + (s / steps) * (headT - tailT);
               const p0 = quadPoint(a, t0);
               const p1 = quadPoint(a, t1);
-              const segFade = (s / steps) ** 2 * fadeOut * thematicOpacity;
+              const segFade = (s / steps) ** 2 * fadeOut * arcsOpacity;
 
               ctx.beginPath();
               ctx.moveTo(p0.x, p0.y);
@@ -1085,14 +1389,14 @@ export function RoamingBusBackdrop({
             const head = quadPoint(a, headT);
             ctx.beginPath();
             ctx.arc(head.x, head.y, 3.2, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${rgb}, ${(0.82 * fadeOut * thematicOpacity).toFixed(3)})`;
+            ctx.fillStyle = `rgba(${rgb}, ${(0.82 * fadeOut * arcsOpacity).toFixed(3)})`;
             ctx.fill();
           }
 
           if (a.progress >= 0.96) {
             const rProg = Math.min(1, (a.progress - 0.96) / 0.42);
             const radius = 4 + rProg * 22;
-            const rAlpha = (1 - rProg) * 0.42 * thematicOpacity;
+            const rAlpha = (1 - rProg) * 0.42 * arcsOpacity;
             ctx.beginPath();
             ctx.arc(a.x1, a.y1, radius, 0, Math.PI * 2);
             ctx.strokeStyle = `rgba(${rgb}, ${rAlpha.toFixed(3)})`;

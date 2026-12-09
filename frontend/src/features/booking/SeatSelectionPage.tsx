@@ -13,7 +13,8 @@ import { formatTimeShort } from '@/lib/date';
 
 const MAX_SEATS = 5; // RN-01
 
-const formatCop = (value: number) => `$${value.toLocaleString('es-CO')} COP`;
+const formatCop = (value: number) => `$${value.toLocaleString('es-CO')}`;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
@@ -33,7 +34,7 @@ function DigitTicker({
         transition={
           reduceMotion
             ? { duration: 0 }
-            : { type: 'spring', stiffness: 120, damping: 14, mass: 1 }
+            : { type: 'spring', stiffness: 180, damping: 18 }
         }
       >
         {DIGITS.map((num) => (
@@ -90,15 +91,15 @@ function RollingPrice({ value }: { value: number }) {
 
 const pageVariants = {
   hidden: {},
-  visible: { transition: { staggerChildren: 0.15 } },
+  visible: { transition: { staggerChildren: 0.05 } },
 };
 
 const cardVariants = {
-  hidden: { opacity: 0, y: 20 },
+  hidden: { opacity: 0, y: 8 },
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.6, ease: [0.23, 1, 0.32, 1] as const },
+    transition: { duration: 0.28, ease: EASE_OUT },
   },
 };
 
@@ -189,7 +190,7 @@ export function SeatSelectionPage() {
         <EmptyState
           icon={Bus}
           title="Selecciona un viaje primero"
-          description="Elige una salida disponible del catalogo antes de seleccionar tus sillas."
+          description="Elige una salida disponible del catálogo antes de seleccionar tus sillas."
           action={{ label: 'Ver horarios disponibles', to: '/buscar' }}
         />
       </div>
@@ -215,7 +216,7 @@ export function SeatSelectionPage() {
           description={
             errorSillas && sillasErr instanceof Error
               ? sillasErr.message
-              : 'El viaje solicitado no existe, no tiene bus asignado o ya no esta disponible para la venta.'
+              : 'El viaje solicitado no existe, no tiene bus asignado o ya no está disponible para la venta.'
           }
           action={{ label: 'Explorar horarios', to: '/buscar' }}
           secondaryAction={{
@@ -238,18 +239,19 @@ export function SeatSelectionPage() {
       animate="visible"
     >
       <motion.div variants={cardVariants}>
-        <BentoCard data-tour="asientos-mapa" className="p-5 sm:p-8">
-          <h1 className="mb-6 font-display text-2xl font-semibold">
+        <BentoCard data-tour="asientos-mapa" className="p-6">
+          <h1 className="mb-6 font-display text-2xl font-medium">
             Selección de asientos
           </h1>
           {conflictAlert && (
             <div
               role="alert"
-              className="mb-5 flex items-start justify-between gap-3 rounded-sm border border-[#C5A880]/45 bg-[#C5A880]/15 px-4 py-3 text-xs text-[#856033] dark:text-[#C5A880]"
+              className="mb-5 flex items-start justify-between gap-3 rounded-sm border border-warning/35 bg-warning/10 px-4 py-3 text-xs text-warning"
             >
               <div className="flex items-start gap-2">
                 <AlertTriangle
                   className="mt-0.5 h-4 w-4 shrink-0"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
                 <span>{conflictAlert}</span>
@@ -258,9 +260,9 @@ export function SeatSelectionPage() {
                 type="button"
                 aria-label="Cerrar aviso"
                 onClick={() => setConflictAlert(null)}
-                className="cursor-pointer rounded-full p-0.5 hover:bg-foreground/10"
+                className="cursor-pointer rounded-sm p-0.5 hover:bg-foreground/10"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -282,10 +284,10 @@ export function SeatSelectionPage() {
       <motion.div variants={cardVariants} className="lg:sticky lg:top-24">
       <BentoCard data-tour="asientos-resumen" className="space-y-5 p-6">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+          <p className="text-xs font-medium text-muted-foreground">
             Tu viaje
           </p>
-          <p className="tabular-nums font-display text-lg font-semibold">
+          <p className="tabular-nums font-display text-lg font-medium">
             {formatTimeShort(viaje.fechaHoraSalida)}
             {arrival && ` → ${arrival}`}
           </p>
@@ -310,7 +312,7 @@ export function SeatSelectionPage() {
               {selected.map((seat) => (
                 <li
                   key={seat}
-                  className="tabular-nums rounded-full bg-primary/15 px-3 py-1 text-xs font-medium"
+                  className="tabular-nums rounded-sm bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary dark:text-secondary"
                 >
                   Asiento {seat}
                 </li>
@@ -331,7 +333,7 @@ export function SeatSelectionPage() {
           </div>
           <div className="flex items-baseline justify-between">
             <dt className="font-medium">Total a pagar</dt>
-            <dd className="font-display text-2xl font-semibold">
+            <dd className="font-display text-2xl font-medium">
               <RollingPrice value={total} />
             </dd>
           </div>
@@ -354,7 +356,7 @@ export function SeatSelectionPage() {
               ? 'Selecciona una silla'
               : `Continuar con ${selected.length} ${selected.length === 1 ? 'silla' : 'sillas'}`}
           </span>
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
         </Button>
       </BentoCard>
       </motion.div>

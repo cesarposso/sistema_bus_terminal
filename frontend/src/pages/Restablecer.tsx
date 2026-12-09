@@ -65,11 +65,11 @@ export function Restablecer() {
     <div className="mx-auto max-w-md py-4 sm:py-10">
       <BentoCard className="space-y-6 p-6 sm:p-8">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <KeyRound className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
             <span>Recuperación de acceso</span>
-          </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">
+          </p>
+          <h1 className="font-display text-2xl font-medium tracking-tight">
             Restablecer contraseña
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -108,7 +108,7 @@ export function Restablecer() {
             <Link to="/login" className="block">
               <Button className="w-full border-transparent bg-[#9B7240] text-white hover:bg-[#856033] dark:bg-[#C5A880] dark:text-[#182226] dark:hover:bg-[#D4B996]">
                 <span>Ir a iniciar sesión</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </Link>
           </div>
@@ -131,7 +131,7 @@ export function Restablecer() {
                   maxLength={128}
                   value={nuevaContrasena}
                   onChange={(e) => setNuevaContrasena(e.target.value)}
-                  placeholder="Mínimo 8 caracteres, letra y número"
+                  placeholder="8+ caracteres, letra y número"
                   className="h-10 w-full rounded-sm border border-border bg-background/60 pr-10 pl-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <button
@@ -142,7 +142,7 @@ export function Restablecer() {
                       ? 'Ocultar contraseña'
                       : 'Mostrar contraseña'
                   }
-                  className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -177,7 +177,7 @@ export function Restablecer() {
             {errorMsg && (
               <p
                 role="alert"
-                className="text-xs font-medium text-rose-700 dark:text-rose-300"
+                className="text-xs font-medium text-destructive"
               >
                 {errorMsg}
               </p>
@@ -192,7 +192,7 @@ export function Restablecer() {
               <span>
                 {submitting ? 'Actualizando...' : 'Guardar nueva contraseña'}
               </span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </Button>
           </form>
         )}
