@@ -2,6 +2,7 @@ import {
   type FormEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,7 +40,7 @@ import {
   REVEAL_SCROLL_THRESHOLD,
   TOTAL_DIORAMA_FRAMES,
 } from '@/lib/frames';
-import { initLenis } from '@/lib/lenis';
+import { getLenis, initLenis } from '@/lib/lenis';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/ui.store';
 
@@ -61,6 +62,21 @@ export function ScrollFrames() {
   const currentFrameRef = useRef(1);
   const introCompleteRef = useRef(introComplete);
   introCompleteRef.current = introComplete;
+
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(max-width: 767px)').matches;
+  });
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const hoyIso = getLocalDateIso(0);
   const mananaIso = getLocalDateIso(1);
@@ -187,6 +203,8 @@ export function ScrollFrames() {
     let batchTimer = 0;
     const loadBatch = () => {
       if (cancelled) return;
+      // En celular, si el intro ya terminó, no hace falta seguir decodificando fotogramas intermedios.
+      if (isMobileRef.current && introCompleteRef.current) return;
       // Pausa la decodificación en segundo plano mientras el tutorial está abierto.
       if (useOnboardingStore.getState().activeRoute !== null) {
         batchTimer = window.setTimeout(loadBatch, 250);
@@ -225,6 +243,10 @@ export function ScrollFrames() {
     const { destroy } = initLenis();
 
     const unsubscribe = scrollYProgress.on('change', (progress) => {
+      if (isMobileRef.current && introCompleteRef.current) {
+        return;
+      }
+
       const nextFrame = Math.max(
         1,
         Math.min(
@@ -249,17 +271,39 @@ export function ScrollFrames() {
     };
   }, [completeIntro, drawFrame, scrollYProgress, shouldReduceMotion]);
 
-  const handleSkipIntro = () => {
-    const section = sectionRef.current;
-    if (section) {
-      const targetY =
-        section.offsetTop +
-        Math.max(0, section.offsetHeight - window.innerHeight) *
-          REVEAL_SCROLL_THRESHOLD;
-      window.scrollTo({ top: targetY, behavior: 'auto' });
-    }
+  const showReveal = introComplete || Boolean(shouldReduceMotion);
+  const isMobileLocked = isMobile && showReveal;
+  const wasMobileLockedRef = useRef(isMobileLocked);
+
+  // Al terminar la animación en celular, fija el fotograma final y colapsa la pista de 300vh a 100svh sin salto visual.
+  useLayoutEffect(() => {
+    const justLocked = isMobileLocked && !wasMobileLockedRef.current;
+    wasMobileLockedRef.current = isMobileLocked;
+
+    if (!isMobileLocked) return;
+
     currentFrameRef.current = TOTAL_DIORAMA_FRAMES;
     drawFrame(TOTAL_DIORAMA_FRAMES);
+
+    if (justLocked) {
+      getLenis()?.scrollTo(0, { immediate: true, force: true });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [drawFrame, isMobileLocked]);
+
+  const handleSkipIntro = () => {
+    currentFrameRef.current = TOTAL_DIORAMA_FRAMES;
+    drawFrame(TOTAL_DIORAMA_FRAMES);
+    if (!isMobileRef.current) {
+      const section = sectionRef.current;
+      if (section) {
+        const targetY =
+          section.offsetTop +
+          Math.max(0, section.offsetHeight - window.innerHeight) *
+            REVEAL_SCROLL_THRESHOLD;
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      }
+    }
     completeIntro();
   };
 
@@ -279,24 +323,34 @@ export function ScrollFrames() {
     navigate(`/buscar?${params.toString()}`);
   };
 
-  const showReveal = introComplete || Boolean(shouldReduceMotion);
-
   return (
     <section
       ref={sectionRef}
       aria-label="Recorrido de llegada del bus"
       className={
-        shouldReduceMotion ? 'relative h-[100svh]' : 'relative h-[300vh]'
+        shouldReduceMotion || isMobileLocked
+          ? 'relative min-h-[100svh]'
+          : 'relative h-[300vh]'
       }
     >
-      <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#000000]">
+      <div
+        className={
+          isMobileLocked
+            ? 'relative min-h-[100svh] w-full overflow-hidden bg-[#000000]'
+            : 'sticky top-0 h-[100svh] w-full overflow-hidden bg-[#000000]'
+        }
+      >
         <motion.div
           style={
-            shouldReduceMotion
+            shouldReduceMotion || isMobileLocked
               ? undefined
               : { clipPath: lusionClipPath, scale: lusionScale }
           }
-          className="h-full w-full will-change-transform"
+          className={
+            isMobileLocked
+              ? 'pointer-events-none absolute inset-0 h-full w-full'
+              : 'h-full w-full will-change-transform'
+          }
         >
           <canvas
             ref={canvasRef}
@@ -351,7 +405,11 @@ export function ScrollFrames() {
                 delay: shouldReduceMotion ? 0 : 0.15,
                 ease: EASE_OUT,
               }}
-              className="pointer-events-auto absolute inset-0 flex items-start justify-center overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-t from-[#2F3E46]/88 via-[#2F3E46]/25 to-transparent px-4 pt-[104px] pb-24 sm:px-8 lg:pointer-events-none lg:items-end lg:overflow-visible lg:pt-24 md:pb-12 md:pl-24"
+              className={
+                isMobileLocked
+                  ? 'relative z-10 flex min-h-[100svh] items-center justify-center bg-gradient-to-t from-[#2F3E46]/88 via-[#2F3E46]/25 to-transparent px-4 pt-[104px] pb-28 sm:px-8'
+                  : 'pointer-events-auto absolute inset-0 flex items-start justify-center overflow-x-hidden overflow-y-auto bg-gradient-to-t from-[#2F3E46]/88 via-[#2F3E46]/25 to-transparent px-4 pt-[104px] pb-24 sm:px-8 lg:pointer-events-none lg:items-end lg:overflow-visible lg:pt-24 md:pb-12 md:pl-24'
+              }
             >
               <div className="pointer-events-auto mx-auto my-auto grid w-full max-w-5xl grid-cols-1 items-end gap-4 sm:gap-6 lg:my-0 lg:grid-cols-[1.05fr_0.95fr]">
                 <div className="min-w-0 space-y-2 text-white sm:space-y-3">
